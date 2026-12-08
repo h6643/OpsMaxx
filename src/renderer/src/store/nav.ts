@@ -35,7 +35,6 @@ export const AI_SECTION_LABEL_KEYS: Record<AiSection, MessageKey> = {
 export const AI_SECTIONS = Object.keys(AI_SECTION_LABEL_KEYS) as AiSection[]
 
 export type SettingsSection =
-  | 'general'
   | 'appearance'
   | 'terminal'
   | 'connections'
@@ -54,11 +53,10 @@ export type SettingsSection =
  * What each page of Settings is called.
  *
  * Beside the type rather than inside the Settings component, because the
- * command palette lists these pages too and a second copy of fourteen strings
- * is fourteen chances for the two lists to disagree about what a page is named.
+ * command palette lists these pages too and a second copy of thirteen strings
+ * is thirteen chances for the two lists to disagree about what a page is named.
  */
 export const SETTINGS_SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = {
-  general: 'nav.settings.general',
   appearance: 'nav.settings.appearance',
   terminal: 'nav.settings.terminal',
   connections: 'nav.settings.connections',

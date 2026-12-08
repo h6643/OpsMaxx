@@ -87,7 +87,7 @@ export function UpdateIndicator(): React.JSX.Element | null {
     <button
       className={clsx('item update-indicator', c && `pending ${c.tone}`)}
       title={describe(status, capabilities.currentVersion, beta, t)}
-      onClick={() => openSettings('general')}
+      onClick={() => openSettings('advanced')}
     >
       <span>v{capabilities.currentVersion}</span>
       {beta && <span className="build-tag">{t('layout.update.betaTag')}</span>}
