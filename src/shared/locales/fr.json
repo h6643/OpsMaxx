@@ -66,7 +66,7 @@
   "onboarding.questions.cicd.detail": "Jenkins, GitLab CI ou GitHub Actions, à côté du serveur que l’exécution a modifié.",
   "onboarding.questions.cicd.cost": "Celui-ci communique avec un service extérieur à votre infrastructure, à intervalles réguliers, avec un jeton que vous collez.",
   "onboarding.prefs.updates.label": "Mises à jour et versions",
-  "onboarding.prefs.updates.detail": "Comment OpsMaxx trouve et installe les nouvelles versions. Tout ceci se trouve aussi dans Paramètres › Général.",
+  "onboarding.prefs.updates.detail": "Comment OpsMaxx trouve et installe les nouvelles versions. Tout ceci se trouve aussi dans Paramètres › Avancé.",
   "onboarding.prefs.updateChannel.label": "Versions proposées",
   "onboarding.prefs.updateChannel.detail": "La bêta est cumulative : un utilisateur bêta se voit proposer les bêtas et les versions stables, selon la plus récente.",
   "onboarding.prefs.updateChannel.stable": "Stable uniquement",

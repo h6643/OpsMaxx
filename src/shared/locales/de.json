@@ -66,7 +66,7 @@
   "onboarding.questions.cicd.detail": "Jenkins, GitLab CI oder GitHub Actions, direkt neben dem Server, den der Lauf geändert hat.",
   "onboarding.questions.cicd.cost": "Diese Funktion spricht nach Zeitplan mit einem Dienst außerhalb Ihrer Infrastruktur, mit einem Token, das Sie einfügen.",
   "onboarding.prefs.updates.label": "Updates & Releases",
-  "onboarding.prefs.updates.detail": "Wie OpsMaxx neue Versionen findet und übernimmt. Alles hier finden Sie auch unter Einstellungen › Allgemein.",
+  "onboarding.prefs.updates.detail": "Wie OpsMaxx neue Versionen findet und übernimmt. Alles hier finden Sie auch unter Einstellungen › Erweitert.",
   "onboarding.prefs.updateChannel.label": "Welche Builds angeboten werden",
   "onboarding.prefs.updateChannel.detail": "Beta schließt Stable ein — Beta-Nutzern werden Betas und stabile Releases angeboten, je nachdem, was neuer ist.",
   "onboarding.prefs.updateChannel.stable": "Nur stabile",

@@ -66,7 +66,7 @@
   "onboarding.questions.cicd.detail": "Jenkins, GitLab CI or GitHub Actions, beside the server the run changed.",
   "onboarding.questions.cicd.cost": "This one talks to a service outside your estate, on a timer, with a token you paste in.",
   "onboarding.prefs.updates.label": "Updates & releases",
-  "onboarding.prefs.updates.detail": "How OpsMaxx finds and takes new versions. Everything here is also in Settings › General.",
+  "onboarding.prefs.updates.detail": "How OpsMaxx finds and takes new versions. Everything here is also in Settings › Advanced.",
   "onboarding.prefs.updateChannel.label": "Which builds to be offered",
   "onboarding.prefs.updateChannel.detail": "Beta cascades — a beta user is offered betas and stable releases, whichever is newer.",
   "onboarding.prefs.updateChannel.stable": "Stable only",
