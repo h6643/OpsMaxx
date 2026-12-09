@@ -1,9 +1,8 @@
 import { create } from 'zustand'
 import type { AddyLink } from '../../../shared/addyLink'
 import type { HeldRecord } from '../../../shared/addy'
-import { moduleEnabled } from '../../../shared/modules'
 import { useApp } from './app'
-import { openMonitor, openSettings } from './nav'
+import { openSettings } from './nav'
 import { toast } from './toast'
 import { t } from '../lib/i18n'
 import type { MessageKey } from '../../../shared/i18n'
@@ -158,10 +157,7 @@ export function pruneDeferred(existing: number[]): void {
 export function startAddyLinkWatch(): () => void {
   const bridge = window.opsmaxx?.addy
   if (typeof bridge?.takeLink !== 'function') return () => {}
-  const go = (): void => {
-    if (moduleEnabled(useApp.getState().settings.modules, 'addy')) openMonitor('addy')
-    else openSettings('security')
-  }
+  const go = (): void => openSettings('security')
   const pull = (): void => {
     void bridge.takeLink().then(
       (l) => {

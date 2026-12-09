@@ -1,25 +1,17 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { MonitorView } from '../src/renderer/src/components/panel/MonitorView'
-import { LOCAL_ID, LOCAL_NAME, isLocalTarget } from '../src/shared/execTarget'
+import { LOCAL_ID, LOCAL_NAME } from '../src/shared/execTarget'
 import type { Server } from '../src/renderer/src/types'
 
 /**
- * This machine's Monitor tab.
+ * The Monitor tab's network read.
  *
- * The local machine's card used to sit at the bottom of the fleet overview,
- * carrying its network and its listening sockets and nothing else — half a
- * monitor on a screen about the estate. It was removed, and everything it
- * showed has to be on the local terminal's Monitor tab instead, or the removal
- * is a deletion rather than a move.
- *
- * The other half is HOW those reads are addressed. The network and
- * listening-socket bridges take a connection config, and this machine is not
- * reached by connecting to it: `isLocalTarget` in main is deliberately exact,
- * so the marker has to arrive as itself rather than as an SSH target that
- * happens to name a host called `localhost`.
+ * IPv4/IPv6 interfaces, resolvers, filesystems and listening sockets are all
+ * gone. The only network monitor left is the upload/download throughput tile,
+ * and nothing here should reach for the on-demand host reads those cards used.
  */
 
 /** The transient stand-in WorkspacePanel builds. Never persisted. */
@@ -43,7 +35,19 @@ const localHost = {
 
 const server = { ...localHost, id: 's1', name: 'web-1', host: 'web-1.internal', port: 22 } as Server
 
-function bridge(): { network: ReturnType<typeof vi.fn>; listeningPorts: ReturnType<typeof vi.fn> } {
+interface Bridge {
+  network: ReturnType<typeof vi.fn>
+  listeningPorts: ReturnType<typeof vi.fn>
+  sample: ReturnType<typeof vi.fn>
+}
+
+function bridge({
+  ok = true,
+  mounts = []
+}: {
+  ok?: boolean
+  mounts?: unknown[]
+} = {}): Bridge {
   const network = vi.fn(async () => ({
     interfaces: [
       {
@@ -55,70 +59,74 @@ function bridge(): { network: ReturnType<typeof vi.fn>; listeningPorts: ReturnTy
     dnsSource: 'resolv.conf'
   }))
   const listeningPorts = vi.fn(async () => ({
-    ports: [
-      { port: 5177, proto: 'tcp', address: '127.0.0.1', process: 'OpsMaxx' },
-      { port: 9000, proto: 'tcp', address: '127.0.0.1', process: 'php-fpm' }
-    ],
+    ports: [{ port: 5177, proto: 'tcp', address: '127.0.0.1', process: 'OpsMaxx' }],
     partialOwners: false
   }))
-  stubBridge({
-    fleet: { network, listeningPorts },
-    metrics: {
-      sample: vi.fn(async () => ({
-        ok: true,
-        data: {
-          cpu: 12, cpuCores: null, memPct: 44, memUsed: 8e9, memTotal: 18e9,
-          memAvailable: 10e9, memFree: 4e9, memCache: null,
-          diskPct: 40, diskUsed: 18e9, diskTotal: 45e9, inodePct: 0.1, mounts: [],
-          load1: 1.2, netRx: 1e9, netTx: 5e8, uptime: 3600,
-          hostname: 'this-mac', kernel: 'Darwin 24.6.0', cores: 12,
-          services: null, listeners: null, listenerSource: null
+  const sample = vi.fn(async () =>
+    ok
+      ? {
+          ok: true,
+          data: {
+            cpu: 12, cpuCores: null, memPct: 44, memUsed: 8e9, memTotal: 18e9,
+            memAvailable: 10e9, memFree: 4e9, memCache: null,
+            diskPct: 40, diskUsed: 18e9, diskTotal: 45e9, inodePct: 0.1, mounts,
+            load1: 1.2, netRx: 1e9, netTx: 5e8, uptime: 3600,
+            hostname: 'this-mac', kernel: 'Darwin 24.6.0', cores: 12,
+            services: null, listeners: null, listenerSource: null
+          }
         }
-      }))
-    }
-  })
-  return { network, listeningPorts }
+      : { ok: false, error: 'the collector did not run' }
+  )
+  stubBridge({ fleet: { network, listeningPorts }, metrics: { sample } })
+  return { network, listeningPorts, sample }
 }
 
-describe('what the local Monitor tab shows', () => {
+describe('the Monitor tab network read', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('lists the listening sockets the fleet overview used to carry', async () => {
-    bridge()
-    render(<MonitorView server={localHost} visible={true} />)
-    expect(await screen.findByText('Listening ports')).toBeTruthy()
-    expect(await screen.findByText('OpsMaxx')).toBeTruthy()
-  })
-
-  it('shows the network read too', async () => {
-    bridge()
-    render(<MonitorView server={localHost} visible={true} />)
-    // The address, not the word "Network" — the metrics grid has a throughput
-    // tile with that label, so the heading alone matches twice.
-    expect(await screen.findByText(/192\.168\.1\.5/)).toBeTruthy()
-    expect(await screen.findByText(/1\.1\.1\.1/)).toBeTruthy()
-  })
-
-  it('asks for this machine with the marker, not an SSH target', async () => {
-    // The distinction that decides whether a command runs here or on somebody
-    // else's host. `isLocalTarget` is exact, so a config that merely names
-    // `localhost` would be sent over SSH to a host called localhost.
+  it('does not read interfaces, resolvers, or listening ports', async () => {
     const { network, listeningPorts } = bridge()
     render(<MonitorView server={localHost} visible={true} />)
-    await waitFor(() => expect(listeningPorts).toHaveBeenCalled())
-    expect(isLocalTarget(network.mock.calls[0][0])).toBe(true)
-    expect(isLocalTarget(listeningPorts.mock.calls[0][0])).toBe(true)
+    expect(await screen.findByText('Download')).toBeTruthy()
+    expect(network).not.toHaveBeenCalled()
+    expect(listeningPorts).not.toHaveBeenCalled()
+    expect(screen.queryByText(/192\.168\.1\.5/)).toBeNull()
+    expect(screen.queryByText(/1\.1\.1\.1/)).toBeNull()
+    expect(screen.queryByText('Listening ports')).toBeNull()
   })
 
-  it('still sends a real SSH target for a real server', async () => {
-    // The same code path serves both, so the local branch must not leak.
-    const { network, listeningPorts } = bridge()
-    render(<MonitorView server={server} visible={true} />)
-    await waitFor(() => expect(listeningPorts).toHaveBeenCalled())
-    expect(isLocalTarget(network.mock.calls[0][0])).toBe(false)
-    expect(isLocalTarget(listeningPorts.mock.calls[0][0])).toBe(false)
+  it('keeps the upload and download throughput tile', async () => {
+    bridge()
+    render(<MonitorView server={localHost} visible={true} />)
+    expect(await screen.findByText('Download')).toBeTruthy()
+    expect(await screen.findByText('Upload')).toBeTruthy()
+  })
+
+  it('moves CPU and memory details into their metric cards', async () => {
+    bridge()
+    render(<MonitorView server={localHost} visible={true} />)
+
+    const cpu = await screen.findByText('CPU cores')
+    const memory = await screen.findByText('Used memory')
+    expect(cpu.closest('.metric-card')?.textContent).toContain('CPU')
+    expect(memory.closest('.metric-card')?.textContent).toContain('Memory')
+
+    const system = screen.getByText('System information').closest('.card')
+    expect(system?.textContent).toContain('Disk')
+    expect(system?.textContent).not.toContain('CPU cores')
+    expect(system?.textContent).not.toContain('Used memory')
+  })
+
+  it('does not render a filesystems card', async () => {
+    bridge({
+      mounts: [{ mount: '/data', device: '/dev/sdb1', usedKb: 90_000_000, totalKb: 100_000_000, usedPercent: 90 }]
+    })
+    render(<MonitorView server={localHost} visible={true} />)
+    expect(await screen.findByText('Download')).toBeTruthy()
+    expect(screen.queryByText('Filesystems')).toBeNull()
+    expect(screen.queryByText('/data')).toBeNull()
   })
 
   it('does not claim this machine is polled over SSH', async () => {
@@ -128,25 +136,11 @@ describe('what the local Monitor tab shows', () => {
     expect(screen.queryByText(/over SSH/)).toBeNull()
   })
 
-  it('keeps the sockets on screen when the metrics poll fails', async () => {
-    // The card this replaced showed ports unconditionally, so hiding them
-    // behind a metrics error would be a straight loss on this machine. These
-    // reads do not come from the metrics poll and do not fail with it.
-    const network = vi.fn(async () => ({ error: 'no route' }))
-    const listeningPorts = vi.fn(async () => ({
-      ports: [{ port: 5177, proto: 'tcp', address: '127.0.0.1', process: 'OpsMaxx' }],
-      partialOwners: false
-    }))
-    stubBridge({
-      fleet: { network, listeningPorts },
-      metrics: { sample: vi.fn(async () => ({ ok: false, error: 'the collector did not run' })) }
-    })
-
+  it('shows unavailable when the metrics poll fails', async () => {
+    bridge({ ok: false })
     render(<MonitorView server={localHost} visible={true} />)
     expect(await screen.findByText('Metrics unavailable')).toBeTruthy()
-    // And the answer that DID arrive is still there.
-    expect(await screen.findByText('Listening ports')).toBeTruthy()
-    expect(await screen.findByText('OpsMaxx')).toBeTruthy()
+    expect(screen.queryByText('Listening ports')).toBeNull()
   })
 
   it('still says over SSH for a server', async () => {

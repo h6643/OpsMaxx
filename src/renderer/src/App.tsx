@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from './store/app'
 import { RevokedScreen } from './components/addy/RevokedScreen'
 import { AgentApprovalWatcher } from './components/sshAgent/AgentApprovalWatcher'
@@ -13,20 +13,12 @@ import { applyLanguage } from './lib/i18n'
 import { startVaultLockWatch } from './store/vault'
 import { useHotkeys } from './hooks/useHotkeys'
 import { TitleBar } from './components/layout/TitleBar'
-import { ActivityBar } from './components/layout/ActivityBar'
 import { Sidebar } from './components/layout/Sidebar'
-import { StatusBar } from './components/layout/StatusBar'
 import { WorkspacePanel } from './components/panel/WorkspacePanel'
-import { AddDatabaseModal } from './components/databases/AddDatabaseModal'
-import { ApprovalWatcher } from './components/ai/ApprovalWatcher'
-import { AgentConfigWatcher } from './components/ai/AgentConfigWatcher'
-import { FleetWatcher } from './components/monitor/FleetWatcher'
 import { VaultUnlockModal } from './components/vault/VaultUnlockModal'
-import { VaultWaitingPrompt } from './components/vault/VaultWaitingPrompt'
 import { OnboardingTour } from './components/onboarding/OnboardingTour'
 import { SetupCard } from './components/onboarding/SetupCard'
 import { FeatureTipCard } from './components/onboarding/FeatureTipCard'
-import { CliPairingBanner } from './components/ai/CliPairingBanner'
 import { CommandPalette } from './components/palette/CommandPalette'
 import { AddServerModal } from './components/connections/AddServerModal'
 import { RouteEditor } from './components/connections/RouteEditor'
@@ -38,95 +30,29 @@ import { WorkspaceManager } from './components/workspace/WorkspaceManager'
 import { WorkspaceUnlock } from './components/workspace/WorkspaceUnlock'
 import { Toasts } from './components/common/Toasts'
 
-const monitorView = deferredView(() =>
-  import('./components/monitor/FleetMonitor').then((m) => m.FleetMonitor)
-)
-const databasesView = deferredView(() =>
-  import('./components/databases/DatabaseView').then((m) => m.DatabaseWorkspace)
-)
-const tunnelsView = deferredView(() =>
-  import('./components/tunnels/TunnelsView').then((m) => m.TunnelsView)
-)
-const httpView = deferredView(() =>
-  import('./components/http/HttpWorkbench').then((m) => m.HttpWorkbench)
-)
 const vaultView = deferredView(() =>
   import('./components/vault/VaultView').then((m) => m.VaultView)
 )
-const aiView = deferredView(() => import('./components/ai/AiPanel').then((m) => m.AiPanel))
 const settingsView = deferredView(() =>
   import('./components/settings/Settings').then((m) => m.Settings)
 )
-const FleetMonitor = monitorView.View
-const DatabaseWorkspace = databasesView.View
-const TunnelsView = tunnelsView.View
-const HttpWorkbench = httpView.View
 const VaultView = vaultView.View
-const AiPanel = aiView.View
 const Settings = settingsView.View
-const DEFERRED_VIEWS = [monitorView, databasesView, tunnelsView, httpView, vaultView, aiView, settingsView]
+const DEFERRED_VIEWS = [vaultView, settingsView]
 
 // The connections panel stays mounted whatever the active view is: unmounting
-// it would tear down every live terminal, so switching to Databases and back
-// would drop running processes. Other views are cheap and mount on demand.
-//
-// The HTTP client is the second exception, for the same reason wearing a
-// different hat. Drafts survive in store/http, but an open WebSocket, a request
-// in flight, the editors' undo history and caret, and a scrolled response do
-// not: they belong to the mounted workbench, and unmounting on the way to
-// Terminals and back would throw them away.
+// it would tear down every live terminal, so switching away and back would
+// drop running processes. Other views are cheap and mount on demand.
 function MainArea(): React.JSX.Element {
   const activity = useApp((s) => s.activity)
   const onConnections = activity === 'connections'
-  const onHttp = activity === 'http'
-  // Not mounted until first visited: the HTTP client is one of the largest
-  // things in the renderer, and someone who never opens it should not pay to
-  // build it.
-  const httpVisited = useRef(false)
-  if (onHttp) httpVisited.current = true
-  // The monitor tree is the third exception, and it earns it the most.
-  //
-  // It is not one screen. Docker, Kubernetes, CI/CD and local processes are
-  // separate activity-bar destinations whose panels are all mounted inside it
-  // — see PROMOTED_MODULE_IDS — so unmounting on the way to a terminal threw
-  // away every one of them at once. Reported as Docker and Kubernetes losing
-  // the host that had just been read: the container list came back empty and
-  // Refresh was the only way to get it back.
-  //
-  // Losing a read was the visible half. A log tail stops its remote command on
-  // unmount and a broadcast holds a live fan-out in component state, and
-  // FleetMonitor's own comment already says that a split which unmounted
-  // either would kill a tail or strand a run — it just said it about the rail
-  // split, which is one level below where the unmounting was happening.
-  //
-  // Mounted on first visit, like the HTTP client, not at startup: someone who
-  // never opens the monitor should not build it. The estate polling is not
-  // what this keeps alive — that lives in FleetWatcher at the app root and has
-  // always run whatever is on screen.
-  const onMonitor = activity === 'monitor'
-  const monitorVisited = useRef(false)
-  if (onMonitor) monitorVisited.current = true
 
   return (
     <>
       <div className={clsx('main-host', !onConnections && 'hidden')} aria-hidden={!onConnections}>
         <WorkspacePanel />
       </div>
-      {monitorVisited.current && <FleetMonitor hidden={!onMonitor} />}
-      {activity === 'databases' && <DatabaseWorkspace />}
-      {/* One view, three tabs: SSH tunnels, VPN and frp reverse proxies. They
-          are all "make a remote thing reachable from here", and splitting them
-          across two activity icons would only make the user guess which one
-          holds the thing they set up yesterday — so TunnelsView keeps them
-          behind a single icon and switches between them in place. */}
-      {activity === 'tunnels' && <TunnelsView />}
-      {httpVisited.current && (
-        <div className={clsx('main-host', !onHttp && 'hidden')} aria-hidden={!onHttp}>
-          <HttpWorkbench />
-        </div>
-      )}
       {activity === 'vault' && <VaultView />}
-      {activity === 'ai' && <AiPanel />}
       {activity === 'settings' && <Settings />}
     </>
   )
@@ -257,17 +183,14 @@ export default function App(): React.JSX.Element {
     <div className="app">
       <TitleBar />
       <div className="app-body">
-        <ActivityBar />
         <Sidebar />
         <MainArea />
       </div>
-      <StatusBar />
 
       {paletteOpen && <CommandPalette />}
       {modal === 'add-server' && <AddServerModal />}
       {modal === 'route-editor' && <RouteEditor />}
       {modal === 'workspaces' && <WorkspaceManager />}
-      {modal === 'add-database' && <AddDatabaseModal />}
       {modal === 'import-ssh' && <SshConfigImport />}
       {modal === 'report-bug' && <ReportBugModal />}
       {/* Not a `modal` kind: the unlock prompt can appear over any view. */}
@@ -278,7 +201,6 @@ export default function App(): React.JSX.Element {
           an OTP long after the user has moved on to a terminal. */}
       <VpnPromptModal />
       {/* Surfaces an AI approval request no matter which tab is active. */}
-      <ApprovalWatcher />
       {/* And an SSH agent signature request, for a stronger reason: the thing
           asking is almost never OpsMaxx. It is `git push` in a terminal, or
           ansible, or a script, so the user is looking at something else
@@ -287,18 +209,10 @@ export default function App(): React.JSX.Element {
       {/* Two devices changed the same thing. Neither copy was thrown away and
           somebody has to choose, so it appears wherever they are. */}
       <ConflictChooser />
-      <AgentConfigWatcher />
-      <FleetWatcher />
       <VaultUnlockModal />
-      {/* After FleetWatcher, and that order is load-bearing: this asks the
-          sampler how many targets a shut vault is blocking, and FleetWatcher
-          is what tells the sampler what to watch. Mount effects run in tree
-          order, so the configure call is on its way before the question. */}
-      <VaultWaitingPrompt />
       <SetupCard />
       <OnboardingTour />
       <FeatureTipCard />
-      <CliPairingBanner />
       <Toasts />
     </div>
   )

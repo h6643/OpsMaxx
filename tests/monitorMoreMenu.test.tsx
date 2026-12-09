@@ -74,7 +74,7 @@ function overflowing(): void {
   useApp.setState((st) => ({
     settings: {
       ...st.settings,
-      modules: { ...defaultModuleState(), drift: true, services: true }
+      modules: { ...defaultModuleState(), drift: true, posture: true, services: true }
     }
   }))
 }
@@ -83,7 +83,7 @@ beforeEach(() => {
   stubBridge({})
   useApp.setState({ servers: [SERVER] })
   useApp.setState((st) => ({ settings: { ...st.settings, modules: defaultModuleState() } }))
-  useNav.setState({ monitorTab: 'overview', fleetRail: 'monitor' })
+  useNav.setState({ monitorTab: 'overview', })
 })
 
 /** The trigger. Named by its label so the test breaks if the label moves. */
@@ -190,3 +190,4 @@ describe('the overflow menu in Monitoring', () => {
     expect(menu()).toBeNull()
   })
 })
+

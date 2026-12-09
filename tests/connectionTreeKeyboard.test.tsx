@@ -34,8 +34,6 @@ function seed(): { openServer: ReturnType<typeof vi.fn> } {
   const openServer = vi.fn()
   useApp.setState({
     openServer,
-    // Recent lists servers actually opened; these three were.
-    recentServerIds: ['srv-a', 'srv-b', 'srv-c'],
     folders: [{ id: 'f-prod', workspaceId: ws, name: 'Production', parentId: null, kind: 'server' }],
     servers: [
       { ...base, id: 'srv-a', workspaceId: ws, folderId: 'f-prod', name: 'api', host: '10.0.0.1', tags: ['prod', 'eu', 'db'], status: 'online' },
@@ -58,7 +56,7 @@ describe('connection tree keyboard', () => {
     seed()
     render(<ConnectionTree />)
     const trees = screen.getAllByRole('tree')
-    expect(trees.map((t) => t.getAttribute('aria-label'))).toEqual(['Favorites', 'Connections', 'Recent'])
+    expect(trees.map((t) => t.getAttribute('aria-label'))).toEqual(['Favorites', 'Connections'])
     // A tree may own only rows and groups. The Connections header — a drop
     // target with a "New folder" button — sits between trees, not in one.
     for (const t of trees) expect(t.querySelector('button, .tree-section-label')).toBeNull()
@@ -90,11 +88,9 @@ describe('connection tree keyboard', () => {
     expect(document.activeElement!.getAttribute('aria-expanded')).toBe('true')
     await u.keyboard('{ArrowRight}')
     expect(focused()).toContain('api')
-    // Down from the last connection crosses into Recent: one keyboard model.
+    // End jumps to the last row of the Connections tree.
     await u.keyboard('{End}')
-    expect(within(screen.getByRole('tree', { name: 'Recent' })).getAllByRole('treeitem').at(-1)).toBe(
-      document.activeElement
-    )
+    expect(within(conns).getAllByRole('treeitem').at(-1)).toBe(document.activeElement)
     await u.keyboard('{Home}')
     expect(focused()).toContain('bastion')
     // The roving tab stop follows focus.
@@ -124,18 +120,6 @@ describe('connection tree keyboard', () => {
 
     fireEvent.keyDown(cache, { key: 'ContextMenu' })
     expect(screen.getByRole('menu').textContent).toContain('Edit server')
-  })
-
-  it('reaches Recent rows too: Enter opens, Shift+F10 gives the menu', async () => {
-    const { openServer } = seed()
-    render(<ConnectionTree />)
-    const recent = within(screen.getByRole('tree', { name: 'Recent' })).getAllByRole('treeitem')
-    expect(recent.map((r) => r.textContent)).toEqual(['api', 'bastion', 'cache'])
-    recent[0].focus()
-    await userEvent.keyboard('{Enter}')
-    expect(openServer).toHaveBeenCalledWith('srv-a')
-    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
-    expect(screen.getByRole('menu').textContent).toContain('Connect')
   })
 
   it('leaves Ctrl, Cmd and Alt chords to the app', () => {
@@ -184,7 +168,7 @@ describe('connection tree keyboard', () => {
 })
 
 describe('searching', () => {
-  it('hides folders with nothing matching, and filters Recent too', async () => {
+  it('hides folders with nothing matching', async () => {
     seed()
     const ws = useApp.getState().activeId()
     useApp.setState((st) => ({
@@ -197,34 +181,6 @@ describe('searching', () => {
     await userEvent.type(screen.getByPlaceholderText('Search connections…'), 'redis')
     expect(rows().some((r) => r.textContent?.includes('Staging'))).toBe(false)
     expect(rows().some((r) => r.textContent?.includes('Production'))).toBe(false)
-    const recent = within(screen.getByRole('tree', { name: 'Recent' })).getAllByRole('treeitem')
-    expect(recent.map((r) => r.textContent)).toEqual(['cache'])
-  })
-})
-
-describe('Recent', () => {
-  it('lists only servers that were opened, most recent first', async () => {
-    seed()
-    useApp.setState({ recentServerIds: [] })
-    const { rerender } = render(<ConnectionTree />)
-    // Never opened, never listed — it used to show the first three servers.
-    expect(screen.queryByRole('tree', { name: 'Recent' })).toBeNull()
-    // And no header over an empty list.
-    expect(screen.queryByText('Recent')).toBeNull()
-
-    // The real actions, not the stub `seed` installs.
-    useApp.setState({ openServer: useApp.getInitialState().openServer })
-    useApp.getState().openServer('srv-c')
-    useApp.getState().openServer('srv-a')
-    useApp.getState().openServer('srv-c')
-    rerender(<ConnectionTree />)
-    const recent = within(screen.getByRole('tree', { name: 'Recent' })).getAllByRole('treeitem')
-    expect(recent.map((r) => r.textContent)).toEqual(['cache', 'api'])
-  })
-
-  it('survives a save and reload, and ignores junk in the blob', () => {
-    useApp.getState().replaceAll({ recentServerIds: ['srv-a', 7, null, 'srv-b'] as never })
-    expect(useApp.getState().recentServerIds).toEqual(['srv-a', 'srv-b'])
   })
 })
 
@@ -234,7 +190,7 @@ describe('what a row shows', () => {
     render(<ConnectionTree />)
     const api = rows().find((r) => r.dataset.key === 'srv:srv-a')!
     expect(api.getAttribute('aria-label')).toBe('api, Connected, tags: prod, eu, db')
-    expect(screen.getAllByRole('treeitem', { name: /^cache, Idle, tags: redis$/ })).toHaveLength(2)
+    expect(screen.getAllByRole('treeitem', { name: /^cache, Idle, tags: redis$/ })).toHaveLength(1)
     for (const chip of api.querySelectorAll('.chip')) expect(chip.getAttribute('aria-hidden')).toBe('true')
   })
 

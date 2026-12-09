@@ -131,9 +131,10 @@ describe('a pairing link on a fresh machine', () => {
     // The watch brings the user to the screen that can use it — once the
     // saved settings are in, so it does not decide from the defaults.
     await waitFor(() => expect(useAddyUi.getState().link).not.toBeNull())
-    expect(useNav.getState().monitorTab).not.toBe('addy')
+    expect(useApp.getState().activity).not.toBe('settings')
     useApp.setState({ hydrated: true })
-    expect(useNav.getState().monitorTab).toBe('addy')
+    expect(useApp.getState().activity).toBe('settings')
+    expect(useNav.getState().settingsSection).toBe('security')
     render(<AddySetup />)
 
     expect(((await screen.findByPlaceholderText('Paste it here')) as HTMLInputElement).value).toBe(

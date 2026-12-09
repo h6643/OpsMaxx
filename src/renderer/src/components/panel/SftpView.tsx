@@ -44,14 +44,6 @@ function baseName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p
 }
 
-function mtimeLabel(ms: number): string {
-  if (!ms) return '—'
-  const d = new Date(ms)
-  return `${d.toLocaleString('en-US', { month: 'short' })} ${String(d.getDate()).padStart(2, '0')} ${d
-    .toTimeString()
-    .slice(0, 5)}`
-}
-
 /** Something the user can click about a failure. */
 interface Fix {
   label: string
@@ -175,7 +167,6 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
-  const [editor, setEditor] = useState<{ path: string; content: string } | null>(null)
   const [progress, setProgress] = useState<SftpProgress | null>(null)
   const [queue, setQueue] = useState<Transfer[]>([])
   const [running, setRunning] = useState<Transfer | null>(null)
@@ -191,6 +182,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   const editorCommand = useApp((s) => s.settings.externalEditorCommand)
   const preferExternal = useApp((s) => s.settings.openFilesExternally)
   const openServerEditor = useApp((s) => s.openServerEditor)
+  const openEditorTab = useApp((s) => s.openEditorTab)
 
   // Remote writes triggered by an external save happen in the main process, so
   // the result is reported back here.
@@ -546,27 +538,15 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       })
       return
     }
-    const res = await window.opsmaxx?.sftp.read(key, join(path, e.name))
-    if (res?.ok) setEditor({ path: join(path, e.name), content: res.data ?? '' })
+    const full = join(path, e.name)
+    const res = await window.opsmaxx?.sftp.read(key, full)
+    // A tab in the terminal column, not a modal: the file opens beside the
+    // shell so it can be read while the session keeps running. Re-reading an
+    // already-open path just focuses its tab and keeps the edits in the buffer.
+    if (res?.ok) openEditorTab(tabId ?? '', key, full, e.name, res.data ?? '')
     // No button: the same read through the external editor goes down the same
     // channel and is refused for the same reason.
     else toast(fileFailure('read', e.name, path, res?.error), 'error')
-  }
-
-  const saveFile = async (content: string): Promise<void> => {
-    if (!editor) return
-    const name = editor.path.split('/').pop() ?? editor.path
-    const res = await window.opsmaxx?.sftp.write(key, editor.path, content)
-    if (res?.ok) {
-      toast(t('panel.files.saved', { name }), 'ok')
-      setEditor(null)
-    } else
-      // The editor stays open, so the retry writes exactly what is still on
-      // screen rather than whatever the file happens to hold now.
-      toast(fileFailure('save', name, path, res?.error), 'error', {
-        label: t('panel.files.tryAgain'),
-        run: () => void saveFile(content)
-      })
   }
 
   const createFolder = async (): Promise<void> => {
@@ -901,7 +881,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       }}
       onDrop={onDrop}
     >
-      <div className="viewbar" style={{ margin: '0 -20px 16px', paddingLeft: 20, paddingRight: 20 }}>
+      <div className="viewbar" style={{ margin: '0 -6px 8px', paddingLeft: 6, paddingRight: 6 }}>
         <button className="icon-btn" onClick={() => void list('/')} title={t('panel.files.root')}>
           <Home size={15} />
         </button>
@@ -1019,19 +999,25 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         <button className="icon-btn" title={t('common.refresh')} onClick={() => void list(path)}>
           <RefreshCw size={14} />
         </button>
-        <button className="btn sm" onClick={() => setCreating(true)}>
-          <FolderPlus size={13} /> {t('panel.files.newFolder')}
+        <button
+          className="icon-btn"
+          title={t('panel.files.newFolder')}
+          aria-label={t('panel.files.newFolder')}
+          onClick={() => setCreating(true)}
+        >
+          <FolderPlus size={14} />
         </button>
         <button
-          className="btn sm"
+          className="icon-btn"
           title={t('panel.files.uploadTitle')}
+          aria-label={t('panel.files.upload')}
           onClick={() => void pickAndUpload()}
         >
-          <Upload size={13} /> {t('panel.files.upload')}
+          <Upload size={14} />
         </button>
       </div>
 
-      <div className="row" style={{ marginBottom: 12, gap: 6, position: 'relative' }}>
+      <div className="row" style={{ marginBottom: 8, gap: 6, position: 'relative' }}>
         <Search size={14} className="faint" style={{ position: 'absolute', left: 10 }} />
         <input
           className="input grow"
@@ -1043,7 +1029,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       </div>
 
       {progress && (
-        <div className="row" style={{ marginBottom: queue.length ? 4 : 12, gap: 10 }}>
+        <div className="row" style={{ marginBottom: queue.length ? 4 : 8, gap: 10 }}>
           {progress.direction === 'down' ? (
             <Download size={14} className="faint" aria-label={t('panel.files.downloading')} />
           ) : (
@@ -1068,7 +1054,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       )}
 
       {queue.length > 0 && (
-        <div className="row faint" style={{ marginBottom: 12, gap: 10, fontSize: 'var(--fs-caption)' }} data-testid="transfer-queue">
+        <div className="row faint" style={{ marginBottom: 8, gap: 10, fontSize: 'var(--fs-caption)' }} data-testid="transfer-queue">
           <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t('panel.files.queued', { count: queue.length, names: queueNames(queue) })}
           </span>
@@ -1110,121 +1096,87 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       )}
 
       {!loading && !error && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th style={{ width: '50%' }}>{t('panel.files.col.name')}</th>
-              <th>{t('panel.files.col.size')}</th>
-              <th>{t('panel.files.col.modified')}</th>
-              <th>{t('panel.files.col.perms')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {creating && (
-              <tr>
-                <td colSpan={4}>
-                  <div className="row" style={{ gap: 8 }}>
-                    <FolderPlus size={15} style={{ color: 'var(--warn)' }} />
-                    <input
-                      className="input"
-                      autoFocus
-                      style={{ height: 28 }}
-                      placeholder={t('panel.files.folderName')}
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void createFolder()
-                        if (e.key === 'Escape') setCreating(false)
-                      }}
-                      onBlur={() => void createFolder()}
-                    />
-                  </div>
-                </td>
-              </tr>
-            )}
-            {upRow && (
-              <tr
-                key=".."
-                style={{ cursor: 'pointer' }}
-                onDoubleClick={() => void list(parent as string)}
-                data-testid="parent-row"
-              >
-                <td>
-                  <span className="row" style={{ gap: 8 }} onClick={() => void list(parent as string)}>
-                    <CornerLeftUp size={15} style={{ color: 'var(--text-faint)' }} />
-                    <span className="mono">..</span>
-                    <span className="faint" style={{ fontSize: 11 }}>
-                      {t('panel.files.parentDir')}
-                    </span>
-                  </span>
-                </td>
-                <td />
-                <td />
-                <td />
-              </tr>
-            )}
-            {visible.map((e) => (
-              <tr
-                key={e.name}
-                style={{ cursor: 'pointer' }}
-                onDoubleClick={() => open(e)}
-                onContextMenu={(ev) => {
-                  ev.preventDefault()
-                  setCtx({ x: ev.clientX, y: ev.clientY, entry: e })
+        <div className="file-list">
+          {creating && (
+            <div className="file-row">
+              <span className="file-icon"><FolderPlus size={14} /></span>
+              <input
+                className="input"
+                autoFocus
+                style={{ height: 22, flex: 1, minWidth: 0 }}
+                placeholder={t('panel.files.folderName')}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void createFolder()
+                  if (e.key === 'Escape') setCreating(false)
                 }}
-              >
-                <td>
-                  {renaming === e.name ? (
-                    <input
-                      className="input"
-                      autoFocus
-                      style={{ height: 26 }}
-                      defaultValue={e.name}
-                      onKeyDown={(ev) => {
-                        if (ev.key === 'Enter') void doRename(e, (ev.target as HTMLInputElement).value)
-                        if (ev.key === 'Escape') setRenaming(null)
-                      }}
-                      onBlur={(ev) => void doRename(e, ev.target.value)}
-                    />
-                  ) : (
-                    <span className="row" style={{ gap: 8 }} onClick={() => open(e)}>
-                      {e.dir ? (
-                        <Folder size={15} style={{ color: 'var(--warn)' }} />
-                      ) : e.link ? (
-                        <Link2 size={15} className="faint" />
-                      ) : (
-                        <File size={15} className="faint" />
-                      )}
-                      {e.name}
-                    </span>
-                  )}
-                </td>
-                <td className="faint">{e.dir ? '—' : bytes(e.size)}</td>
-                <td className="faint">{mtimeLabel(e.mtime)}</td>
-                <td className="mono faint">{e.perms}</td>
-              </tr>
-            ))}
-            {visible.length === 0 && (
-              <tr>
-                {/* Inside a table cell, so the compact variant: same three
-                    parts as every other empty state, no glyph tile. It also
-                    now distinguishes a directory with nothing in it from a
-                    filter that matched nothing, which read identically. */}
-                <td colSpan={4} style={{ padding: 0 }}>
-                  <EmptyState
-                    compact
-                    title={query ? t('panel.files.noMatchTitle') : t('panel.files.emptyTitle')}
-                    message={
-                      query
-                        ? t('panel.files.noMatchMessage', { query })
-                        : t('panel.files.emptyMessage')
-                    }
-                  />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+                onBlur={() => void createFolder()}
+              />
+            </div>
+          )}
+          {upRow && (
+            <div
+              className="file-row"
+              onDoubleClick={() => void list(parent as string)}
+              onClick={() => void list(parent as string)}
+              data-testid="parent-row"
+            >
+              <span className="file-icon"><CornerLeftUp size={14} /></span>
+              <span className="file-name mono">..</span>
+            </div>
+          )}
+          {visible.map((e) => (
+            <div
+              key={e.name}
+              className={clsx('file-row', e.dir && 'is-dir')}
+              onDoubleClick={() => open(e)}
+              onContextMenu={(ev) => {
+                ev.preventDefault()
+                setCtx({ x: ev.clientX, y: ev.clientY, entry: e })
+              }}
+            >
+              {renaming === e.name ? (
+                <input
+                  className="input"
+                  autoFocus
+                  style={{ height: 22, flex: 1, minWidth: 0 }}
+                  defaultValue={e.name}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter') void doRename(e, (ev.target as HTMLInputElement).value)
+                    if (ev.key === 'Escape') setRenaming(null)
+                  }}
+                  onBlur={(ev) => void doRename(e, ev.target.value)}
+                />
+              ) : (
+                <>
+                  <span className="file-icon" onClick={() => open(e)}>
+                    {e.dir ? (
+                      <Folder size={14} style={{ color: 'var(--warn)' }} />
+                    ) : e.link ? (
+                      <Link2 size={14} className="faint" />
+                    ) : (
+                      <File size={14} className="faint" />
+                    )}
+                  </span>
+                  <span className="file-name" onClick={() => open(e)}>{e.name}</span>
+                  {!e.dir && <span className="file-size">{bytes(e.size)}</span>}
+                </>
+              )}
+            </div>
+          ))}
+          {visible.length === 0 && (
+            <EmptyState
+              compact
+              title={query ? t('panel.files.noMatchTitle') : t('panel.files.emptyTitle')}
+              message={
+                query
+                  ? t('panel.files.noMatchMessage', { query })
+                  : t('panel.files.emptyMessage')
+              }
+            />
+          )}
+        </div>
       )}
 
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} entries={menu(ctx.entry)} onClose={() => setCtx(null)} />}
@@ -1274,61 +1226,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         </Modal>
       )}
 
-      {editor && (
-        <FileEditor
-          path={editor.path}
-          initial={editor.content}
-          onClose={() => setEditor(null)}
-          onSave={saveFile}
-        />
-      )}
     </div>
-  )
-}
-
-function FileEditor({
-  path,
-  initial,
-  onClose,
-  onSave
-}: {
-  path: string
-  initial: string
-  onClose: () => void
-  onSave: (c: string) => void
-}): React.JSX.Element {
-  const t = useT()
-  const [content, setContent] = useState(initial)
-  const dirty = content !== initial
-  return (
-    <Modal
-      title={path.split('/').pop() ?? t('panel.files.editor.file')}
-      subtitle={path}
-      size="lg"
-      onClose={onClose}
-      footer={
-        <>
-          <span className="faint mono" style={{ fontSize: 11 }}>
-            {t('panel.files.editor.bytes', { count: content.length })} {dirty ? t('panel.files.editor.modified') : ''}
-          </span>
-          <span className="spacer" />
-          <button className="btn" onClick={onClose}>
-            {t('common.close')}
-          </button>
-          <button className="btn primary" disabled={!dirty} onClick={() => onSave(content)}>
-            {t('common.save')}
-          </button>
-        </>
-      }
-    >
-      <textarea
-        className="textarea"
-        style={{ minHeight: '52vh', fontSize: 12 }}
-        value={content}
-        spellCheck={false}
-        onChange={(e) => setContent(e.target.value)}
-      />
-    </Modal>
   )
 }
 
@@ -1382,7 +1280,7 @@ function DemoSftp(): React.JSX.Element {
 
   return (
     <div className="content" style={{ paddingTop: 0 }}>
-      <div className="viewbar" style={{ margin: '0 -20px 16px', paddingLeft: 20, paddingRight: 20 }}>
+      <div className="viewbar" style={{ margin: '0 -6px 8px', paddingLeft: 6, paddingRight: 6 }}>
         <button className="icon-btn" onClick={() => setPath('/')} title={t('panel.files.root')}>
           <Home size={15} />
         </button>
@@ -1404,7 +1302,7 @@ function DemoSftp(): React.JSX.Element {
         </button>
       </div>
 
-      <div className="row" style={{ marginBottom: 12, gap: 6, position: 'relative' }}>
+      <div className="row" style={{ marginBottom: 8, gap: 6, position: 'relative' }}>
         <Search size={14} className="faint" style={{ position: 'absolute', left: 10 }} />
         <input
           className="input grow"

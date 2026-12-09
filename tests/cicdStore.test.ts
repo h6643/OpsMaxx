@@ -217,8 +217,6 @@ describe('persistence', () => {
         workspaces: [{}],
         folders: [],
         servers: [],
-        databases: [],
-        tunnels: [],
         vpns: [],
         cicdConnections: [conn()]
       })

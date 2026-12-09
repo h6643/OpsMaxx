@@ -310,12 +310,4 @@ describe('surfaces that assume a shell', () => {
   it('is not handed to the fleet sampler', () => {
     expect(read('FleetWatcher.tsx')).toContain("s.rdpOnly !== true")
   })
-
-  // "Run a command on many servers" cannot run one here, and neither can it
-  // on a files-only account — sshd refuses a command from that too.
-  it('is not selectable as a broadcast target, and nor is a files-only account', () => {
-    const src = read('BroadcastPanel.tsx')
-    expect(src).toContain('s.rdpOnly !== true')
-    expect(src).toContain('s.sftpOnly !== true')
-  })
 })

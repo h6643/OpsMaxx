@@ -17,6 +17,8 @@ export interface LiveMetrics {
   diskHistory: number[]
   rxHistory: number[]
   txHistory: number[]
+  /** Per-device disk IO rate in bytes/sec, keyed by /proc/diskstats name. */
+  diskRates: Record<string, { read: number; write: number }>
   host: HostMetrics | null
   error: string | null
   loading: boolean
@@ -49,6 +51,7 @@ function initial(server: Server): LiveMetrics {
     diskHistory: Array(LEN).fill(disk),
     rxHistory: Array(LEN).fill(0),
     txHistory: Array(LEN).fill(0),
+    diskRates: {},
     host: null,
     error: null,
     loading: real
@@ -75,10 +78,22 @@ export function useServerMetrics(
   const real = server.demo === false
   const ref = useRef<LiveMetrics>(initial(server))
   const net = useRef<{ rx: number; tx: number; t: number } | null>(null)
+  // Previous cumulative disk counters, for the per-device rate diff.
+  const diskPrev = useRef<{ io: Record<string, { read: number; write: number }>; t: number } | null>(null)
   const [, tick] = useState(0)
 
   useEffect(() => {
-    if (!active) return
+    // An offline or hidden host never starts a poll below, so `loading` would
+    // stay at the `true` it was seeded with and the panel would spin forever.
+    // Clear it and surface the honest state instead.
+    if (!active) {
+      const s = ref.current
+      if (s.loading) {
+        ref.current = { ...s, loading: false, error: s.error ?? 'unavailable' }
+        tick((n) => n + 1)
+      }
+      return
+    }
     let alive = true
 
     if (real) {
@@ -103,12 +118,23 @@ export function useServerMetrics(
          * the difference decides whether a command runs here or on somebody's
          * production host. So the marker is sent as itself rather than mixed
          * into the config above.
+         *
+         * Bounded here as well as in main: an IPC call that never settles must
+         * not strand the panel on its loading state. The main-process exec has
+         * its own timeout, but a build that has not picked it up — or a stalled
+         * IPC reply — would otherwise leave `loading` true forever.
          */
-        const res = await window.opsmaxx?.metrics.sample(
-          server.id,
-          server.id === LOCAL_ID ? (LOCAL_TARGET as unknown as typeof cfg) : cfg,
-          interactive
-        )
+        // A rejection must not kill the loop — catch it into the same
+        // undefined the timeout produces, so the error branch clears loading
+        // and the next poll is still scheduled.
+        const res = await Promise.race([
+          window.opsmaxx?.metrics.sample(
+            server.id,
+            server.id === LOCAL_ID ? (LOCAL_TARGET as unknown as typeof cfg) : cfg,
+            interactive
+          ) ?? Promise.resolve(undefined),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 20_000))
+        ]).catch(() => undefined)
         if (!alive) return
         const s = ref.current
         if (res?.ok && res.data) {
@@ -124,6 +150,26 @@ export function useServerMetrics(
             }
           }
           net.current = { rx: d.netRx, tx: d.netTx, t: now }
+          // Diskstats are cumulative sectors; the rate is the delta over the
+          // elapsed time. First sample has no previous point, so it shows no
+          // rate rather than a fabricated one.
+          let diskRates = s.diskRates
+          if (d.diskIo) {
+            const prevIo = diskPrev.current
+            const dt = prevIo ? (now - prevIo.t) / 1000 : 0
+            const rates: Record<string, { read: number; write: number }> = {}
+            for (const [dev, cur] of Object.entries(d.diskIo)) {
+              const prev = prevIo?.io[dev]
+              rates[dev] = prev && dt > 0
+                ? {
+                    read: Math.max(0, (cur.read - prev.read) * 512 / dt),
+                    write: Math.max(0, (cur.write - prev.write) * 512 / dt)
+                  }
+                : { read: 0, write: 0 }
+            }
+            diskRates = rates
+            diskPrev.current = { io: d.diskIo, t: now }
+          }
           // A sweep that could not read the CPU or the memory holds the last
           // number the gauge had rather than dropping it to zero. Zero is a
           // perfectly idle machine, and a trough in the sparkline for a probe
@@ -148,6 +194,7 @@ export function useServerMetrics(
             diskHistory: push(s.diskHistory, disk),
             rxHistory: push(s.rxHistory, rx),
             txHistory: push(s.txHistory, tx),
+            diskRates,
             host: d,
             error: null,
             loading: false

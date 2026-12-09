@@ -7,8 +7,13 @@ import {
   Pencil,
   ArrowLeftToLine,
   ArrowRightToLine,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Terminal as TerminalIcon,
   FolderOpen,
+  File,
   Activity,
   SplitSquareHorizontal,
   SplitSquareVertical,
@@ -18,7 +23,8 @@ import {
   Monitor as MonitorIcon,
   HardDrive,
   Box,
-  Download
+  Download,
+  Trash2
 } from 'lucide-react'
 import {
   MAX_PANES,
@@ -38,24 +44,17 @@ import { TabStrip } from './TabStrip'
 import { PaneGrid } from './PaneGrid'
 import { MonitorView } from './MonitorView'
 import { LOCAL_ID, LOCAL_NAME } from '../../../../shared/execTarget'
-import { MonitorStrip } from './MonitorStrip'
+import { rdpSecretId } from '../../../../shared/rdp'
 import { SftpView } from './SftpView'
+import { EditorView } from './EditorView'
 import { RdpView } from '../rdp/RdpView'
-import type { PanelView, Server, Tab, TabView } from '../../types'
+import type { Server, Tab } from '../../types'
 import { useT } from '../../lib/i18n'
-import type { MessageKey } from '../../../../shared/i18n'
 
-const VIEWS: { id: PanelView; labelKey: MessageKey; icon: React.ReactNode }[] = [
-  { id: 'terminal', labelKey: 'panel.view.terminal', icon: <TerminalIcon size={14} /> },
-  { id: 'monitor', labelKey: 'panel.view.monitor', icon: <Activity size={14} /> },
-  { id: 'files', labelKey: 'panel.view.files', icon: <FolderOpen size={14} /> }
-]
-
-// A single tab pane. Every view the user has opened (Terminal / Monitor /
-// Files) stays mounted for the tab's lifetime — only visibility toggles — so
-// the SSH shell, the SFTP browser (path/state) and the live monitor all
-// survive switching views and switching between tabs. Views are mounted
-// lazily: a view isn't created until it's first opened.
+// A connected session is one layout: files on the left, terminal(s) in the
+// centre, monitor on the right. The two side columns live in WorkspacePanel so
+// they follow the active tab; this keeps the terminal and its split panes
+// mounted for every tab, including the hidden ones.
 function TabPane({
   tab,
   server,
@@ -64,58 +63,16 @@ function TabPane({
 }: {
   tab: Tab
   server: Server | undefined
-  // The tab's panes. Undefined only for a tab written into the store directly
-  // rather than through one of the actions that create one — see Terminals().
   tp: TabPanes | undefined
-  // Every tab stays mounted so sessions survive, so background work must be
-  // gated on visibility rather than on being rendered.
   active: boolean
 }): React.JSX.Element {
   const t = useT()
-  // `TabView`, not `PanelView`: this runs for every kind of tab, including the
-  // RDP one whose only view is 'desktop'. The pane styles below stay on
-  // `PanelView`, because by the time they are called the tab is an SSH one.
-  const [visited, setVisited] = useState<Set<TabView>>(() => new Set([tab.view]))
-  useEffect(() => {
-    setVisited((v) => (v.has(tab.view) ? v : new Set(v).add(tab.view)))
-  }, [tab.view])
 
-  const paneStyle = (view: PanelView): React.CSSProperties => ({
-    display: tab.view === view ? 'flex' : 'none',
-    flexDirection: 'column',
-    flex: 1,
-    minHeight: 0
-  })
-
-  /**
-   * A local tab still has no server and must never be handed one out of the
-   * store — that is what the tab union exists to prevent, and what the note at
-   * the top of shared/execTarget.ts is about: a row in `servers` is persisted
-   * and mirrored into the MCP data cache, so writing one there would hand an
-   * agent local execution with nobody having added a tool for it.
-   *
-   * `localHost` is not that. It is built during render, handed to one
-   * component and thrown away, and `useServerMetrics` recognises its id and
-   * sends the local marker instead of a connection config. Nothing persists
-   * it and nothing else can see it.
-   */
   if (tab.kind === 'local') {
     return (
-      <>
-        <div style={paneStyle('terminal')}>
-          <Terminals tab={tab} tp={tp} />
-        </div>
-        {visited.has('monitor') && (
-          <div style={paneStyle('monitor')}>
-            <MonitorView server={localHost} visible={active && tab.view === 'monitor'} />
-          </div>
-        )}
-        {visited.has('files') && (
-          <div style={paneStyle('files')}>
-            <SftpView tabId={tab.id} />
-          </div>
-        )}
-      </>
+      <div className="tab-fill">
+        <Terminals tab={tab} tp={tp} />
+      </div>
     )
   }
 
@@ -129,40 +86,24 @@ function TabPane({
     )
   }
 
-  // Before the view-by-view rendering below, because an RDP tab has none of
-  // those views: no terminal to dock a monitor strip under, and no SFTP
-  // channel. It is one surface, and `paneStyle` would only ever hide it.
   if (tab.kind === 'rdp') {
     return <RdpView server={server} visible={active} />
   }
 
+  if (server.sftpOnly === true) {
+    return (
+      <div className="tab-fill">
+        <SftpView server={server} tabId={tab.id} />
+      </div>
+    )
+  }
+
   return (
-    <>
-      {/* No terminal is started for a files-only account: sshd would refuse
-          the shell, and the refusal is what used to mark the server offline
-          and take the Files view down with it. */}
-      {server.sftpOnly !== true && visited.has('terminal') && (
-        <div style={paneStyle('terminal')}>
-          <Terminals tab={tab} tp={tp} />
-          {/* Docked under the terminal rather than a separate view, so host
-              load can be watched while working. */}
-          <MonitorStrip server={server} visible={active} />
-        </div>
-      )}
-      {server.sftpOnly !== true && visited.has('monitor') && (
-        <div style={paneStyle('monitor')}>
-          <MonitorView server={server} visible={active && tab.view === 'monitor'} />
-        </div>
-      )}
-      {visited.has('files') && (
-        <div style={paneStyle('files')}>
-          <SftpView server={server} tabId={tab.id} />
-        </div>
-      )}
-    </>
+    <div className="tab-fill">
+      <Terminals tab={tab} tp={tp} />
+    </div>
   )
 }
-
 /**
  * This machine, in the shape the monitor pane takes.
  *
@@ -297,6 +238,8 @@ function Terminals({ tab, tp }: { tab: Tab; tp: TabPanes | undefined }): React.J
 function NoTabs(): React.JSX.Element {
   const t = useT()
   const setModal = useApp((s) => s.setModal)
+  const openServer = useApp((s) => s.openServer)
+  const deleteServer = useApp((s) => s.deleteServer)
   const servers = useWorkspaceServers()
   // null while the probe is outstanding: not "no config", which would make the
   // buttons jump once the answer arrives.
@@ -313,14 +256,59 @@ function NoTabs(): React.JSX.Element {
     }
   }, [])
 
-  // Servers exist, so the original sentence is finally true.
+  // Launch lands here: pick the machine first, then the three-column session
+  // opens. The sidebar is still there, but it is no longer the only door.
   if (servers.length > 0) {
     return (
-      <EmptyState
-        icon={<ServerIcon size={26} />}
-        title={t('panel.noTabs.noSessionsTitle')}
-        message={t('panel.noTabs.noSessionsMessage')}
-      />
+      <div className="connect-chooser">
+        <div className="connect-chooser-head">
+          <ServerIcon size={26} />
+          <h2>{t('panel.noTabs.noSessionsTitle')}</h2>
+          <p>{t('panel.noTabs.noSessionsMessage')}</p>
+        </div>
+        <div className="connect-chooser-list">
+          {servers.map((s) => (
+            <div key={s.id} className="connect-choice-row">
+              <button
+                className="connect-choice"
+                onClick={() => openServer(s.id)}
+                title={`${s.username}@${s.host}:${s.port}`}
+              >
+                <span className={clsx('status-dot', s.status)} />
+                <span className="connect-choice-name">{s.name}</span>
+                <span className="connect-choice-host mono">{s.host}</span>
+              </button>
+              <button
+                className="connect-choice-delete icon-btn"
+                title={t('connections.tree.deleteTitle', { name: s.name })}
+                aria-label={t('connections.tree.deleteTitle', { name: s.name })}
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      `${t('connections.tree.deleteTitle', { name: s.name })}\n\n${t('connections.tree.deleteBody')}`
+                    )
+                  ) {
+                    return
+                  }
+                  deleteServer(s.id)
+                  void window.opsmaxx?.secrets.delete(s.id)
+                  void window.opsmaxx?.secrets.delete(rdpSecretId(s.id))
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="connect-chooser-actions">
+          <button className="btn" onClick={() => setModal('import-ssh')}>
+            <Download size={15} /> {t('panel.noTabs.import')}
+          </button>
+          <button className="btn" onClick={() => setModal('add-server')}>
+            <Plus size={15} /> {t('panel.noTabs.addServer')}
+          </button>
+        </div>
+      </div>
     )
   }
 
@@ -395,30 +383,72 @@ export function WorkspacePanel(): React.JSX.Element {
   const closeTabsToRight = useApp((s) => s.closeTabsToRight)
   const closeAllTabs = useApp((s) => s.closeAllTabs)
   const servers = useApp((s) => s.servers)
-  const localShells = useApp((s) => s.localShells)
   const active = tabs.find((t) => t.id === activeTabId) ?? null
   const panes = useApp((s) => s.panes)
+  const editorTabs = useApp((s) => s.editorTabs)
+  const activeEditorId = useApp((s) => s.activeEditorId)
+  const setActiveEditor = useApp((s) => s.setActiveEditor)
+  const closeEditorTab = useApp((s) => s.closeEditorTab)
   const toggleSplit = useApp((s) => s.toggleSplit)
   const splitPane = useApp((s) => s.splitPane)
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
   // Which tab the context menu asked to rename. The strip owns the editor.
   const [renaming, setRenaming] = useState<{ id: string; nonce: number } | null>(null)
+  // The connected workspace is three columns. Each side column folds from its
+  // own header; when folded it leaves a slim rail that reopens it.
+  const [filesSidebarOpen, setFilesSidebarOpen] = useState(true)
+  const [monitorSidebarOpen, setMonitorSidebarOpen] = useState(true)
+  const [filesWidth, setFilesWidth] = useState(320)
+  const [monitorWidth, setMonitorWidth] = useState(280)
 
   const server = active?.kind === 'ssh' ? servers.find((s) => s.id === active.serverId) : undefined
   const filesOnly = server?.sftpOnly === true
+  // Editors belong to their session, so only this tab's files are offered here.
+  // The active editor is shown only when it belongs to the active tab — a tab
+  // switch must never put another session's buffer over this one's shell.
+  const tabEditors = active ? editorTabs.filter((e) => e.tabId === active.id) : []
+  const activeEditor = tabEditors.find((e) => e.id === activeEditorId) ?? null
+
+  // A tab restored on `files` from before the side column existed is moved
+  // back to the terminal; the files column is always present now. A files-only
+  // account keeps the main Files view: it has no terminal to put beside it.
+  useEffect(() => {
+    if (active && active.kind !== 'rdp' && !filesOnly && active.view === 'files') {
+      setTabView(active.id, 'terminal')
+    }
+  }, [active?.id, active?.kind, active?.view, filesOnly, setTabView])
+
+  const threePane =
+    !!active &&
+    active.kind !== 'rdp' &&
+    !filesOnly &&
+    (active.kind === 'local' || !!server)
+  /** Drag either side column wider or narrower, within what the window keeps
+   *  usable for the terminal between them. */
+  const startResize = (side: 'files' | 'monitor') => (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = side === 'files' ? filesWidth : monitorWidth
+    const move = (ev: MouseEvent): void => {
+      if (side === 'files') {
+        setFilesWidth(Math.min(560, Math.max(220, startWidth + ev.clientX - startX)))
+      } else {
+        setMonitorWidth(Math.min(520, Math.max(200, startWidth - (ev.clientX - startX))))
+      }
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
   // Null while the tab holds a single pane: `TabPanes.direction` always holds a
   // letter, but there is no split to highlight until there are two panes. This
   // is the replacement for reading `tabSplit[id]`, which is gone.
   const activeSplit = splitDirectionOf(panes, active?.id)
   const activePaneCount = active ? panes[active.id]?.panes.length ?? 1 : 1
   const atPaneCap = activePaneCount >= MAX_PANES
-  // What the viewbar says the tab is talking to. An SSH tab names the account;
-  // a local one names the shell it started, which is the only comparable fact
-  // and the one the dead-session overlay shows too.
-  const activeShellPath =
-    active?.kind === 'local'
-      ? localShells.find((sh) => sh.id === active.shellId)?.path
-      : undefined
   // A new session on whatever the current tab is: another shell on the same
   // server, another shell of the same kind on this machine, or — with no tab
   // at all — the only thing left to offer, which is adding a server.
@@ -466,6 +496,10 @@ export function WorkspacePanel(): React.JSX.Element {
 
   return (
     <div className="main">
+      {/* With one session there is nothing to switch between, and the address
+          already sits above the terminal. Keep the strip only once a second
+          tab makes it useful — otherwise it is a row of bare glyphs. */}
+      {tabs.length > 1 && (
       <TabStrip
         label={tr('panel.tabs.sessionTabs')}
         items={tabs.map((t) => {
@@ -482,7 +516,10 @@ export function WorkspacePanel(): React.JSX.Element {
             // The full name plus what it is connected to, because the title
             // itself is ellipsised at 220px and a truncated hostname is the
             // one thing a user hovers a tab to find out.
-            tooltip: srv ? tr('panel.tabs.tooltip', { title: t.title, server: srv.name }) : t.title
+            tooltip: srv ? tr('panel.tabs.tooltip', { title: t.title, server: srv.name }) : t.title,
+            // The active terminal tab's address is shown directly above the
+            // terminal; keeping it here too would duplicate the same label.
+            titleHidden: t.id === activeTabId && active?.view === 'terminal'
           }
         })}
         activeId={activeTabId}
@@ -500,6 +537,7 @@ export function WorkspacePanel(): React.JSX.Element {
         </button>
         <LocalShellMenu />
       </TabStrip>
+      )}
 
       {tabMenu && (
         <ContextMenu
@@ -510,113 +548,222 @@ export function WorkspacePanel(): React.JSX.Element {
         />
       )}
 
-      {/* The viewbar used to be gated on `active && server`, which left a local
-          tab with no viewbar and therefore no split controls. The three-view
-          segment is the only SSH-only half; the split controls belong to any
-          terminal. An SSH tab whose server is gone still shows nothing, which is
-          the case the old condition was actually covering. */}
-      {active && (active.kind === 'local' || server) && (
-        <div className="viewbar">
-          {/* A local tab now gets all three. Monitor was excluded because the
-              collector read /proc and Linux `df`; there are now collectors
-              written for macOS and Windows instead of borrowed from Linux. */}
-          {/* Terminal and Monitor both run commands, which a files-only
-              account cannot do. Offering them and letting them fail is the
-              behaviour this flag exists to remove. */}
-          <div className="segment">
-            {VIEWS.filter((v) => (filesOnly ? v.id === 'files' : true)).map((v) => (
-              <button
-                key={v.id}
-                className={clsx('seg-btn', active.view === v.id && 'active')}
-                onClick={() => setTabView(active.id, v.id)}
+      <div className="panel-body-row">
+      {threePane && active && (filesSidebarOpen ? (
+        <>
+        <aside className="files-sidebar" style={{ width: filesWidth }} aria-label={tr('panel.view.files')}>
+          <div className="files-sidebar-head">
+            <FolderOpen size={14} />
+            <span>{tr('panel.view.files')}</span>
+            <span className="spacer" />
+            {/* Folder shares ride the session, so the control lives beside the
+                files it mounts. A files-only account cannot run sshfs. */}
+            {server && !filesOnly && !server.rdpOnly && <FolderSharesIndicator server={server} />}
+            <button
+              className="icon-btn"
+              title={tr('panel.sidebar.fold')}
+              aria-label={tr('panel.sidebar.fold')}
+              onClick={() => setFilesSidebarOpen(false)}
+            >
+              <PanelLeftClose size={14} />
+            </button>
+          </div>
+          <div className="files-sidebar-body">
+            {active.kind === 'local' ? (
+              <SftpView tabId={active.id} />
+            ) : (
+              <SftpView server={server} tabId={active.id} />
+            )}
+          </div>
+        </aside>
+        <div
+          className="resizer static"
+          role="separator"
+          aria-orientation="vertical"
+          onMouseDown={startResize('files')}
+        />
+        </>
+      ) : (
+        <button
+          className="sidebar-rail left"
+          title={tr('panel.sidebar.unfold', { name: tr('panel.view.files') })}
+          aria-label={tr('panel.sidebar.unfold', { name: tr('panel.view.files') })}
+          onClick={() => setFilesSidebarOpen(true)}
+        >
+          <PanelLeftOpen size={16} />
+        </button>
+      ))}
+      <div className="terminal-column">
+        {/* The tab strip keeps the status dot and close affordance; the readable
+            address lives directly above the terminal it belongs to. */}
+        {active && (active.kind === 'local' || server) && (
+          <div className="terminal-target" title={active.title}>
+            {/* A tab for the session itself, so the strip-like control lives
+                right above the terminal it names. The + repeats the current
+                session; the × closes it. */}
+            <button
+              className={clsx('terminal-tab', !activeEditor && 'active')}
+              onClick={() => {
+                setActiveTab(active.id)
+                setActiveEditor(null)
+              }}
+              title={active.title}
+            >
+              <TerminalIcon size={13} />
+              <span>{tr('panel.view.terminal')}</span>
+              <span
+                className="close"
+                role="presentation"
+                aria-hidden
+                onClick={(e) => {
+                  e.stopPropagation()
+                  closeTab(active.id)
+                }}
               >
-                {v.icon} {tr(v.labelKey)}
+                <X size={13} />
+              </span>
+            </button>
+            {/* Files opened from the Files pane sit beside the shell tab. They
+                replace the terminal in the body only while one is active. */}
+            {tabEditors.map((ed) => (
+              <button
+                key={ed.id}
+                className={clsx('terminal-tab editor-tab', activeEditor?.id === ed.id && 'active')}
+                onClick={() => setActiveEditor(ed.id)}
+                title={ed.path}
+              >
+                <File size={13} />
+                <span>{ed.name}</span>
+                {ed.content !== ed.saved && <span className="dirty" />}
+                <span
+                  className="close"
+                  role="presentation"
+                  aria-hidden
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    closeEditorTab(ed.id)
+                  }}
+                >
+                  <X size={13} />
+                </span>
               </button>
             ))}
+            <button className="terminal-tab-new" title={tr('panel.tabs.newSession')} onClick={addTab}>
+              <Plus size={15} />
+            </button>
+            {filesOnly && (
+              <div className="segment">
+                <button className="seg-btn active">
+                  <FolderOpen size={14} /> {tr('panel.view.files')}
+                </button>
+              </div>
+            )}
+            <span className="spacer" />
+            {active.view === 'terminal' && (
+              <div className="row" style={{ gap: 2 }}>
+                <button
+                  className="icon-btn"
+                  title={tr('panel.toolbar.find')}
+                  onClick={() =>
+                    requestTerminalFind(panes[active.id]?.activePaneId ?? active.id)
+                  }
+                >
+                  <Search size={15} />
+                </button>
+                <button
+                  className={clsx('icon-btn', activeSplit === 'v' && 'active')}
+                  title={tr('panel.toolbar.splitVertical')}
+                  onClick={() => toggleSplit(active.id, 'v')}
+                >
+                  <SplitSquareHorizontal size={15} />
+                </button>
+                <button
+                  className={clsx('icon-btn', activeSplit === 'h' && 'active')}
+                  title={tr('panel.toolbar.splitHorizontal')}
+                  onClick={() => toggleSplit(active.id, 'h')}
+                >
+                  <SplitSquareVertical size={15} />
+                </button>
+                <button
+                  className="icon-btn"
+                  disabled={atPaneCap}
+                  title={
+                    atPaneCap
+                      ? tr('panel.toolbar.paneCap', { max: MAX_PANES })
+                      : tr('panel.toolbar.addPane')
+                  }
+                  onClick={() => splitPane(active.id, activeSplit ?? 'v')}
+                >
+                  <Columns3 size={15} />
+                </button>
+              </div>
+            )}
           </div>
-          <span className="spacer" />
-          {/* Folder shares ride the session, so their state belongs where the
-              session is, whichever view the tab is on. A files-only account
-              cannot run sshfs, so it gets no indicator. */}
-          {server && !filesOnly && !server.rdpOnly && <FolderSharesIndicator server={server} />}
-          <div className="server-meta mono">
-            {server ? `${server.username}@${server.host}:${server.port}` : activeShellPath ?? ''}
-          </div>
-          {active.view === 'terminal' && (
-            <div className="row" style={{ gap: 2 }}>
-              {/* Was a button with no onClick — the only visible affordance
-                  for search, pointing at nothing. Sends the request to the
-                  ACTIVE pane, since a split tab has more than one terminal
-                  and the toolbar sits above all of them. */}
-              <button
-                className="icon-btn"
-                title={tr('panel.toolbar.find')}
-                onClick={() =>
-                  requestTerminalFind(panes[active.id]?.activePaneId ?? active.id)
-                }
-              >
-                <Search size={15} />
-              </button>
-              <button
-                className={clsx('icon-btn', activeSplit === 'v' && 'active')}
-                title={tr('panel.toolbar.splitVertical')}
-                onClick={() => toggleSplit(active.id, 'v')}
-              >
-                <SplitSquareHorizontal size={15} />
-              </button>
-              <button
-                className={clsx('icon-btn', activeSplit === 'h' && 'active')}
-                title={tr('panel.toolbar.splitHorizontal')}
-                onClick={() => toggleSplit(active.id, 'h')}
-              >
-                <SplitSquareVertical size={15} />
-              </button>
-              {/* The two buttons above are toggles — they take a tab between
-                  one pane and two, which is the contract they have always had.
-                  Panes three and four are reachable only from here, and the cap
-                  is shown as a disabled button rather than enforced silently
-                  when it is pressed. */}
-              <button
-                className="icon-btn"
-                disabled={atPaneCap}
-                title={
-                  atPaneCap
-                    ? tr('panel.toolbar.paneCap', { max: MAX_PANES })
-                    : tr('panel.toolbar.addPane')
-                }
-                onClick={() => splitPane(active.id, activeSplit ?? 'v')}
-              >
-                <Columns3 size={15} />
-              </button>
+        )}
+        <div className="panel-body">
+          {tabs.length === 0 && <NoTabs />}
+          {allTabs.map((t) => (
+            <div
+              key={t.id}
+              className="tab-pane"
+              style={{ display: t.id === activeTabId ? 'flex' : 'none' }}
+            >
+              {t.id === activeTabId && activeEditor ? (
+                <EditorView editor={activeEditor} />
+              ) : (
+                <TabPane
+                  tab={t}
+                  server={
+                    t.kind === 'local' ? undefined : servers.find((s) => s.id === t.serverId)
+                  }
+                  tp={panes[t.id]}
+                  active={t.id === activeTabId}
+                />
+              )}
             </div>
-          )}
+          ))}
         </div>
-      )}
-
-      <div className="panel-body">
-        {/* Rendered inline rather than as an early return: returning early
-            would unmount every pane, killing sessions in other workspaces. */}
-        {tabs.length === 0 && <NoTabs />}
-        {allTabs.map((t) => (
-          <div
-            key={t.id}
-            className="tab-pane"
-            style={{ display: t.id === activeTabId ? 'flex' : 'none' }}
-          >
-            <TabPane
-              tab={t}
-              // A local tab has no server and must never be handed one. An RDP
-              // tab has the same server an SSH tab does — it is the same saved
-              // machine — so it is looked up the same way; what differs is the
-              // session, not the target.
-              server={
-                t.kind === 'local' ? undefined : servers.find((s) => s.id === t.serverId)
-              }
-              tp={panes[t.id]}
-              active={t.id === activeTabId}
+      </div>
+      {threePane && active && (monitorSidebarOpen ? (
+        <>
+        <div
+          className="resizer static"
+          role="separator"
+          aria-orientation="vertical"
+          onMouseDown={startResize('monitor')}
+        />
+        <aside className="monitor-sidebar" style={{ width: monitorWidth }} aria-label={tr('panel.view.monitor')}>
+          <div className="files-sidebar-head">
+            <Activity size={14} />
+            <span>{tr('panel.view.monitor')}</span>
+            <span className="spacer" />
+            <button
+              className="icon-btn"
+              title={tr('panel.sidebar.fold')}
+              aria-label={tr('panel.sidebar.fold')}
+              onClick={() => setMonitorSidebarOpen(false)}
+            >
+              <PanelRightClose size={14} />
+            </button>
+          </div>
+          <div className="files-sidebar-body">
+            <MonitorView
+              server={active.kind === 'local' ? localHost : (server as Server)}
+              visible
             />
           </div>
-        ))}
+        </aside>
+        </>
+      ) : (
+        <button
+          className="sidebar-rail right"
+          title={tr('panel.sidebar.unfold', { name: tr('panel.view.monitor') })}
+          aria-label={tr('panel.sidebar.unfold', { name: tr('panel.view.monitor') })}
+          onClick={() => setMonitorSidebarOpen(true)}
+        >
+          <PanelRightOpen size={16} />
+        </button>
+      ))}
       </div>
     </div>
   )

@@ -2,17 +2,8 @@ import { Cpu, MemoryStick, HardDrive, ArrowDown, ArrowUp, Loader2, AlertTriangle
 import { useServerMetrics } from '../../hooks/useServerMetrics'
 import { Sparkline } from '../common/Sparkline'
 import { rate, bytes, clsx } from '../../lib/format'
-import { useEffect, useState } from 'react'
 import { useFleet } from '../../store/fleet'
-import { sshTargetFor } from '../../lib/ssh'
-import { isStubResolver, type NetworkInfo } from '../../../../shared/network'
-import {
-  filterByProto,
-  protoCounts,
-  type ListeningPortsInfo,
-  type ProtoFilter
-} from '../../../../shared/listeningPorts'
-import { LOCAL_ID, LOCAL_TARGET } from '../../../../shared/execTarget'
+import { LOCAL_ID } from '../../../../shared/execTarget'
 import type { Server } from '../../types'
 import { t as tr, useT } from '../../lib/i18n'
 
@@ -27,19 +18,11 @@ function uptimeLabel(sec: number): string {
   return tr('panel.monitor.uptime', { d, h, m })
 }
 
-/**
- * Where these reads should run.
- *
- * The same distinction `useServerMetrics` makes, and it has to be made here
- * too: the network and listening-socket reads take a connection config, and
- * this machine is not reached by connecting to it. `isLocalTarget` in main is
- * deliberately exact, so the marker is sent as itself rather than mixed into
- * an SSH target that would otherwise name a host called `localhost`.
- */
-const execTargetFor = (server: Server): ReturnType<typeof sshTargetFor> =>
-  server.id === LOCAL_ID
-    ? (LOCAL_TARGET as unknown as ReturnType<typeof sshTargetFor>)
-    : sshTargetFor(server)
+const short = (v: string): string => v.replace(/iB/g, 'B')
+
+/** The df column is KiB; bytes() is the one formatter every other panel uses.
+ *  "3.7 TiB" → "3.7 T", matching the units the host tools print. */
+const kb = (n: number): string => bytes(n * 1024).replace('iB', '')
 
 export function MonitorView({
   server,
@@ -55,59 +38,10 @@ export function MonitorView({
   const m = useServerMetrics(server, visible && server.status !== 'offline', true)
   const real = server.demo === false
   const local = server.id === LOCAL_ID
+  const mounts = m.host?.mounts ?? []
 
-  /**
-   * Interfaces and resolvers, asked for once when the panel becomes visible.
-   *
-   * Not on the metrics poll: an address changes when somebody changes it, and
-   * that poll shares the connection the terminal types over.
-   */
-  const [net, setNet] = useState<NetworkInfo | { error: string } | null>(null)
-  useEffect(() => {
-    if (!visible || !real) return
-    let live = true
-    void window.opsmaxx?.fleet
-      ?.network?.(execTargetFor(server))
-      .then((r) => {
-        if (live) setNet(r)
-      })
-      .catch((e: unknown) => {
-        if (live) setNet({ error: e instanceof Error ? e.message : String(e) })
-      })
-    return () => {
-      live = false
-    }
-  }, [server, visible, real])
-
-  /**
-   * What is listening. Same on-demand shape as the network read above and for
-   * the same reason: a listening socket changes when somebody deploys, and the
-   * two-second metrics poll shares the connection the terminal types over.
-   */
-  const [ports, setPorts] = useState<ListeningPortsInfo | { error: string } | null>(null)
-  /**
-   * TCP by default, matching what a terminal shows.
-   *
-   * `ss -tlpn` and `lsof -i -P | grep LISTEN` are both TCP, so a panel that
-   * listed UDP alongside it showed roughly twice the rows and read as wrong on
-   * a host where it was right. UDP is one click away, never removed.
-   */
-  const [proto, setProto] = useState<ProtoFilter>('tcp')
-  useEffect(() => {
-    if (!visible || !real) return
-    let live = true
-    void window.opsmaxx?.fleet
-      ?.listeningPorts?.(execTargetFor(server))
-      .then((r) => {
-        if (live) setPorts(r)
-      })
-      .catch((e: unknown) => {
-        if (live) setPorts({ error: e instanceof Error ? e.message : String(e) })
-      })
-    return () => {
-      live = false
-    }
-  }, [server, visible, real])
+  const totalKb = mounts.reduce((sum, d) => sum + d.totalKb, 0)
+  const usedKb = mounts.reduce((sum, d) => sum + d.usedKb, 0)
 
   // The distribution the host reported about itself, from the hourly facts
   // sweep. Absent until that has run at least once, which is why it falls back
@@ -119,23 +53,13 @@ export function MonitorView({
       ? `${facts.distroId}${facts.distroVersion ? ` ${facts.distroVersion}` : ''}`
       : null)
 
-  // Worst first: the reason to look at this list is to find the full one.
-  const mounts = [...(m.host?.mounts ?? [])].sort((a, b) => b.usedPercent - a.usedPercent)
+  const cpuDetails: [string, string][] = [
+    [t('panel.monitor.info.cores'), t('panel.monitor.vcpu', { count: m.host?.cores ?? 8 })]
+  ]
 
-  const info: [string, string][] = m.host
+  const memDetails: [string, string][] = m.host
     ? [
-        [t('panel.monitor.info.hostname'), m.host.hostname],
-        // The DETECTED distribution, not the `os` field somebody typed when
-        // they added the server. hostFacts has parsed /etc/os-release into
-        // prettyName/distroId/distroVersion since it existed, and the
-        // inventory panel already shows it — this panel was the one still
-        // saying "Linux" at a person who wanted "Ubuntu 24.04".
-        [t('panel.monitor.info.os'), distro ?? server.os],
-        [t('panel.monitor.info.kernel'), m.host.kernel],
-        [t('panel.monitor.info.uptime'), uptimeLabel(m.host.uptime)],
-        [t('panel.monitor.info.cores'), t('panel.monitor.vcpu', { count: m.host.cores })],
         [t('panel.monitor.info.memory'), bytes(m.host.memTotal)],
-        [t('panel.monitor.info.disk'), bytes(m.host.diskTotal)],
         // "not measured" rather than a percentage nobody took. memUsed is
         // still printed: it is what /proc/meminfo gave, and it is zero for the
         // same honest reason the percentage is absent.
@@ -153,7 +77,22 @@ export function MonitorView({
           : ([[t('panel.monitor.info.availableMemory'), bytes(m.host.memAvailable)]] as [string, string][])),
         ...(m.host.memCache === null
           ? []
-          : ([[t('panel.monitor.info.cache'), bytes(m.host.memCache)]] as [string, string][])),
+          : ([[t('panel.monitor.info.cache'), bytes(m.host.memCache)]] as [string, string][]))
+      ]
+    : [[t('panel.monitor.info.memory'), '16 GB']]
+
+  const info: [string, string][] = m.host
+    ? [
+        [t('panel.monitor.info.hostname'), m.host.hostname],
+        // The DETECTED distribution, not the `os` field somebody typed when
+        // they added the server. hostFacts has parsed /etc/os-release into
+        // prettyName/distroId/distroVersion since it existed, and the
+        // inventory panel already shows it — this panel was the one still
+        // saying "Linux" at a person who wanted "Ubuntu 24.04".
+        [t('panel.monitor.info.os'), distro ?? server.os],
+        [t('panel.monitor.info.kernel'), m.host.kernel],
+        [t('panel.monitor.info.uptime'), uptimeLabel(m.host.uptime)],
+        [t('panel.monitor.info.disk'), bytes(m.host.diskTotal)],
         [
           // Says WHICH filesystem. The headline has always been the root one —
           // every stored sample means that — and on a host whose data volume
@@ -168,8 +107,6 @@ export function MonitorView({
         [t('panel.monitor.info.os'), server.os],
         [t('panel.monitor.info.kernel'), '6.5.0-generic'],
         [t('panel.monitor.info.uptime'), '—'],
-        [t('panel.monitor.info.cores'), t('panel.monitor.vcpu', { count: 8 })],
-        [t('panel.monitor.info.memory'), '16 GB'],
         [t('panel.monitor.info.disk'), '320 GB SSD'],
         [t('panel.monitor.info.publicIp'), server.host],
         [t('panel.monitor.info.privateIp'), '—'],
@@ -181,7 +118,8 @@ export function MonitorView({
     icon,
     value,
     history,
-    cores
+    cores,
+    details
   }: {
     label: string
     icon: React.ReactNode
@@ -189,6 +127,8 @@ export function MonitorView({
     history: number[]
     /** Per-core percentages, for the CPU card only. */
     cores?: number[] | null
+    /** Secondary host facts that belong to this metric. */
+    details?: [string, string][]
   }): React.JSX.Element => (
     <div className="metric-card">
       <div className="m-head">
@@ -204,6 +144,24 @@ export function MonitorView({
         <span style={{ width: `${value}%` }} />
       </div>
       <Sparkline data={history} max={100} height={40} color={`var(--${level(value)})`} />
+      {details !== undefined && details.length > 0 && (
+        <div className="col" style={{ gap: 3 }}>
+          {details.map(([k, v]) => (
+            <div
+              className="row"
+              key={k}
+              style={{ justifyContent: 'space-between', gap: 'var(--sp-3)' }}
+            >
+              <span className="faint" style={{ fontSize: 11 }}>
+                {k}
+              </span>
+              <span className="mono" style={{ fontSize: 11, textAlign: 'right' }}>
+                {v}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       {/* Per core, under the aggregate that names the card.
           One core pinned at 88% on an eight-core box is 11% of the machine.
           The headline says 11 and is right; without these ticks a person
@@ -221,164 +179,6 @@ export function MonitorView({
         </div>
       )}
     </div>
-  )
-
-  /**
-   * What was read ABOUT the host rather than sampled from it.
-   *
-   * Held in a variable because it is rendered from two places. These reads do
-   * not come from the metrics poll and do not fail with it, so hiding them
-   * behind a metrics error would throw away an answer that arrived — and on
-   * this machine, where the fleet overview's local card used to show exactly
-   * these two things unconditionally, it would be a straight loss.
-   */
-  const hostReads = (
-    <>
-      {/* Interfaces, their addresses and the resolvers. The panel is a quick
-          server overview, and "which address is this box on, and who resolves
-          its names" is the part an administrator otherwise opens a shell for. */}
-      {net !== null && 'error' in net && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="sidebar-title" style={{ marginBottom: 8 }}>
-            {t('panel.monitor.network')}
-          </div>
-          <span className="faint" style={{ fontSize: 11 }}>
-            {t('panel.monitor.readFailed', { error: net.error })}
-          </span>
-        </div>
-      )}
-
-      {net !== null && 'interfaces' in net && (net.interfaces.length > 0 || net.dns.length > 0) && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="sidebar-title" style={{ marginBottom: 12 }}>
-            {t('panel.monitor.network')}
-          </div>
-          <div className="col" style={{ gap: 8 }}>
-            {net.interfaces.map((iface) => (
-              <div className="row" key={iface.name} style={{ alignItems: 'baseline', gap: 'var(--sp-3)' }}>
-                <span className="mono" style={{ minWidth: 96 }}>
-                  {iface.name}
-                </span>
-                <span className="col" style={{ gap: 2 }}>
-                  {iface.addresses.map((a) => (
-                    <span key={`${a.family}-${a.address}`} className="row" style={{ gap: 6 }}>
-                      <span className="faint" style={{ fontSize: 11, minWidth: 34 }}>
-                        {a.family === 'ipv4' ? 'IPv4' : 'IPv6'}
-                      </span>
-                      <span className="mono selectable">
-                        {a.address}
-                        {a.prefix === null ? '' : `/${a.prefix}`}
-                      </span>
-                    </span>
-                  ))}
-                </span>
-              </div>
-            ))}
-            {net.dns.length > 0 && (
-              <div className="row" style={{ alignItems: 'baseline', gap: 'var(--sp-3)' }}>
-                <span className="mono" style={{ minWidth: 96 }}>
-                  DNS
-                </span>
-                <span className="col" style={{ gap: 2 }}>
-                  <span className="mono selectable">{net.dns.join('  ')}</span>
-                  {/* Worth saying: "your DNS server is 127.0.0.53" sends people
-                      looking for a problem that is not there. */}
-                  {isStubResolver(net) && (
-                    <span className="faint" style={{ fontSize: 11 }}>
-                      {t('panel.monitor.stubResolver')}
-                    </span>
-                  )}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* What is listening, and who owns it. The other half of "which address
-          is this box on": an administrator otherwise opens a shell and runs
-          `ss -tulpn` as the first thing they do. */}
-      {/* A failed read is SAID, not hidden. A card that silently vanishes when
-          the probe fails is indistinguishable from a host with nothing
-          listening, and those are opposite facts. */}
-      {ports !== null && 'error' in ports && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="sidebar-title" style={{ marginBottom: 8 }}>
-            {t('panel.monitor.listeningPorts')}
-          </div>
-          <span className="faint" style={{ fontSize: 11 }}>
-            {t('panel.monitor.readFailed', { error: ports.error })}
-          </span>
-        </div>
-      )}
-
-      {ports !== null && 'ports' in ports && ports.ports.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="row" style={{ marginBottom: 12, alignItems: 'baseline', gap: 'var(--sp-3)' }}>
-            <span className="sidebar-title">{t('panel.monitor.listeningPorts')}</span>
-            {/* Every count on screen, so the filter says what it is hiding
-                rather than implying there is nothing there. */}
-            <div className="segment" style={{ marginLeft: 'auto' }}>
-              {(['tcp', 'udp', 'all'] as const).map((f) => (
-                <button
-                  key={f}
-                  className={clsx('seg-btn', proto === f && 'active')}
-                  onClick={() => setProto(f)}
-                >
-                  {f === 'all' ? t('panel.monitor.protoAll') : f.toUpperCase()}{' '}
-                  <span className="count">{protoCounts(ports.ports)[f]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="col" style={{ gap: 4 }}>
-            {filterByProto(ports.ports, proto).length === 0 && (
-              <span className="faint" style={{ fontSize: 11 }}>
-                {proto === 'all'
-                  ? t('panel.monitor.nothingListening')
-                  : t('panel.monitor.nothingListeningProto', { proto: proto.toUpperCase() })}
-              </span>
-            )}
-            {filterByProto(ports.ports, proto).map((p) => (
-              <div
-                className="row"
-                key={`${p.proto}-${p.address}-${p.port}`}
-                style={{ alignItems: 'baseline', gap: 'var(--sp-3)' }}
-              >
-                <span className="mono selectable" style={{ minWidth: 62 }}>
-                  {p.port}
-                </span>
-                <span className="faint" style={{ fontSize: 11, minWidth: 30 }}>
-                  {p.proto}
-                </span>
-                <span className="mono selectable faint" style={{ fontSize: 11, minWidth: 120 }}>
-                  {p.address}
-                </span>
-                {/* An em dash rather than a blank: "we could not see the owner"
-                    and "nothing owns this socket" are different claims, and the
-                    note below says which one this is. */}
-                <span className="mono">{p.process ?? '\u2014'}</span>
-                {p.pid !== undefined && (
-                  <span className="faint" style={{ fontSize: 11 }}>
-                    {p.pid}
-                  </span>
-                )}
-              </div>
-            ))}
-            {/* Said plainly, because the alternative is a table that looks
-                complete and is not. Unprivileged lsof on macOS cannot see other
-                users' sockets at all, so the list is joined with netstat to stay
-                complete — which leaves the OWNERS partial rather than the list
-                short. That distinction is the whole point of saying this. */}
-            {ports.partialOwners && (
-              <span className="faint" style={{ fontSize: 11, marginTop: 4 }}>
-                {t('panel.monitor.partialOwners')}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-    </>
   )
 
   if (real && m.loading) {
@@ -406,7 +206,6 @@ export function MonitorView({
           <h3>{t('panel.monitor.unavailable')}</h3>
           <p className="mono">{m.error}</p>
         </div>
-        {hostReads}
       </div>
     )
   }
@@ -423,6 +222,21 @@ export function MonitorView({
           </span>
         </div>
       )}
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="sidebar-title" style={{ marginBottom: 12 }}>
+          {t('panel.monitor.systemInfo')}
+        </div>
+        <div className="info-grid">
+          {info.map(([k, v]) => (
+            <div className="info-item" key={k}>
+              <span className="k">{k}</span>
+              <span className="v selectable">{v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="monitor" style={{ marginBottom: 16 }}>
         <Metric
             label={t('panel.monitorStrip.cpu')}
@@ -430,14 +244,15 @@ export function MonitorView({
             value={m.cpu}
             history={m.cpuHistory}
             cores={m.host?.cpuCores ?? null}
+            details={cpuDetails}
           />
         <Metric
           label={t('panel.monitorStrip.memory')}
           icon={<MemoryStick size={13} />}
           value={m.ram}
           history={m.ramHistory}
+          details={memDetails}
         />
-        <Metric label={t('panel.monitorStrip.disk')} icon={<HardDrive size={13} />} value={m.disk} history={m.diskHistory} />
         <div className="metric-card">
           <div className="m-head">
             <span>{t('panel.monitor.network')}</span>
@@ -460,48 +275,87 @@ export function MonitorView({
         </div>
       </div>
 
-      {/* Every other filesystem, because the cards above are the root one and
-          a server's full disk is very often not root. A media box with `/` at
-          57% and `/data` at 95% showed nothing but the 57 — the number that
-          says everything is fine. Percentages are df's own, taken from its
-          Capacity column rather than recomputed. */}
-      {mounts.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="sidebar-title" style={{ marginBottom: 12 }}>
-            {t('panel.monitor.filesystems')}
-          </div>
-          <div className="col" style={{ gap: 6 }}>
-            {mounts.map((mt) => (
-              <div className="row" key={mt.mount} style={{ alignItems: 'center', gap: 'var(--sp-3)' }}>
-                <span className="mono ellipsis" style={{ flex: 1, minWidth: 0 }} title={mt.device}>
-                  {mt.mount}
-                </span>
-                <span className="faint" style={{ fontSize: 11 }}>
-                  {t('panel.monitor.usedOf', { used: bytes(mt.usedKb * 1024), total: bytes(mt.totalKb * 1024) })}
-                </span>
-                <span className={clsx('chip', mt.usedPercent >= 90 && 'danger', mt.usedPercent >= 75 && mt.usedPercent < 90 && 'warn')}>
-                  {mt.usedPercent}%
-                </span>
-              </div>
-            ))}
-          </div>
+      {/* Disk panel: one card per real filesystem with its device IO rate. */}
+      <div className="disk-panel">
+        <div className="disk-head">
+          <HardDrive size={14} />
+          <b>{t('panel.diskPanel.title')}</b>
+          <span className="spacer" />
+          <span className="chip mono">
+            {kb(usedKb)} / {kb(totalKb)}
+          </span>
         </div>
-      )}
 
-      {hostReads}
-
-      <div className="card">
-        <div className="sidebar-title" style={{ marginBottom: 12 }}>
-          {t('panel.monitor.systemInfo')}
-        </div>
-        <div className="info-grid">
-          {info.map(([k, v]) => (
-            <div className="info-item" key={k}>
-              <span className="k">{k}</span>
-              <span className="v selectable">{v}</span>
+        {mounts.length === 0 ? (
+          <div className="empty" style={{ height: 120 }}>
+            <p>{t('panel.monitor.unavailable')}</p>
+          </div>
+        ) : (
+          <>
+            <div className="disk-cards">
+              {mounts.map((d) => {
+                // diskstats names partitions (sda1); df prints /dev/sda1. Match
+                // by basename, then fall back to the full device path for hosts
+                // whose device column is already a bare name.
+                const dev = d.device.split('/').pop() ?? d.device
+                const io = m.diskRates[dev] ?? m.diskRates[d.device] ?? { read: 0, write: 0 }
+                return (
+                  <div className="disk-card" key={d.mount}>
+                    <div className="disk-card-head">
+                      <span className="status-dot ok" />
+                      <span className="mono">{d.mount}</span>
+                      <span className="spacer" />
+                      <span className="faint">{t('panel.diskPanel.type')}</span>
+                      <span className="chip mono">{d.type}</span>
+                    </div>
+                    <div className="disk-card-body">
+                      <div className="disk-use" title={`${d.usedPercent}%`}>
+                        <span style={{ height: `${Math.min(100, Math.max(0, d.usedPercent))}%` }} />
+                      </div>
+                      <div className="disk-rates">
+                        <div className="disk-rate">
+                          <span className="faint">{t('panel.diskPanel.readSpeed')}</span>
+                          <b className="mono">{short(rate(io.read))}</b>
+                        </div>
+                        <div className="disk-rate">
+                          <span className="faint">{t('panel.diskPanel.writeSpeed')}</span>
+                          <b className="mono">{short(rate(io.write))}</b>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-          ))}
-        </div>
+
+            <table className="disk-table">
+              <thead>
+                <tr>
+                  <th>{t('panel.diskPanel.mountPoint')}</th>
+                  <th>{t('panel.diskPanel.size')}</th>
+                  <th>{t('panel.diskPanel.available')}</th>
+                  <th>{t('panel.diskPanel.used')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mounts.map((d) => (
+                  <tr key={d.mount}>
+                    <td>
+                      <span className={clsx('chip mono', d.usedPercent > 85 && 'danger')}>{d.mount}</span>
+                    </td>
+                    <td className="mono">{kb(d.totalKb)}</td>
+                    <td className="mono">{kb(Math.max(0, d.totalKb - d.usedKb))}</td>
+                    <td>
+                      <span className={clsx('chip mono', d.usedPercent > 85 ? 'danger' : d.usedPercent > 65 ? 'warn' : '')}>
+                        {d.usedPercent}%
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
       </div>
     </div>
   )

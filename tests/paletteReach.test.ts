@@ -23,25 +23,10 @@ describe('the palette is built from the registries, not from a copy', () => {
     expect(palette).toMatch(/ACTIVITY_ITEMS\.map/)
   })
 
-  it('lists the modules this install has enabled', () => {
-    expect(palette).toMatch(/MODULES\.filter\(\(m\) => moduleEnabled\(/)
-  })
-
-  it('routes operate modules to Operations and read modules to Monitoring', () => {
-    // The two share one activity and are told apart by the rail, so a pointer
-    // that ignores the split opens the wrong destination.
-    expect(palette).toMatch(/isOperateModule\(m\.id\) \? openOperations/)
-  })
-
   it('lists every settings page', () => {
     expect(palette).toMatch(/SETTINGS_SECTIONS\.map/)
   })
 
-  it('lists every page of AI & MCP', () => {
-    // The panel's own private label list is what this replaces; see
-    // tests/paletteAiPages.test.tsx for where each entry actually lands.
-    expect(palette).toMatch(/AI_SECTIONS\.map/)
-  })
 })
 
 describe('fuzzy matching', () => {

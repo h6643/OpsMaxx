@@ -85,8 +85,6 @@ export const T2_ALLOWLIST: readonly T2Field[] = [
     ],
   },
   { name: 'compactDensity', kind: 'bool' },
-  { name: 'dbSchemaWidth', kind: 'int', min: 120, max: 2000 },
-  { name: 'dbEditorHeight', kind: 'int', min: 80, max: 2000 },
   { name: 'cicdStepsWidth', kind: 'int', min: 120, max: 2000 },
   { name: 'cicdDetailHeight', kind: 'int', min: 80, max: 2000 },
   { name: 'showMonitorStrip', kind: 'bool' },

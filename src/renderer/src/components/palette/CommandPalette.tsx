@@ -2,38 +2,25 @@ import { useMemo, useRef, useState, useEffect } from 'react'
 import {
   Search,
   Server as ServerIcon,
-  Network,
   Layers,
   Settings,
   Plus,
   Copy,
   Terminal as TerminalIcon,
-  Activity,
-  Bot,
   Download,
   Bug,
-  CornerDownLeft,
-  ListChecks
+  CornerDownLeft
 } from 'lucide-react'
 import { findLocalTab, useApp } from '../../store/app'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import {
-  AI_SECTIONS,
-  AI_SECTION_LABEL_KEYS,
   SETTINGS_SECTIONS,
   SETTINGS_SECTION_LABEL_KEYS,
-  openAi,
-  openMonitor,
-  openOperations,
-  openSettings,
-  openTunnels
+  openSettings
 } from '../../store/nav'
 import { ACTIVITY_ITEMS } from '../layout/ActivityBar'
-import { MODULES, isOperateModule, moduleEnabled } from '../../../../shared/modules'
 import { reportBug } from '../../lib/reportBug'
 import { fuzzyScore } from '../../lib/fuzzy'
-import { templateTerminalText, type JobTemplate } from '../../../../shared/jobCompose'
-import { httpPaletteCommands } from '../http/paletteCommands'
 import { useT } from '../../lib/i18n'
 
 interface Cmd {
@@ -59,24 +46,6 @@ export function CommandPalette(): React.JSX.Element {
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
-
-  // Saved job templates live in main, so they arrive a frame after the rest --
-  // the one asynchronous group here. Only asked for when Jobs is switched on:
-  // templates are part of that module, and a palette that listed them with it
-  // off would be advertising a surface this install declined.
-  const jobsOn = moduleEnabled(store.settings.modules, 'jobs')
-  const [templates, setTemplates] = useState<JobTemplate[]>([])
-  useEffect(() => {
-    if (!jobsOn) return
-    let live = true
-    void window.opsmaxx?.jobTemplates
-      ?.list()
-      .then((r) => live && setTemplates(r?.templates ?? []))
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [jobsOn])
 
   const commands = useMemo<Cmd[]>(() => {
     const list: Cmd[] = []
@@ -158,41 +127,7 @@ export function CommandPalette(): React.JSX.Element {
           })
       })
     }
-    store
-      .workspaceTunnels()
-      .forEach((tn) =>
-        list.push({
-          id: `t-${tn.id}`,
-          group: t('palette.group.tunnels'),
-          title: tn.name,
-          sub: `${tn.listen} → ${tn.target}`,
-          icon: <Network size={16} />,
-          // The entry is titled with this tunnel's name, so it has to land on
-          // this tunnel. Opening the page and leaving the user to find it again
-          // in the list is what a row named after one thing must not do.
-          run: () => openTunnels({ kind: 'select', tunnelId: tn.id })
-        })
-      )
-
     const current = store.activeTab()
-    // "Run in this terminal". It REQUESTS the paste confirmation in the active
-    // pane and writes nothing: the pane shows every line, and only its button
-    // sends them. One row per template, and only while the active pane is a
-    // live session -- not a demo shell, not a dead or dormant one.
-    const paneId = current ? (store.panes[current.id]?.activePaneId ?? current.id) : null
-    if (current?.view === 'terminal' && paneId && store.pasteTargets[paneId]) {
-      templates.forEach((tpl) => {
-        const text = templateTerminalText(tpl)
-        list.push({
-          id: `tpl-${tpl.id}`,
-          group: t('palette.group.jobTemplates'),
-          title: t('palette.runTemplate', { name: tpl.name }),
-          sub: t('palette.runTemplateSub', { count: text.split('\n').length }),
-          icon: <ListChecks size={16} />,
-          run: () => store.requestTerminalPaste(paneId, text)
-        })
-      })
-    }
     const actions: Cmd[] = [
       // Opening a server from here focuses its existing tab, so duplicating is
       // the way to get a second session on the same box from the palette.
@@ -210,7 +145,6 @@ export function CommandPalette(): React.JSX.Element {
         : []),
       { id: 'a-add', group: t('palette.group.actions'), title: t('palette.addServer'), icon: <Plus size={16} />, run: () => store.setModal('add-server') },
       { id: 'a-ws', group: t('palette.group.actions'), title: t('palette.newWorkspace'), icon: <Plus size={16} />, run: () => store.setModal('workspaces') },
-      { id: 'a-mon', group: t('palette.group.actions'), title: t('palette.openFleetMonitor'), icon: <Activity size={16} />, run: () => openMonitor('overview') },
       { id: 'a-term', group: t('palette.group.actions'), title: t('palette.openConnections'), icon: <TerminalIcon size={16} />, run: () => store.setActivity('connections') },
       {
         id: 'a-import',
@@ -254,33 +188,7 @@ export function CommandPalette(): React.JSX.Element {
       group: t('palette.group.goTo'),
       title: t(a.labelKey),
       icon: a.icon,
-      run: () => (a.id === 'monitor' ? openMonitor('overview') : store.setActivity(a.id))
-    }))
-
-    // Only the modules this install has switched on. Listing the rest would be
-    // advertising through a control that cannot deliver them -- Settings >
-    // Modules is where a module is turned on, and it says so.
-    const modules: Cmd[] = MODULES.filter((m) => moduleEnabled(store.settings.modules, m.id)).map(
-      (m) => ({
-        id: `mod-${m.id}`,
-        group: t(isOperateModule(m.id) ? 'palette.group.operations' : 'palette.group.monitoring'),
-        title: t(m.labelKey),
-        icon: <Activity size={16} />,
-        run: () =>
-          isOperateModule(m.id) ? openOperations(m.id as never) : openMonitor(m.id as never)
-      })
-    )
-
-    // Every page of AI & MCP, not just the destination. Without this the
-    // palette reached the panel and left you on whichever page it was last on,
-    // and Approvals and Active Sessions had no pointer anywhere in the app.
-    const aiPages: Cmd[] = AI_SECTIONS.map((id) => ({
-      id: `ai-${id}`,
-      group: t('palette.group.ai'),
-      title: t(AI_SECTION_LABEL_KEYS[id]),
-      sub: t('palette.group.ai'),
-      icon: <Bot size={16} />,
-      run: () => openAi(id)
+      run: () => store.setActivity(a.id)
     }))
 
     const settingsPages: Cmd[] = SETTINGS_SECTIONS.map((id) => ({
@@ -292,8 +200,8 @@ export function CommandPalette(): React.JSX.Element {
       run: () => openSettings(id)
     }))
 
-    return [...actions, ...destinations, ...modules, ...aiPages, ...settingsPages, ...list, ...httpPaletteCommands(store)]
-  }, [store, templates, t])
+    return [...actions, ...destinations, ...settingsPages, ...list]
+  }, [store, t])
 
   const filtered = useMemo(() => {
     const query = q.trim()

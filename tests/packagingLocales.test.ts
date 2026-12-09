@@ -14,8 +14,8 @@ type Builder = {
 const builder = load(readFileSync('electron-builder.yml', 'utf8')) as Builder
 
 // The folder names macOS and Electron use, which are not quite BCP 47.
-const LPROJ: Record<string, string> = { 'zh-CN': 'zh_CN', fr: 'fr', es: 'es', de: 'de' }
-const translated = LOCALES.filter((l) => l !== 'en')
+const LPROJ: Record<string, string> = { 'zh-CN': 'zh_CN' }
+const translated = LOCALES
 
 const prompts = Object.entries(builder.mac.extendInfo).filter(([k]) => k.endsWith('UsageDescription'))
 

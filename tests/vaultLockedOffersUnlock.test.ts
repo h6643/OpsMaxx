@@ -108,25 +108,6 @@ describe('a locked vault always comes with a way to unlock it', () => {
   })
 
   /**
-   * The marker, not the wording, is what renderers match on. A note tagged
-   * with it can be recognised without pattern-matching an English sentence —
-   * which is what let the paused job row grow an unlock without PatchPanel
-   * knowing anything about how that sentence is phrased.
-   */
-  it('tags the detached-job pause so a renderer can recognise it', () => {
-    const detached = readFileSync('src/main/services/jobDetached.ts', 'utf8')
-    expect(detached).toContain('VAULT_LOCKED')
-    const patch = readFileSync('src/renderer/src/components/monitor/PatchPanel.tsx', 'utf8')
-    expect(patch).toContain('isVaultLocked(')
-  })
-
-  // The marker is machinery. It must never be shown to a person.
-  it('strips the marker before showing the text', () => {
-    const patch = readFileSync('src/renderer/src/components/monitor/PatchPanel.tsx', 'utf8')
-    expect(patch).toContain('withoutVaultMarker(')
-  })
-
-  /**
    * Three paths that named a locked vault and offered nothing, each because it
    * threw or printed something `isVaultLocked` could not recognise.
    *

@@ -19,8 +19,10 @@ proposed
 
 ## Context
 
-OpsMaxx is being localized into Simplified Chinese, French, Spanish and German, with English
-as the source and default. Before this change there was no i18n at all: about 6,800
+OpsMaxx is localized into Simplified Chinese only, with English kept internally as the
+source, the fallback and the text main, agents, logs and webhooks read. French, Spanish
+and German packs were dropped: Simplified Chinese is the only language a user can choose.
+Before this change there was no i18n at all: about 6,800
 user-visible strings in the renderer and about 2,900 in main and shared code, all English
 literals, with errors crossing IPC as finished English sentences.
 

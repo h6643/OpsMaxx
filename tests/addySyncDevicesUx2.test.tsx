@@ -8,7 +8,6 @@ import { ConflictChooser } from '../src/renderer/src/components/addy/ConflictCho
 import { AddyPanel } from '../src/renderer/src/components/addy/AddyPanel'
 import { deferConflict, holdPhrase, useAddyUi } from '../src/renderer/src/store/addy'
 import { useApp } from '../src/renderer/src/store/app'
-import { openMonitor } from '../src/renderer/src/store/nav'
 import { useToasts } from '../src/renderer/src/store/toast'
 
 /**
@@ -73,7 +72,7 @@ describe('the showing side', () => {
 
   it('ends the code when the user leaves Sync & devices, as it says', async () => {
     const cancelPairing = showing()
-    openMonitor('addy')
+    act(() => useApp.getState().setActivity('settings'))
     render(<PairingPanel baseURL="https://relay.example" />)
     fireEvent.click(screen.getByRole('button', { name: /Show a code/ }))
     expect(await screen.findByText(/as soon as you leave Sync & devices/)).toBeTruthy()

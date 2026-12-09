@@ -32,6 +32,9 @@ export interface TabStripItem {
   /** Overrides the hover tooltip, which is otherwise the title. Use it when
    *  the title is truncated and the full thing is worth reading. */
   tooltip?: string
+  /** Hide the label in the strip while keeping its identity in the tooltip
+   *  and in the header above the terminal. */
+  titleHidden?: boolean
 }
 
 interface TabStripProps {
@@ -340,7 +343,7 @@ export function TabStrip({
                       else if (e.key === 'Escape') setEditing(null)
                     }}
                   />
-                ) : (
+                ) : t.titleHidden ? null : (
                   <span className="title">{t.title}</span>
                 )}
                 {onClose && (

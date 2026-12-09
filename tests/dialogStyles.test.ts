@@ -138,8 +138,7 @@ describe('every destructive button says which kind it is', () => {
     'src/renderer/src/components/ai/AiSecurity.tsx',
     'src/renderer/src/components/ai/AiAgents.tsx',
     'src/renderer/src/components/vpn/useVpnProfiles.tsx',
-    'src/renderer/src/components/processes/ProcessesPanel.tsx',
-    'src/renderer/src/components/tunnels/TunnelManager.tsx'
+    'src/renderer/src/components/processes/ProcessesPanel.tsx'
   ]
 
   it.each(FILES)('%s uses outline or fill, never bare danger', (file) => {

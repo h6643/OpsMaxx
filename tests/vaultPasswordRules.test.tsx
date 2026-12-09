@@ -49,9 +49,9 @@ describe('the create-vault requirements', () => {
     render(<VaultView />)
     await waitFor(() => expect(screen.getByText(/Create vault/i)).toBeTruthy())
 
-    fireEvent.change(passwordBox(), { target: { value: 'abcdef' } })
+    fireEvent.change(passwordBox(), { target: { value: 'abcde' } })
 
-    const short = VAULT_MIN_PASSWORD - 6
+    const short = VAULT_MIN_PASSWORD - 5
     expect(screen.getByText(new RegExp(`${short} to go`))).toBeTruthy()
   })
 

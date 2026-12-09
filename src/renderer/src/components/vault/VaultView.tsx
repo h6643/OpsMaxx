@@ -98,10 +98,10 @@ const BIO_LABEL: Record<string, string> = {
   'windows-hello': 'Windows Hello'
 }
 
-// 12, not 8. The vault file is the thing an attacker copies, and against a
-// stolen file the master password's length is worth more than anything the
-// unlock UI does. Only applies to passwords being chosen now — an existing
-// vault is not forced to change on upgrade.
+// Six characters is the floor. The vault file is the thing an attacker copies,
+// and length still matters, but the owner decides how much. Only applies to
+// passwords being chosen now �� an existing vault is not forced to change on
+// upgrade.
 const MIN_PASSWORD = VAULT_MIN_PASSWORD
 
 /**

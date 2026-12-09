@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useApp, useWorkspaceServers } from '../../store/app'
-import { dbConnectConfig } from '../../lib/dbConfig'
 import { useFleet } from '../../store/fleet'
 import { useFleetStatus } from '../../store/fleetStatus'
 import { useVault } from '../../store/vault'
@@ -11,8 +10,7 @@ import {
   checkStateAlert,
   checkUnitAlerts,
   checkVpnCertificateAlert,
-  hydrateAlerts,
-  noteAlertEvent
+  hydrateAlerts
 } from '../../store/alerts'
 import { postureAlertReadings } from '../../../../shared/posture'
 import { VPN_ALERT_READINGS } from '../../../../shared/vpn'
@@ -75,19 +73,8 @@ export function FleetWatcher(): null {
   // name its owner chose.
   const serversRef = useRef(servers)
   serversRef.current = servers
-  // The same trick, for the same reason: the subscription below is never torn
-  // down, so a check renamed after mount would otherwise alert under whatever
-  // name it had when this component mounted.
-  const checksRef = useRef(useApp.getState().httpChecks)
-  checksRef.current = useApp((s) => s.httpChecks)
   const enabled = useApp((s) => s.settings.fleetSamplingEnabled)
   const intervalMs = useApp((s) => s.settings.fleetSamplingIntervalMs)
-  const dbSamplingEnabled = useApp((s) => s.settings.dbSizeSamplingEnabled)
-  // The whole list, not the active workspace's. The sampler runs in main and
-  // does not change what it is doing because somebody switched tabs — a size
-  // series with a hole in it wherever the operator was looking elsewhere would
-  // be worse than no series.
-  const databases = useApp((s) => s.databases)
   const webhookEnabled = useApp((s) => s.settings.webhookAlertsEnabled)
   const webhookOnResolved = useApp((s) => s.settings.webhookNotifyOnResolved)
   const report = useFleet((s) => s.report)
@@ -289,33 +276,6 @@ export function FleetWatcher(): null {
     void window.opsmaxx?.fleet?.configure({ enabled, intervalMs, targets })
   }, [enabled, intervalMs, targets])
 
-  /**
-   * The database size sampler, on the same principle and from the same place.
-   *
-   * It had handlers in main and no bridge and no caller, so it never ran: the
-   * size series were empty on every install and nothing reported that the
-   * thing writing them was not switched on. The renderer owns the connection
-   * list, so it is the only thing that can say what to sample.
-   *
-   * Sent even when the feature is off. `enabled: false` is a desired state
-   * like any other and is what stops a sampler that was running — leaving it
-   * unsent would make turning the setting off do nothing until a restart.
-   *
-   * Interval is not configurable. Main floors it at an hour anyway, and a
-   * database's size is not a quantity that rewards asking more often.
-   */
-  useEffect(() => {
-    const db = window.opsmaxx?.db as { samplerConfigure?: (c: unknown) => Promise<unknown> } | undefined
-    if (typeof db?.samplerConfigure !== 'function') return
-    void db.samplerConfigure({
-      enabled: dbSamplingEnabled,
-      intervalMs: 3600_000,
-      targets: dbSamplingEnabled
-        ? databases.map((d) => ({ connectionId: d.id, cfg: dbConnectConfig(d, servers) }))
-        : []
-    })
-  }, [dbSamplingEnabled, databases, servers])
-
   // A job step that failed.
   //
   // The one alert kind whose signal is already being pushed at the renderer:
@@ -354,48 +314,9 @@ export function FleetWatcher(): null {
     return () => off?.()
   }, [])
 
-  // A tunnel sitting in error.
-  //
-  // Polled rather than subscribed because `tunnel.onStatus` is per tunnel id
-  // and this component would have to add and drop subscriptions as tunnels come
-  // and go — a subscription set that can be wrong is worse than a read that is
-  // ten seconds late for a condition measured in minutes.
-  //
-  // `starting` is null on purpose: a tunnel that has not finished coming up is
-  // neither in error nor carrying traffic, and calling it either would announce
-  // a failure every time somebody starts one.
-  useEffect(() => {
-    if (!bridgeHas(window.opsmaxx?.tunnel as Record<string, unknown> | undefined, 'list')) return
-    let live = true
-    const read = (): void => {
-      void window.opsmaxx?.tunnel?.list().then((list) => {
-        if (!live || !Array.isArray(list)) return
-        const named = useApp.getState().tunnels
-        for (const t of list) {
-          const bad = t.state === 'error' ? true : t.state === 'active' ? false : null
-          if (bad === null) continue
-          checkStateAlert(t.id, named.find((n) => n.id === t.id)?.name ?? t.id, 'tunnel-down', bad)
-        }
-      })
-    }
-    // The first read waits for hydration, rather than being fired and swallowed.
-    // Nothing is said before the durable log is back, so an eager read here
-    // would be one poll's worth of silence for no reason — and for the database
-    // poll below, that is a minute.
-    void hydrateAlerts().then(() => {
-      if (live) read()
-    })
-    const timer = setInterval(read, 10_000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [])
-
-
   // A VPN in error, and a VPN that is up and silent.
   //
-  // Polled over `vpn.list()` on the tunnel poll's cadence and for the tunnel
+  // Polled over `vpn.list()` on the VPN poll's cadence and for the VPN
   // poll's reason: `vpn.onStatus` is per profile id, so a subscription set here
   // would have to be added and dropped as profiles come and go, and a
   // subscription set that can be wrong is worse than a read ten seconds late
@@ -411,7 +332,7 @@ export function FleetWatcher(): null {
       void window.opsmaxx?.vpn?.list().then((list) => {
         if (!live || !Array.isArray(list)) return
         for (const v of list) {
-          // The friendly name, from the profile list, for the reason the tunnel
+          // The friendly name, from the profile list, for the reason the VPN
           // poll above does the same: VpnStatus carries an id and no name, and
           // a uuid in an alert is a row nobody can place.
           const name = useApp.getState().vpns.find((p) => p.id === v.id)?.name ?? v.id
@@ -506,7 +427,7 @@ export function FleetWatcher(): null {
     void hydrateAlerts().then(() => {
       if (live) read()
     })
-    // Slower than the tunnel and VPN polls: this one shells out to kubectl on
+    // Slower than the VPN poll: this one shells out to kubectl on
     // a remote server, and a crashloop is measured in minutes.
     const timer = setInterval(read, 120_000)
     return () => {
@@ -523,7 +444,7 @@ export function FleetWatcher(): null {
   // is one thing deciding how often a host is asked for its firewall ruleset,
   // and it is the sampler.
   //
-  // FIVE MINUTES, not the tunnel poll's ten seconds. The probe behind these
+  // FIVE MINUTES, not the VPN poll's ten seconds. The probe behind these
   // runs hourly and the numbers move by one a day, so anything faster is an
   // IPC round trip per host per interval for an answer that cannot have
   // changed. It is still far more often than the probe, so a fresh collection
@@ -575,49 +496,6 @@ export function FleetWatcher(): null {
       clearInterval(timer)
     }
   }, [targets])
-
-  // Item 18's database verdicts.
-  //
-  // Read from the history store, where `notableDbEvents` already wrote them
-  // with the level decided and the numbers attached. Nothing here recomputes a
-  // verdict: an alert that re-derived "is this replication lag bad" could
-  // disagree with the screen item 18 renders, which is the trap the disk alert
-  // avoided by making `isDiskCritical` the only comparison in the app.
-  //
-  // A minute, not ten seconds. These rows only appear when a database
-  // operations read runs, which happens when somebody opens that page — there
-  // is nothing here that moves between polls on its own.
-  useEffect(() => {
-    if (!bridgeHas(window.opsmaxx?.alerts as Record<string, unknown> | undefined, 'dbEvents')) {
-      return
-    }
-    let live = true
-    const read = (): void => {
-      void window.opsmaxx?.alerts?.dbEvents().then((rows) => {
-        if (!live || !Array.isArray(rows)) return
-        const named = useApp.getState().databases
-        // Oldest first, so the flap counter sees the occurrences in the order
-        // they happened rather than the order they were read back.
-        for (const row of [...rows].reverse()) {
-          noteAlertEvent(
-            row.connectionId,
-            named.find((d) => d.id === row.connectionId)?.name ?? row.connectionId,
-            row.kind,
-            row.question,
-            row.at
-          )
-        }
-      })
-    }
-    void hydrateAlerts().then(() => {
-      if (live) read()
-    })
-    const timer = setInterval(read, 60_000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [])
 
   // Push webhook settings to main on mount, not only when the toggle moves.
   //
@@ -682,31 +560,6 @@ export function FleetWatcher(): null {
     }
   }, [])
 
-  /**
-   * Service checks, raised here rather than in the panel that shows them.
-   *
-   * The checks themselves run in main and keep running with no window open;
-   * this is the ALERT, which has to live where every other state alert lives.
-   * Damping, snoozing, acknowledgement and the all-clear are all owned by the
-   * alerts store, and a second copy of that machinery for one kind would drift
-   * from the original the first time either was touched.
-   *
-   * In the panel this would alert only while somebody had the monitor open —
-   * which is the exact bug that moving the scheduler out of the panel fixed.
-   */
-  useEffect(() => {
-    return window.opsmaxx?.serviceChecks?.onResult(({ checkId, result }) => {
-      // 'slow' is not down. It is worth a colour in the panel and is not worth
-      // waking anybody: the service answered, within the timeout, correctly.
-      checkStateAlert(
-        checkId,
-        checksRef.current.find((c) => c.id === checkId)?.name ?? checkId,
-        'service-down',
-        result.state === 'down',
-        result.error ?? ''
-      )
-    })
-  }, [])
-
   return null
 }
+

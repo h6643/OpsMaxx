@@ -24,12 +24,12 @@ describe('language packs', () => {
   // A pack that is BEHIND English is fine: the missing strings show in English
   // and a translator catches up. A pack that is WRONG is not, and these are the
   // ways a pack can be wrong without anyone reading it.
-  it.each(LOCALES.filter((l) => l !== 'en'))('%s has no key English lacks', (l) => {
+  it.each(LOCALES)('%s has no key English lacks', (l) => {
     const known = new Set(Object.keys(en).map(base))
     expect(Object.keys(pack(l)).filter((k) => !known.has(base(k)))).toEqual([])
   })
 
-  it.each(LOCALES.filter((l) => l !== 'en'))('%s keeps every placeholder English has', (l) => {
+  it.each(LOCALES)('%s keeps every placeholder English has', (l) => {
     // A translated `{{count}}` comes out as the literal text "{{Anzahl}}".
     // A singular form may say the number in words ("Jede Stunde") and drop
     // `{{count}}`, as English "_one" forms already do; nothing else may go.
@@ -61,14 +61,14 @@ describe('translate', () => {
   const key = 'menu.edit' as MessageKey
 
   it('falls back to English for a key the pack lacks', () => {
-    expect(translate('de', {}, key)).toBe('Edit')
+    expect(translate('zh-CN', {}, key)).toBe('Edit')
   })
 
   it('picks the plural form the language asks for, then _other', () => {
-    const m = { 'x_one': '{{count}} Datei', 'x_other': '{{count}} Dateien' }
+    const m = { 'x_one': '{{count}} file', 'x_other': '{{count}} files' }
     const k = 'x' as MessageKey
-    expect(translate('de', m, k, { count: 1 })).toBe('1 Datei')
-    expect(translate('de', m, k, { count: 3 })).toBe('3 Dateien')
+    expect(translate('en', m, k, { count: 1 })).toBe('1 file')
+    expect(translate('en', m, k, { count: 3 })).toBe('3 files')
     // Chinese has one form, `other`, and never asks for `one`.
     expect(translate('zh-CN', { 'x_other': '{{count}} 个文件' }, k, { count: 1 })).toBe('1 个文件')
   })
@@ -79,25 +79,30 @@ describe('translate', () => {
 })
 
 describe('resolveLocale', () => {
-  it('follows the first OS language it has a pack for', () => {
-    expect(resolveLocale('system', ['nl-NL', 'de-AT', 'fr'])).toBe('de')
-    expect(resolveLocale('system', ['es-419'])).toBe('es')
+  it('gives a system preference Simplified Chinese, whatever the OS speaks', () => {
+    expect(resolveLocale('system', ['nl-NL', 'de-AT', 'fr'])).toBe('zh-CN')
+    expect(resolveLocale('system', ['es-419'])).toBe('zh-CN')
+    expect(resolveLocale('system', ['en-US'])).toBe('zh-CN')
   })
 
-  it('takes Simplified Chinese tags, and does not hand Simplified to Traditional', () => {
+  it('gives Simplified Chinese tags Simplified Chinese, and Traditional too', () => {
     expect(resolveLocale('system', ['zh-Hans-CN'])).toBe('zh-CN')
     expect(resolveLocale('system', ['zh-CN'])).toBe('zh-CN')
-    expect(resolveLocale('system', ['zh-Hant-TW', 'fr-CA'])).toBe('fr')
-    expect(resolveLocale('system', ['zh-HK'])).toBe('en')
+    expect(resolveLocale('system', ['zh-Hant-TW', 'fr-CA'])).toBe('zh-CN')
+    expect(resolveLocale('system', ['zh-HK'])).toBe('zh-CN')
   })
 
   it('lets an explicit choice win over the OS', () => {
-    expect(resolveLocale('fr', ['de-DE'])).toBe('fr')
+    expect(resolveLocale('zh-CN', ['de-DE'])).toBe('zh-CN')
   })
 
   it('treats anything unrecognised on disk as "system"', () => {
     expect(parseLanguagePref('klingon')).toBe('system')
     expect(parseLanguagePref(undefined)).toBe('system')
+    // French and English are no longer offered; a stored choice degrades to the
+    // OS preference, which is Simplified Chinese.
+    expect(parseLanguagePref('fr')).toBe('system')
+    expect(parseLanguagePref('en')).toBe('system')
     expect(parseLanguagePref('zh-CN')).toBe('zh-CN')
   })
 })
@@ -116,8 +121,8 @@ describe('the shared translator', () => {
     const key = 'menu.edit' as MessageKey
     expect(st(key)).toBe('Edit')
     try {
-      setSharedTranslator(await loadTranslator('de'))
-      expect(st(key)).toBe('Bearbeiten')
+      setSharedTranslator(await loadTranslator('zh-CN'))
+      expect(st(key)).toBe('编辑')
       expect(englishT(key)).toBe('Edit')
     } finally {
       setSharedTranslator(englishT)
@@ -128,7 +133,7 @@ describe('the shared translator', () => {
     const { setSharedTranslator, englishT, loadTranslator } = await import('../src/shared/i18n')
     const { resolveDefaultSessionGroup, sessionModeLabel } = await import('../src/shared/mcp')
     try {
-      setSharedTranslator(await loadTranslator('de'))
+      setSharedTranslator(await loadTranslator('zh-CN'))
       expect(resolveDefaultSessionGroup(null, []).name).toBe('No AI Access')
       expect(sessionModeLabel('auto', undefined, englishT)).toBe('Auto')
     } finally {

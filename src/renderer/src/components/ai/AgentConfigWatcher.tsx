@@ -6,11 +6,9 @@ import { toast } from '../../store/toast'
 import { bridgeOn } from '../../lib/bridge'
 import { agentServerFields } from '../../lib/agentServerPatch'
 import { rdpSecretId } from '../../../../shared/rdp'
-import type { DbKind } from '../../../../shared/db'
-import { saveDatabaseEdit } from '../../store/dbEditor'
 import { flushSave, saveSoon } from '../../store/persist'
 import { nameKey } from '../../../../shared/workspace'
-import type { Hop, TunnelKind } from '../../types'
+import type { Hop } from '../../types'
 import { t } from '../../lib/i18n'
 
 /**
@@ -66,72 +64,10 @@ interface ServerPatch {
 type ConfigRequest =
   | { kind: 'server.update'; serverId: string; patch: ServerPatch }
   | { kind: 'server.remove'; serverId: string }
-  | {
-      kind: 'tunnel.add'
-      workspaceId: string
-      name: string
-      tunnelKind: TunnelKind
-      serverId: string | null
-      listen: string
-      target: string
-    }
-  | { kind: 'tunnel.remove'; tunnelId: string }
-  | { kind: 'database.add'; workspaceId: string; fields: DatabaseFields; secret?: DatabaseSecret }
-  | { kind: 'database.update'; databaseId: string; patch: Partial<DatabaseFields>; secret?: DatabaseSecret }
-  | { kind: 'database.remove'; databaseId: string }
   | { kind: 'workspace.add'; name: string }
   | { kind: 'workspace.rename'; workspaceId: string; name: string }
   | { kind: 'folder.add'; workspaceId: string; name: string; parentId: string | null }
   | { kind: 'folder.rename'; folderId: string; name: string }
-
-interface DatabaseFields {
-  name: string
-  kind: DbKind
-  host: string
-  port: number
-  username: string
-  database: string
-  ssl: boolean
-  uri: boolean
-  sshServerId: string | null
-}
-
-type DatabaseSecret = { password: string } | { uri: string }
-
-/**
- * What to store under a database's id for a credential an agent sent.
- *
- * The same preference Add Database applies: into the vault, as a `login` for a
- * password and a `key` for a connection string, because a vault entry travels
- * in an encrypted backup and a keychain copy does not. And the same rule the
- * agent's server add follows: only when the vault is already open. Nobody is at
- * the keyboard for this, so it never raises a master-password prompt.
- */
-async function databaseSecretFor(
-  name: string,
-  username: string,
-  secret: DatabaseSecret
-): Promise<{ stored: Record<string, string>; intoVault: boolean }> {
-  if (useVault.getState().stage === 'open') {
-    const isUri = 'uri' in secret
-    const entryId = isUri
-      ? await useVault.getState().createEntry('key', {
-          name,
-          password: secret.uri,
-          tags: ['database', 'connection-string', 'agent']
-        })
-      : await useVault.getState().createEntry('login', {
-          name: username ? `${name} (${username})` : name,
-          username,
-          password: secret.password,
-          tags: ['database', 'agent']
-        })
-    if (entryId) {
-      return { stored: isUri ? { vaultUriEntryId: entryId } : { vaultEntryId: entryId }, intoVault: true }
-    }
-  }
-  return { stored: { ...secret }, intoVault: false }
-}
 
 /**
  * Main's hops, given the ids the store expects.
@@ -159,9 +95,9 @@ function toHops(route: RequestHop[] | undefined): Hop[] | undefined {
  *
  * The rule: nothing an agent writes goes INTO a locked workspace -- no server
  * added, no server edited or moved, no folder made or renamed, no rename of the
- * workspace itself. Removals and the tunnel and database tools are left as
- * they were: a session granted the workspace could already do those, and
- * taking something out is not putting something in.
+ * workspace itself. Removals are left as they were: a session granted the
+ * workspace could already do those, and taking something out is not putting
+ * something in.
  */
 function checkUnlocked(workspaceId: string): void {
   if (!useApp.getState().isWorkspaceAccessible(workspaceId)) throw new Error('That workspace is locked in OpsMaxx.')
@@ -427,112 +363,6 @@ export function AgentConfigWatcher(): null {
               void window.opsmaxx?.secrets.delete(rdpSecretId(req.serverId))
               toast(t('ai.agentConfig.serverRemoved', { name: gone.name }), 'ok')
               api?.replyConfigWrite?.(id, { ok: true, id: req.serverId })
-              return
-            }
-            case 'tunnel.add': {
-              const tunnelId = useApp.getState().addTunnel({
-                name: req.name,
-                kind: req.tunnelKind,
-                serverId: req.serverId,
-                listen: req.listen,
-                target: req.target,
-                // The carrier's workspace, which main resolved. Without it the
-                // tunnel landed in whichever workspace was on screen.
-                workspaceId: req.workspaceId
-              })
-              // Says that it is defined and NOT running. The two are separate
-              // approvals on the bridge and conflating them here would make the
-              // toast promise something that has not happened.
-              toast(t('ai.agentConfig.tunnelDefined', { name: req.name }), 'ok', {
-                label: t('ai.agentConfig.showIt'),
-                run: () => useApp.getState().setActivity('tunnels')
-              })
-              api?.replyConfigWrite?.(id, { ok: true, id: tunnelId })
-              return
-            }
-            case 'tunnel.remove': {
-              const gone = useApp.getState().tunnels.find((x) => x.id === req.tunnelId)
-              if (!gone) throw new Error('That tunnel no longer exists.')
-              // Stop before forgetting: a running forward whose record is gone
-              // is a listener nothing in the UI can close.
-              await window.opsmaxx?.tunnel?.stop(req.tunnelId)
-              useApp.getState().deleteTunnel(req.tunnelId)
-              toast(t('ai.agentConfig.tunnelRemoved', { name: gone.name }), 'ok')
-              api?.replyConfigWrite?.(id, { ok: true, id: req.tunnelId })
-              return
-            }
-            case 'database.add': {
-              const databaseId = useApp.getState().addDatabase({
-                ...req.fields,
-                folderId: null,
-                vpnProfileId: null,
-                workspaceId: req.workspaceId
-              })
-              let intoVault = false
-              if (req.secret) {
-                const put = await databaseSecretFor(req.fields.name, req.fields.username, req.secret)
-                intoVault = put.intoVault
-                const ok = await window.opsmaxx?.secrets.set(databaseId, JSON.stringify(put.stored))
-                if (ok === false) {
-                  // Same call as the server add: a connection saved without the
-                  // credential the agent supplied cannot authenticate, so it is
-                  // taken back out rather than reported as added.
-                  useApp.getState().deleteDatabase(databaseId)
-                  toast(t('ai.agentConfig.databaseNotAdded', { name: req.fields.name }), 'error')
-                  api?.replyConfigWrite?.(id, {
-                    ok: false,
-                    error: 'OS secure storage is unavailable, so the credential could not be saved.'
-                  })
-                  return
-                }
-              }
-              toast(
-                intoVault
-                  ? t('ai.agentConfig.databaseAddedVault', { name: req.fields.name })
-                  : t('ai.agentConfig.databaseAdded', { name: req.fields.name }),
-                'ok',
-                { label: t('ai.agentConfig.showIt'), run: () => useApp.getState().setActivity('databases') }
-              )
-              api?.replyConfigWrite?.(id, { ok: true, id: databaseId })
-              return
-            }
-            case 'database.update': {
-              const before = useApp.getState().databases.find((d) => d.id === req.databaseId)
-              if (!before) throw new Error('That database no longer exists.')
-              // Through the dialog's own save path, which bumps the revision and
-              // closes the cached client -- so the next query reaches what the
-              // record now names rather than what it used to.
-              saveDatabaseEdit(req.databaseId, req.patch)
-              if (req.secret) {
-                const name = req.patch.name ?? before.name
-                const put = await databaseSecretFor(name, req.patch.username ?? before.username, req.secret)
-                const ok = await window.opsmaxx?.secrets.set(req.databaseId, JSON.stringify(put.stored))
-                if (ok === false) {
-                  toast(t('ai.agentConfig.changedNoCredential', { name }), 'error')
-                  api?.replyConfigWrite?.(id, {
-                    ok: false,
-                    error: 'OS secure storage is unavailable, so the credential could not be saved.'
-                  })
-                  return
-                }
-              }
-              toast(t('ai.agentConfig.databaseChanged', { name: req.patch.name ?? before.name }), 'ok', {
-                label: t('ai.agentConfig.showIt'),
-                run: () => useApp.getState().setActivity('databases')
-              })
-              api?.replyConfigWrite?.(id, { ok: true, id: req.databaseId })
-              return
-            }
-            case 'database.remove': {
-              const gone = useApp.getState().databases.find((d) => d.id === req.databaseId)
-              if (!gone) throw new Error('That database no longer exists.')
-              // Close before forgetting, as a tunnel is stopped first: a pooled
-              // client whose record is gone is a connection nothing can close.
-              await window.opsmaxx?.db?.close?.(req.databaseId)
-              useApp.getState().deleteDatabase(req.databaseId)
-              void window.opsmaxx?.secrets.delete(req.databaseId)
-              toast(t('ai.agentConfig.databaseRemoved', { name: gone.name }), 'ok')
-              api?.replyConfigWrite?.(id, { ok: true, id: req.databaseId })
               return
             }
             // A new workspace is in no session, this one's included, until the

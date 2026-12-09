@@ -71,7 +71,7 @@ function withRules(armed: boolean): void {
     servers: [SERVER],
     settings: { ...st.settings, modules: { ...defaultModuleState(), rules: false } }
   }))
-  useNav.setState({ monitorTab: 'overview', fleetRail: 'monitor' })
+  useNav.setState({ monitorTab: 'overview', })
 }
 
 const rulesTab = (): HTMLElement | null => screen.queryByRole('button', { name: 'Rules' })
@@ -128,9 +128,10 @@ describe('Rules with its module switched off', () => {
       servers: [SERVER],
       settings: { ...st.settings, modules: { ...defaultModuleState(), rules: true } }
     }))
-    useNav.setState({ monitorTab: 'overview', fleetRail: 'monitor' })
+    useNav.setState({ monitorTab: 'overview', })
     render(<FleetMonitor />)
     await waitFor(() => expect(rulesTab()).toBeTruthy())
     expect(screen.queryByText(/switched off in Settings, but the rules below/i)).toBeNull()
   })
 })
+

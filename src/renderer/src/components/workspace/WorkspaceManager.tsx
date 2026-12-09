@@ -199,12 +199,11 @@ export function WorkspaceManager(): React.JSX.Element {
             <button
               className="btn sm danger"
               onClick={async () => {
-                // Drop stored credentials for the servers and databases that
-                // are about to disappear, so no orphan secrets are left.
-                const doomed = [
-                  ...useApp.getState().servers.filter((sv) => sv.workspaceId === id),
-                  ...useApp.getState().databases.filter((d) => d.workspaceId === id)
-                ]
+                // Drop stored credentials for the servers that are about to
+                // disappear, so no orphan secrets are left.
+                const doomed = useApp
+                  .getState()
+                  .servers.filter((sv) => sv.workspaceId === id)
                 deleteWorkspace(id)
                 // Both ids per server: the SSH credential and, where the
                 // machine speaks RDP, the desktop's own password beside it.

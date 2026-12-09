@@ -42,8 +42,8 @@ export interface TourStep {
 //
 // Steps 5 and 6 were also staged over screens that contradicted their own copy:
 // "live CPU, memory, disk" narrated over the Fleet keys tab, which shows a
-// disabled-feature notice; "tunnels and databases" over an empty frp panel, for
-// a technology the Add Server dialog says "is never a transport".
+// disabled-feature notice; "tunnels" over an empty frp panel, for a technology
+// the Add Server dialog says "is never a transport".
 //
 // So: two steps up front, and the other six become FEATURE_TIPS, shown once
 // each when the user first opens the view they describe. Nothing is deleted —
@@ -115,70 +115,6 @@ export const FEATURE_TIPS: FeatureTip[] = [
     view: 'vault',
     titleKey: 'onboarding.tips.vault.title',
     bodyKey: 'onboarding.tips.vault.body'
-  },
-  {
-    id: 'tip-monitor',
-    view: 'monitor',
-    titleKey: 'onboarding.tips.monitor.title',
-    bodyKey: 'onboarding.tips.monitor.body'
-  },
-  {
-    id: 'tip-tunnels',
-    view: 'tunnels',
-    titleKey: 'onboarding.tips.tunnels.title',
-    bodyKey: 'onboarding.tips.tunnels.body'
-  },
-  {
-    id: 'tip-databases',
-    view: 'databases',
-    titleKey: 'onboarding.tips.databases.title',
-    bodyKey: 'onboarding.tips.databases.body'
-  },
-  {
-    id: 'tip-ai',
-    view: 'ai',
-    titleKey: 'onboarding.tips.ai.title',
-    bodyKey: 'onboarding.tips.ai.body'
-  },
-
-  // The promoted modules, which had no tips at all.
-  //
-  // They were tabs in a strip nobody was introduced to; now they are icons in the
-  // rail, which is more discoverable and no more self-explanatory. Each of these
-  // carries a `module`, so it is never shown to somebody who switched the module
-  // off, and a `tab`, so it fires on its own destination rather than anywhere on
-  // the shared Monitoring ActivityView.
-  {
-    id: 'tip-docker',
-    view: 'monitor',
-    module: 'docker',
-    tab: 'docker',
-    titleKey: 'onboarding.tips.docker.title',
-    bodyKey: 'onboarding.tips.docker.body'
-  },
-  {
-    id: 'tip-kubernetes',
-    view: 'monitor',
-    module: 'kubernetes',
-    tab: 'kubernetes',
-    titleKey: 'onboarding.tips.kubernetes.title',
-    bodyKey: 'onboarding.tips.kubernetes.body'
-  },
-  {
-    id: 'tip-cicd',
-    view: 'monitor',
-    module: 'cicd',
-    tab: 'cicd',
-    titleKey: 'onboarding.tips.cicd.title',
-    bodyKey: 'onboarding.tips.cicd.body'
-  },
-  {
-    id: 'tip-processes',
-    view: 'monitor',
-    module: 'processes',
-    tab: 'processes',
-    titleKey: 'onboarding.tips.processes.title',
-    bodyKey: 'onboarding.tips.processes.body'
   }
 ]
 

@@ -2,7 +2,6 @@ import { useApp } from './app'
 import { backfillModules, type ModuleState } from '../../../shared/modules'
 import type { Server, MonitorGroup } from '../types'
 import { hasBackupContent } from '../../../shared/backupContent'
-import { apiSaveFields, applyExternalApi, hydrateApi, subscribeApiPersistence } from './persistHttp'
 import { refreshHeld } from './addy'
 
 // Bump when the seed/shape changes in a way that should discard older on-disk
@@ -53,20 +52,6 @@ interface Persisted {
   folders: unknown
   servers: unknown
   vpns: unknown
-  tunnels: unknown
-  databases: unknown
-  // The HTTP client, owned by store/api and store/http and read and written
-  // only through persistHttp. v1 records (the old client's) are migrated on
-  // load; the key names are pinned by sync (shared/addy.ts), so they stay.
-  apiCollections?: unknown
-  apiWorkspace?: unknown
-  // The pre-upgrade v1 blob, scrubbed, for "Recover old data…". Not synced.
-  apiWorkspaceLegacy?: unknown
-  // Open request tabs, drafts and layout. Per device: not synced, and not
-  // backup-relevant data either (see subscribeApiPersistence).
-  httpSession?: unknown
-  // Absent in saves written before external service checks existed.
-  httpChecks?: unknown
   // Absent in saves written before the CI/CD module existed. The records carry
   // a `vaultEntryId` and never a token — see shared/cicd.ts.
   cicdConnections?: unknown
@@ -81,19 +66,10 @@ interface Persisted {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null
-// The HTTP session's own, slower debounce (§3.2): typing into a request draft
-// saves every two seconds at most, not on every keystroke.
-let sessionTimer: ReturnType<typeof setTimeout> | null = null
 
 export const saveSoon = (): void => {
   if (timer) clearTimeout(timer)
   timer = setTimeout(save, 400)
-}
-const saveSoonSession = (): void => {
-  // A data save already on its way writes the session too.
-  if (timer) return
-  if (sessionTimer) clearTimeout(sessionTimer)
-  sessionTimer = setTimeout(save, 2000)
 }
 
 // Connecting to a server flips Server.status (online/offline/connecting)
@@ -152,24 +128,15 @@ async function hydrate(): Promise<void> {
     // looks like. A fresh install gets the defaults instead, from
     // defaultModuleState() in DEFAULT_SETTINGS.
     useApp.getState().setSettings({ modules: backfillModules(savedModules, false) })
-    // After replaceAll, so migration sees the restored workspaces and active workspace.
-    hydrateApi(saved)
+    // Launch begins with a server choice, not yesterday's tabs. Sessions
+    // cannot survive the process anyway, so restoring the strip only made the
+    // app look connected before the user had picked a machine.
+    useApp.setState({ tabs: [], activeTabId: null, panes: {}, tabCwd: {} })
   } else {
     // No data, or data written by an older (dummy-seeded) version — start clean
     // and overwrite it with the current empty seed.
     void save()
   }
-
-  // Nothing is forwarding yet at launch, whatever the last save said.
-  //
-  // Here rather than inside `replaceAll`, which is where it used to be: that
-  // is a Partial the tunnel manager and the database editor both call to save
-  // an ordinary edit, so a reset living there fired on every save and marked
-  // running tunnels inactive. A load is the only event that means it, and
-  // this is the load.
-  useApp.setState((s) => ({
-    tunnels: s.tunnels.map((t) => ({ ...t, status: 'inactive' as const }))
-  }))
 
   // The main-process lock file decides which workspaces are password
   // protected, so reconcile the freshly-loaded flags against it.
@@ -183,7 +150,7 @@ async function hydrate(): Promise<void> {
   }
 
   /**
-   * Which vault entry each server and database logs in with, on the record.
+   * Which vault entry each server logs in with, on the record.
    *
    * Main announces every credential saved here that names an entry, whichever
    * screen saved it; the link then syncs, and is how the user's other devices
@@ -198,7 +165,7 @@ async function hydrate(): Promise<void> {
   )
   {
     const st = useApp.getState()
-    const unlinked = [...st.servers, ...st.databases].filter((r) => !r.vaultEntryId).map((r) => r.id)
+    const unlinked = st.servers.filter((r) => !r.vaultEntryId).map((r) => r.id)
     const links = unlinked.length ? await window.opsmaxx?.secrets?.vaultLinks?.(unlinked) : undefined
     if (links && Object.keys(links).length) useApp.getState().linkVaultEntries(links)
   }
@@ -252,9 +219,6 @@ async function hydrate(): Promise<void> {
       monitorGroupsRefChanged ||
       serversRefChanged ||
       state.vpns !== prev.vpns ||
-      state.tunnels !== prev.tunnels ||
-      state.databases !== prev.databases ||
-      state.httpChecks !== prev.httpChecks ||
       state.cicdConnections !== prev.cicdConnections
 
     const serversContentChanged =
@@ -271,14 +235,7 @@ async function hydrate(): Promise<void> {
       monitorGroupsContentChanged ||
       serversContentChanged ||
       state.vpns !== prev.vpns ||
-      state.tunnels !== prev.tunnels ||
-      state.databases !== prev.databases ||
-      // The HTTP client's collections and environments are not in this store:
-      // subscribeApiPersistence below marks the backup stale for them.
-      // Checks are stored data a backup carries, so adding one has to mark the
-      // last backup stale like adding a server does.
-      state.httpChecks !== prev.httpChecks ||
-      // And so are CI connections. Stored data that saves to disk but does NOT
+      // So are CI connections. Stored data that saves to disk but does NOT
       // mark the backup stale is a silent data-loss path: the user restores a
       // backup the status bar told them was current and their connections are
       // not in it.
@@ -331,11 +288,6 @@ async function hydrate(): Promise<void> {
     }
   })
 
-  // Collections and environments save on the 400 ms timer and mark the backup
-  // stale; the session saves on its own 2 s timer and does not. Closing the
-  // window flushes whatever is pending.
-  subscribeApiPersistence(saveSoon, saveSoonSession, () => void save())
-
   /**
    * Somebody else changed the file. Take the named collections back in.
    *
@@ -368,24 +320,14 @@ const STORE_KEYS = new Set([
   'folders',
   'servers',
   'vpns',
-  'tunnels',
-  'databases',
-  'httpChecks',
   'cicdConnections'
 ])
 
-/** Collections persistHttp takes in: migrated or merged, stripped, and TLS changes flagged for review. */
-const API_KEYS = ['apiCollections', 'apiWorkspace'] as const
-
 async function applyExternal(collections: string[]): Promise<void> {
   const wanted = collections.filter((c) => STORE_KEYS.has(c))
-  const api = API_KEYS.filter((k) => collections.includes(k))
-  if (wanted.length === 0 && api.length === 0) return
+  if (wanted.length === 0) return
   const saved = await window.opsmaxx?.data.load<Record<string, unknown>>()
   if (!saved) return
-  // Present-checked like the rest: a key the file does not carry is left alone.
-  const apiPatch = Object.fromEntries(api.filter((k) => k in saved).map((k) => [k, saved[k]]))
-  if (Object.keys(apiPatch).length > 0) applyExternalApi(apiPatch)
   const patch: Record<string, unknown> = {}
   for (const key of wanted) {
     // Present-check rather than `?? []`: a key the file does not carry is one
@@ -414,8 +356,7 @@ export function flushSave(): Promise<void> {
 
 function save(): Promise<void> {
   if (timer) clearTimeout(timer)
-  if (sessionTimer) clearTimeout(sessionTimer)
-  timer = sessionTimer = null
+  timer = null
   const s = useApp.getState()
   return (
     window.opsmaxx?.data.save({
@@ -428,11 +369,6 @@ function save(): Promise<void> {
       folders: s.folders,
       servers: s.servers,
       vpns: s.vpns,
-      tunnels: s.tunnels,
-      databases: s.databases,
-      // Stripped of literal credentials and capped at the one choke point.
-      ...apiSaveFields(),
-      httpChecks: s.httpChecks,
       cicdConnections: s.cicdConnections,
       settings: s.settings,
       /**

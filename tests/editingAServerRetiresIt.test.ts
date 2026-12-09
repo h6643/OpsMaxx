@@ -1,6 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { useApp } from '../src/renderer/src/store/app'
-import { saveDatabaseEdit } from '../src/renderer/src/store/dbEditor'
 
 /**
  * Saving a connection profile retires the connections made to the old one.
@@ -82,59 +81,3 @@ describe('updateServer bumps the record revision', () => {
   })
 })
 
-/**
- * The same thing for a saved database.
- *
- * `saveDatabaseEdit` had the identical shape: a spread over the record with no
- * invalidation, while main keeps one client per database id. So correcting a
- * wrong port — the exact case the editor was written for, per its own comment
- * that the only alternative used to be deleting the profile and typing it all
- * again — left the next query answered by the connection to the old one.
- */
-describe('saveDatabaseEdit bumps the record revision', () => {
-  const db = {
-    id: 'db1',
-    workspaceId: 'w1',
-    name: 'Prod',
-    kind: 'postgres' as const,
-    host: '10.0.0.1',
-    port: 5432,
-    username: 'app',
-    database: 'app',
-    ssl: false,
-    uri: false,
-    folderId: null,
-    sshServerId: null,
-    vpnProfileId: null
-  }
-
-  beforeEach(() => {
-    useApp.setState({ databases: [{ ...db }] })
-  })
-
-  const rev = (): number | undefined => useApp.getState().databases[0].rev
-
-  it('starts absent, meaning never edited', () => {
-    expect(rev()).toBeUndefined()
-  })
-
-  it('bumps on a field edit', () => {
-    saveDatabaseEdit('db1', { port: 5433 })
-    expect(rev()).toBe(1)
-    expect(useApp.getState().databases[0].port).toBe(5433)
-  })
-
-  it('bumps on a save that changed no field', () => {
-    // The password-only correction. The secret lives in the vault or the
-    // keychain and changes nothing on this record.
-    saveDatabaseEdit('db1', {})
-    saveDatabaseEdit('db1', {})
-    expect(rev()).toBe(2)
-  })
-
-  it('leaves other databases alone', () => {
-    useApp.setState({ databases: [{ ...db }, { ...db, id: 'db2' }] })
-    saveDatabaseEdit('db1', { port: 5433 })
-    expect(useApp.getState().databases[1].rev).toBeUndefined()
-  })
-})

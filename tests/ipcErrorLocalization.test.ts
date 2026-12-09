@@ -15,7 +15,7 @@ const speak = (language: string): Promise<void> =>
 
 beforeEach(async () => {
   ipcMain.handlers.clear()
-  await speak('en')
+  await speak('zh-CN')
 })
 
 describe('a LocalizedError on its way to the renderer', () => {
@@ -26,19 +26,19 @@ describe('a LocalizedError on its way to the renderer', () => {
   })
 
   it('reaches the renderer in the language main is speaking', async () => {
-    await speak('de')
+    await speak('zh-CN')
     ipcMain.handle('x:sync', () => {
       throw new LocalizedError(key)
     })
     ipcMain.handle('x:async', async () => {
       throw new LocalizedError(key)
     })
-    expect(() => call('x:sync')).toThrow('Bearbeiten')
-    await expect(call('x:async')).rejects.toThrow('Bearbeiten')
+    expect(() => call('x:sync')).toThrow('编辑')
+    await expect(call('x:async')).rejects.toThrow('编辑')
   })
 
   it('leaves every other error, and every result, exactly as it was', async () => {
-    await speak('de')
+    await speak('zh-CN')
     const plain = new Error('ECONNREFUSED')
     ipcMain.handle('x:plain', async () => {
       throw plain

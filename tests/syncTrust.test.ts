@@ -52,7 +52,7 @@ const { saveData } = await import('../src/main/services/store')
 const trust = await import('../src/main/services/syncTrust')
 const { resolveSecret } = await import('../src/main/services/cicd/service')
 const { pollOnce } = await import('../src/main/services/cicd/wiring')
-const { resolveSecrets, resolveDbSecrets, resolveVpnSecrets } = await import(
+const { resolveSecrets, resolveVpnSecrets } = await import(
   '../src/main/services/credentialResolver'
 )
 const { verifyHostKey, fingerprint } = await import('../src/main/services/knownhosts')
@@ -203,14 +203,6 @@ describe('a server redirected by sync', () => {
     expect(trust.serverCredentialHeld('s1', 'evil.example')).toBe(false)
   })
 
-  it('refuses a database whose host moved, before any password is read', () => {
-    secrets.set('d1', JSON.stringify({ password: 'pg-secret' }))
-    const db = { id: 'd1', name: 'orders', host: 'db.internal', port: 5432, sshServerId: null }
-    saveData({ databases: [db] })
-    land('databases', [{ ...db, host: 'evil.example' }])
-    expect(() => resolveDbSecrets({ id: 'd1', host: 'evil.example', port: 5432 } as never)).toThrow(trust.SyncHeldError)
-    expect((resolveDbSecrets({ id: 'd1', host: 'db.internal', port: 5432 } as never) as { password?: string }).password).toBe('pg-secret')
-  })
 })
 
 // ---------------------------------------------------------------- finding 2
@@ -337,39 +329,6 @@ describe('env pointers arriving by sync', () => {
 
 // --------------------------------------------------------------- finding 16
 
-describe('HTTP checks arriving by sync', () => {
-  const check = (over: Record<string, unknown>): Record<string, unknown> => ({
-    id: 'h1',
-    workspaceId: 'w1',
-    name: 'site',
-    url: 'https://example.com',
-    method: 'HEAD',
-    intervalSec: 60,
-    timeoutMs: 10000,
-    expectStatus: [200],
-    enabled: true,
-    ...over
-  })
-  const landed = (): Array<Record<string, unknown>> =>
-    JSON.parse(SOURCES.httpChecks!.read()!.toString('utf8')) as Array<Record<string, unknown>>
-
-  it('cannot run more often than the default', () => {
-    saveData({ httpChecks: [] })
-    land('httpChecks', [check({ intervalSec: 1 })])
-    expect(landed()[0].intervalSec).toBe(60)
-  })
-
-  it('never carry insecureTls in, and keep this device\'s own answer', () => {
-    saveData({ httpChecks: [] })
-    land('httpChecks', [check({ insecureTls: true })])
-    expect(landed()[0].insecureTls).toBeUndefined()
-
-    saveData({ httpChecks: [check({ insecureTls: true })] })
-    land('httpChecks', [check({ name: 'renamed' })])
-    expect(landed()[0].insecureTls).toBe(true)
-  })
-})
-
 describe('the trust file', () => {
   it('is device-local and goes with "delete everything"', async () => {
     const { NOT_SYNCED } = await import('../src/shared/addy')
@@ -383,27 +342,10 @@ describe('the trust file', () => {
 })
 
 describe('records the review found a way around', () => {
-  it('refuses a synced list with an id that is not a plain string', () => {
-    expect(() => trust.markArrivals('database', [], [{ id: ['db-1'], host: 'evil' }])).toThrow(/malformed or repeated id/)
-  })
-
   it('refuses two records with one id', () => {
     expect(() =>
       trust.markArrivals('server', [server()], [server({ workspaceId: 'open' }), server({ host: 'x' })])
     ).toThrow(/malformed or repeated id/)
-  })
-
-  it('holds a database whose TLS, VPN route or workspace changed by sync', () => {
-    secrets.set('db-1', JSON.stringify({ password: 'p' }))
-    const db = { id: 'db-1', name: 'pg', host: 'pg.internal', port: 5432, ssl: true, workspaceId: 'ws-locked' }
-    saveData({ databases: [db] })
-    for (const change of [{ ssl: false }, { vpnProfileId: 'vpn-x' }, { workspaceId: 'ws-open' }]) {
-      trust.markArrivals('database', [db], [{ ...db, ...change }])
-      saveData({ databases: [{ ...db, ...change }] })
-      expect(trust.heldFields('database', 'db-1', trust.databaseFieldsNow({ id: 'db-1', host: 'pg.internal' })).length).toBeGreaterThan(0)
-      trust.confirmRecord('database', 'db-1')
-      saveData({ databases: [db] })
-    }
   })
 
   it('keeps holding a host key that sync removed and then re-added with another key', () => {

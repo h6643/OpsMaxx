@@ -372,45 +372,6 @@ describe('what the inbox lets a person do', () => {
   })
 })
 
-describe('the chip is a pointer at the inbox', () => {
-  it('opens the Fleet Monitor on the Alerts tab, not on whatever was last open', async () => {
-    useNav.setState({ monitorTab: 'overview' })
-    useApp.setState({ activity: 'terminal' } as never)
-    useAlerts.setState({
-      active: {
-        's1:disk': { serverId: 's1', serverName: 'web-1', kind: 'disk', value: 91, since: T0 }
-      }
-    })
-    render(<StatusBar />)
-    const chip = screen.getByRole('button', { name: /1 alert/ })
-    await userEvent.click(chip)
-    expect(useNav.getState().monitorTab).toBe('alerts')
-    expect(useApp.getState().activity).toBe('monitor')
-  })
-
-  it('names the server and the reading in its tooltip', () => {
-    useAlerts.setState({
-      active: {
-        's1:disk': { serverId: 's1', serverName: 'web-1', kind: 'disk', value: 91, since: T0 },
-        't1:tunnel-down': {
-          serverId: 't1',
-          serverName: 'office-db',
-          kind: 'tunnel-down',
-          value: null,
-          since: T0
-        }
-      }
-    })
-    render(<StatusBar />)
-    const title = screen.getByRole('button', { name: /2 alerts/ }).getAttribute('title') ?? ''
-    expect(title).toContain('web-1: Disk 91%')
-    // No number for a kind that has none, and no percent sign borrowed from
-    // the kind beside it.
-    expect(title).toContain('office-db: Tunnel down')
-    expect(title).not.toContain('office-db: Tunnel down 0')
-    expect(title).toContain('Click to open the alert inbox.')
-  })
-})
 
 // ===========================================================================
 // The layout, as behaviour.

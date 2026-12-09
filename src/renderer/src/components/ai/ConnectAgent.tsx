@@ -189,7 +189,7 @@ export function ConnectAgent({ onConnected }: { onConnected?: () => void }): Rea
         if (typeof write !== 'function') {
           throw new StepError(t('ai.connect.cannotConfigure', { client: label }), {
             label: t('ai.connect.checkUpdates'),
-            run: () => openSettings('general')
+            run: () => openSettings('advanced')
           })
         }
         const result = await write(created.token, status.port)

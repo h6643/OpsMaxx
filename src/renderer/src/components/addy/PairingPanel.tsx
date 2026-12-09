@@ -3,7 +3,6 @@ import { addyPairLink } from '../../../../shared/addyLink'
 import { AlertTriangle, Check, Copy, Loader2, Smartphone, X } from 'lucide-react'
 import { toast } from '../../store/toast'
 import { useApp } from '../../store/app'
-import { useNav } from '../../store/nav'
 import { errorText } from '../../lib/connectionError'
 import type { AddyPairingConfirmation } from '../../../../shared/addy'
 import { t as tr, useT } from '../../lib/i18n'
@@ -167,8 +166,7 @@ function JoinKeeps(): React.JSX.Element | null {
 
 function useOnScreen(): boolean {
   const activity = useApp((s) => s.activity)
-  const onPanel = useNav((s) => s.fleetRail === 'monitor' && s.monitorTab === 'addy')
-  return activity === 'settings' || (activity === 'monitor' && onPanel)
+  return activity === 'settings'
 }
 
 export function PairingPanel({

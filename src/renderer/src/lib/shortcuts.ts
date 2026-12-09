@@ -174,7 +174,6 @@ export const COMMANDS: Command[] = [
   }),
 
   cmd({ id: 'open-files', nameKey: 'lib.shortcuts.openFiles.name', groupKey: 'lib.shortcuts.group.views', scope: 'global', keys: 'Ctrl+Shift+E' }),
-  cmd({ id: 'open-monitor', nameKey: 'lib.shortcuts.openMonitor.name', groupKey: 'lib.shortcuts.group.views', scope: 'app', keys: 'Ctrl+M', winKeys: 'Ctrl+Shift+M' }),
   cmd({ id: 'zoom-in', nameKey: 'lib.shortcuts.zoomIn.name', groupKey: 'lib.shortcuts.group.views', scope: 'global', keys: 'Ctrl+=' }),
   cmd({
     id: 'zoom-in-alt',

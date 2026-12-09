@@ -7,8 +7,6 @@ const state = (over: Partial<BackupContentState> = {}): BackupContentState => ({
   workspaces: [{}],
   folders: [],
   servers: [],
-  databases: [],
-  tunnels: [],
   vpns: [],
   cicdConnections: [],
   ...over
@@ -38,7 +36,7 @@ describe('a workspace the app made for itself is not user data', () => {
 })
 
 describe('anything the user created counts', () => {
-  it.each(['servers', 'databases', 'tunnels', 'vpns', 'folders', 'cicdConnections'] as const)(
+  it.each(['servers', 'vpns', 'folders', 'cicdConnections'] as const)(
     'counts %s',
     (key) => {
       expect(hasBackupContent(state({ [key]: [{}] }))).toBe(true)

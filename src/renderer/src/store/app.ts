@@ -7,7 +7,6 @@ import type { LanguagePref } from '../../../shared/i18n'
 import { forgetServer } from './serverCleanup'
 import {
   moveTab as moveTabIn,
-  moveId,
   nextSessionTitle,
   popClosed,
   rememberClosed,
@@ -30,20 +29,15 @@ import type {
   FolderKind,
   VpnProfile,
   VpnSpec,
-  VpnStatus,
-  Tunnel,
-  DatabaseConn
+  VpnStatus
 } from '../types'
 import type { LocalShell } from '../../../shared/local'
-import type { HttpCheck } from '../../../shared/httpMonitor'
 import type { CicdConnection } from '../../../shared/cicd'
 import type { TerminalScheme } from '../../../shared/terminalTheme'
 import { bridgeHas } from '../lib/bridge'
-import { useApi } from './api'
-import { useHttp } from './http'
 import { DEFAULT_SSH_AGENT_SETTINGS, type SshAgentSettings } from '../../../shared/sshAgentHost'
 
-// Clean default: a single empty workspace. No sample servers/VPNs/tunnels.
+// Clean default: a single empty workspace. No sample servers or VPNs.
 const DEFAULT_WORKSPACE: Workspace = {
   id: 'ws-default',
   name: 'Personal',
@@ -97,6 +91,23 @@ export interface Pane {
   // subtree, so an unstable one tears down xterm and its scrollback.
   id: string
   target: PaneTarget
+}
+
+/**
+ * A file opened from the Files pane as an editor tab in the terminal column.
+ * `key` is the sftp session key (server id, or 'local'); `path` is the remote
+ * path. Content lives here so it survives the SftpView being folded away and
+ * so the terminal column can render it without owning the sftp connection.
+ */
+export interface EditorTab {
+  id: string
+  tabId: string
+  key: string
+  path: string
+  name: string
+  content: string
+  /** Last saved content, for the dirty marker. */
+  saved: string
 }
 
 export interface TabPanes {
@@ -178,15 +189,6 @@ export interface AppSettings {
   // never locks makes every other protection on it optional, so the default is
   // deliberately short rather than off.
   vaultAutoLockMinutes: number
-  /**
-   * Record how large each database is, once an hour.
-   *
-   * OFF by default, and that is the important part: a metrics sweep is an exec
-   * channel on a server this app already has open, while this takes a
-   * CONNECTION on somebody's database — which is a different thing to start
-   * doing to a production box without being asked.
-   */
-  dbSizeSamplingEnabled: boolean
   // Terminal font size in pixels, adjusted with Ctrl +/- and Ctrl+wheel.
   terminalFontSize: number
   // Host metrics docked under the terminal.
@@ -313,10 +315,6 @@ export interface AppSettings {
   closeTabOnShellExit: boolean
   // Tightens row heights and paddings across the app.
   compactDensity: boolean
-  /** Width of the database view's schema column. */
-  dbSchemaWidth: number
-  /** Height of the database view's query editor. */
-  dbEditorHeight: number
   /**
    * The CI/CD run workbench's two dividers.
    *
@@ -423,7 +421,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sshMasterIdleMinutes: 15,
   sshAgent: DEFAULT_SSH_AGENT_SETTINGS,
   vaultAutoLockMinutes: 15,
-  dbSizeSamplingEnabled: false,
   terminalFontSize: 13,
   showMonitorStrip: true,
   resourceAlertsEnabled: true,
@@ -440,12 +437,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   vaultAutoBiometricPrompt: true,
   closeTabOnShellExit: true,
   compactDensity: false,
-  // The database workbench's two dividers. In settings rather than in the
-  // component so a layout somebody arranged survives a restart -- the sidebar's
-  // own width does not, and having to redo it every launch is exactly the
-  // small friction that makes a workbench feel disposable.
-  dbSchemaWidth: 220,
-  dbEditorHeight: 160,
   externalEditorCommand: 'code',
   openFilesExternally: false,
   localTerminalEnabled: true,
@@ -465,9 +456,6 @@ export type ModalKind =
   | 'import-ssh'
   | 'report-bug'
   | null
-
-/** Which of the three destinations the Tunnels & VPN view is showing. */
-export type TunnelsTab = 'tunnels' | 'vpn' | 'frp' | 'inspect'
 
 // What openTab takes: a Tab minus the fields the store mints, with the
 // workspace optional.
@@ -507,10 +495,6 @@ interface AppState {
   // reading that ticks once a second. Merging the two would make every
   // handshake sample look like an edit and mark the backup out of date.
   vpnStatuses: Record<string, VpnStatus>
-  tunnels: Tunnel[]
-  databases: DatabaseConn[]
-  /** External service checks. See shared/httpMonitor.ts. */
-  httpChecks: HttpCheck[]
   /**
    * Saved CI/CD accounts. See shared/cicd.ts.
    *
@@ -524,10 +508,6 @@ interface AppState {
   // navigation
   activeWorkspaceId: string
   activity: ActivityView
-  // Which destination the Tunnels & VPN view stands on. Session-only, like
-  // `activity` itself and for the same reason: persist.ts saves the data a
-  // backup needs, and where someone happened to be looking is not that.
-  tunnelsTab: TunnelsTab
   sidebarWidth: number
   sidebarCollapsed: boolean
 
@@ -594,6 +574,11 @@ interface AppState {
   // something a backup can restore. Every tab the store creates gets an entry
   // with exactly one pane, so `panes[tab.id]` is present for the tab's lifetime.
   panes: Record<string, TabPanes>
+  // Open file editors, one row per opened file. Keyed by their own id, filtered
+  // by tabId at the point of use. Not persisted: an unsaved buffer is a live
+  // session, not something a backup should bring back.
+  editorTabs: EditorTab[]
+  activeEditorId: string | null
 
   // Shells discovered on this machine, as main reported them. Never persisted:
   // it describes the machine the app is running on right now, so restoring it
@@ -624,19 +609,14 @@ interface AppState {
   pendingWorkspaceId: string | null
 
   // selectors
-  activeDatabaseId: string | null
-  // Databases opened as tabs, in the order they were opened.
-  openDatabaseIds: string[]
   monitorGroups: MonitorGroup[]
 
   // The active workspace id, resolved against the workspaces that exist.
   activeId: () => string
   activeWorkspace: () => Workspace
-  workspaceDatabases: () => DatabaseConn[]
   workspaceServers: () => Server[]
   workspaceFolders: (kind?: FolderKind) => Folder[]
   workspaceVpns: () => VpnProfile[]
-  workspaceTunnels: () => Tunnel[]
   // Non-system groups in display order, then the Ungrouped bucket last.
   workspaceMonitorGroups: () => MonitorGroup[]
   activeTab: () => Tab | null
@@ -645,7 +625,6 @@ interface AppState {
   // actions
   setWorkspace: (id: string) => void
   setActivity: (v: ActivityView) => void
-  setTunnelsTab: (v: TunnelsTab) => void
   setSidebarWidth: (w: number) => void
   toggleSidebar: () => void
   openServer: (serverId: string, view?: PanelView) => void
@@ -731,6 +710,13 @@ interface AppState {
   // Ctrl+W already do.
   closePane: (tabId: string, paneId: string) => void
   setActivePane: (tabId: string, paneId: string) => void
+  /** Open a file from the Files pane in the terminal column. Reopens the same
+   *  buffer if that path is already open on the tab. */
+  openEditorTab: (tabId: string, key: string, path: string, name: string, content: string) => void
+  closeEditorTab: (id: string) => void
+  setActiveEditor: (id: string | null) => void
+  setEditorContent: (id: string, content: string) => void
+  markEditorSaved: (id: string) => void
   /** A restored tab, connecting for the first time this run. */
   wakeTab: (tabId: string) => void
   // The pre-pane split contract, kept so the two viewbar buttons and Ctrl+\ need
@@ -761,27 +747,17 @@ interface AppState {
   addServer: (input: Partial<Server> & { name: string; host: string }) => string
   setServerStatus: (serverId: string, status: Server['status']) => void
   updateServer: (id: string, patch: Partial<Omit<Server, 'id' | 'workspaceId'>>) => void
-  /** Put vault-entry links on servers and databases by id, as main reports
-   *  them. No `rev` bump: nothing about the credential THIS device uses
-   *  changed, so no connection needs retiring. */
+  /** Put vault-entry links on servers by id, as main reports them. No `rev`
+   *  bump: nothing about the credential THIS device uses changed, so no
+   *  connection needs retiring. */
   linkVaultEntries: (links: Record<string, string>) => void
   deleteServer: (id: string) => void
-  // `workspaceId` is optional: the dialogs add to the workspace on screen, and
-  // an agent adds to the one it named, which need not be the one on screen.
-  addDatabase: (input: Omit<DatabaseConn, 'id' | 'workspaceId'> & { workspaceId?: UUID }) => string
-  deleteDatabase: (id: string) => void
-  setActiveDatabase: (id: string | null) => void
-  openDatabase: (id: string) => void
-  closeDatabase: (id: string) => void
-  /** Drag-to-reorder for the database strip. `toIndex` is among the open ones. */
-  moveOpenDatabase: (id: string, toIndex: number) => void
   /** `workspaceId` absent is the active one, as the sidebar means it; an agent
    *  names the workspace it is working in, which need not be on screen. */
   addFolder: (name: string, parentId?: string | null, kind?: FolderKind, workspaceId?: string) => string
   renameFolder: (id: string, name: string) => void
   deleteFolder: (id: string) => void
   moveServerToFolder: (serverId: string, folderId: string | null) => void
-  moveDatabaseToFolder: (databaseId: string, folderId: string | null) => void
   addMonitorGroup: (name: string) => string
   renameMonitorGroup: (id: string, name: string) => void
   deleteMonitorGroup: (id: string) => void
@@ -792,12 +768,8 @@ interface AppState {
   // Creates the Ungrouped bucket and files any server that is not on the wall
   // yet. Writes nothing when the layout is already correct.
   syncMonitorLayout: () => void
-  addTunnel: (input: Omit<Tunnel, 'id' | 'workspaceId' | 'status'> & { workspaceId?: UUID }) => string
-  deleteTunnel: (id: string) => void
-  setTunnelStatus: (id: string, status: Tunnel['status']) => void
   setVpnProfiles: (profiles: VpnProfile[]) => void
   upsertVpnProfile: (profile: VpnProfile) => void
-  setHttpChecks: (checks: HttpCheck[]) => void
   upsertCicdConnection: (connection: CicdConnection) => void
   setCicdConnections: (connections: CicdConnection[]) => void
   /**
@@ -821,9 +793,6 @@ interface AppState {
         | 'folders'
         | 'servers'
         | 'vpns'
-        | 'tunnels'
-        | 'databases'
-        | 'httpChecks'
         | 'cicdConnections'
         | 'settings'
         | 'activeWorkspaceId'
@@ -836,7 +805,7 @@ interface AppState {
 
 type TabSlice = Pick<
   AppState,
-  'tabs' | 'activeTabId' | 'tabSession' | 'tabCwd' | 'panes' | 'closedTabs'
+  'tabs' | 'activeTabId' | 'tabSession' | 'tabCwd' | 'panes' | 'closedTabs' | 'editorTabs' | 'activeEditorId'
 >
 type PaneSlice = Pick<AppState, 'tabSession' | 'tabCwd' | 'panes'>
 
@@ -908,8 +877,13 @@ function dropTabs(s: TabSlice, doomed: Set<string>): TabSlice {
     .map((tab, index) => ({ tab, index, closedAt }))
     .filter((e) => doomed.has(e.tab.id))
   const closedTabs = rememberClosed(s.closedTabs, remembered)
+  // Editors belong to their tab too: a closed tab must not strand an unsaved
+  // buffer, nor leave it reachable as the "active" editor of whatever tab comes
+  // next.
+  const editorTabs = s.editorTabs.filter((e) => !doomed.has(e.tabId))
+  const activeEditorId = editorTabs.some((e) => e.id === s.activeEditorId) ? s.activeEditorId : null
 
-  return { tabs, activeTabId, tabSession, tabCwd, panes, closedTabs }
+  return { tabs, activeTabId, tabSession, tabCwd, panes, closedTabs, editorTabs, activeEditorId }
 }
 
 // The pane every tab starts with: one, on the tab's own target.
@@ -1272,16 +1246,10 @@ export const useApp = create<AppState>((set, get) => ({
   servers: [],
   vpns: [],
   vpnStatuses: {},
-  tunnels: [],
-  databases: [],
-  httpChecks: [],
   cicdConnections: [],
 
-  activeDatabaseId: null,
-  openDatabaseIds: [],
   activeWorkspaceId: DEFAULT_WORKSPACE.id,
   activity: 'connections',
-  tunnelsTab: 'tunnels',
   sidebarWidth: 280,
   sidebarCollapsed: false,
 
@@ -1295,6 +1263,8 @@ export const useApp = create<AppState>((set, get) => ({
   tabSession: {},
   tabCwd: {},
   panes: {},
+  editorTabs: [],
+  activeEditorId: null,
   localShells: [],
 
   modal: null,
@@ -1322,12 +1292,10 @@ export const useApp = create<AppState>((set, get) => ({
 
   activeWorkspace: () =>
     get().workspaces.find((w) => w.id === get().activeId()) ?? get().workspaces[0],
-  workspaceDatabases: () => get().databases.filter((d) => d.workspaceId === get().activeId()),
   workspaceServers: () => get().servers.filter((s) => s.workspaceId === get().activeId()),
   workspaceFolders: (kind: FolderKind = 'server') =>
     get().folders.filter((f) => f.workspaceId === get().activeId() && (f.kind ?? 'server') === kind),
   workspaceVpns: () => get().vpns.filter((v) => v.workspaceId === get().activeId()),
-  workspaceTunnels: () => get().tunnels.filter((t) => t.workspaceId === get().activeId()),
   workspaceMonitorGroups: () => {
     const mine = get().monitorGroups.filter((g) => g.workspaceId === get().activeId())
     // Ungrouped is where unplaced cards land, so it belongs at the bottom of
@@ -1409,7 +1377,6 @@ export const useApp = create<AppState>((set, get) => ({
       })
     })),
   setActivity: (v) => set({ activity: v }),
-  setTunnelsTab: (v) => set({ tunnelsTab: v }),
   setSidebarWidth: (w) => set({ sidebarWidth: Math.max(200, Math.min(480, w)) }),
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
@@ -1926,6 +1893,42 @@ export const useApp = create<AppState>((set, get) => ({
       return { panes: { ...s.panes, [tabId]: { ...tp, activePaneId: paneId } } }
     }),
 
+  openEditorTab: (tabId, key, path, name, content) =>
+    set((s) => {
+      const existing = s.editorTabs.find((e) => e.tabId === tabId && e.key === key && e.path === path)
+      if (existing) return { activeEditorId: existing.id }
+      const id = uid('editor')
+      return {
+        editorTabs: [...s.editorTabs, { id, tabId, key, path, name, content, saved: content }],
+        activeEditorId: id
+      }
+    }),
+
+  closeEditorTab: (id) =>
+    set((s) => {
+      const closing = s.editorTabs.find((e) => e.id === id)
+      if (!closing) return {}
+      const editorTabs = s.editorTabs.filter((e) => e.id !== id)
+      // Focus the previous tab in the same session, or nothing if this was the
+      // last one — never an editor that belongs to another session.
+      const siblings = editorTabs.filter((e) => e.tabId === closing.tabId)
+      const activeEditorId =
+        s.activeEditorId === id ? (siblings[siblings.length - 1]?.id ?? null) : s.activeEditorId
+      return { editorTabs, activeEditorId }
+    }),
+
+  setActiveEditor: (id) => set({ activeEditorId: id }),
+
+  setEditorContent: (id, content) =>
+    set((s) => ({
+      editorTabs: s.editorTabs.map((e) => (e.id === id ? { ...e, content } : e))
+    })),
+
+  markEditorSaved: (id) =>
+    set((s) => ({
+      editorTabs: s.editorTabs.map((e) => (e.id === id ? { ...e, saved: e.content } : e))
+    })),
+
   // The shim the two viewbar buttons and Ctrl+\ / Ctrl+Shift+\ still call.
   //
   //  | panes | current dir | toggleSplit(dir) | result                        |
@@ -2062,10 +2065,6 @@ export const useApp = create<AppState>((set, get) => ({
       // passes deleteCicdConnection, so without this line every token in the
       // workspace is orphaned in the vault with nothing left pointing at it.
       releaseCicdSecrets(s.cicdConnections.filter((c) => c.workspaceId === id))
-      // The HTTP client's collections, environments, globals and open tabs live
-      // in their own stores and go with the workspace the same way.
-      useApi.getState().onWorkspaceDeleted(id)
-      useHttp.getState().onWorkspaceDeleted(id)
       // Tabs go with their workspace whatever backs them — a local tab has no
       // server to cascade from, so filtering on doomedServers alone would leave
       // it stranded in a workspace that no longer exists, unreachable from the
@@ -2080,10 +2079,7 @@ export const useApp = create<AppState>((set, get) => ({
         folders: s.folders.filter((f) => f.workspaceId !== id),
         servers: detachVpn(s.servers.filter((v) => v.workspaceId !== id), doomedVpns),
         monitorGroups: s.monitorGroups.filter((g) => g.workspaceId !== id),
-        databases: detachVpn(s.databases.filter((d) => d.workspaceId !== id), doomedVpns),
         vpns: s.vpns.filter((v) => v.workspaceId !== id),
-        tunnels: s.tunnels.filter((t) => t.workspaceId !== id),
-      httpChecks: s.httpChecks.filter((c) => c.workspaceId !== id),
         cicdConnections: s.cicdConnections.filter((c) => c.workspaceId !== id),
         tabs: keptTabs,
         // Asked of the surviving list rather than of the doomed one: the old
@@ -2157,7 +2153,7 @@ export const useApp = create<AppState>((set, get) => ({
   linkVaultEntries: (links) => {
     const linked = <T extends { id: string; vaultEntryId?: string }>(r: T): T =>
       links[r.id] && links[r.id] !== r.vaultEntryId ? { ...r, vaultEntryId: links[r.id] } : r
-    set((s) => ({ servers: s.servers.map(linked), databases: s.databases.map(linked) }))
+    set((s) => ({ servers: s.servers.map(linked) }))
   },
   updateServer: (id, patch) => {
     // Editing a server has to retire the connections made to the old one.
@@ -2218,55 +2214,6 @@ export const useApp = create<AppState>((set, get) => ({
       servers: s.servers.map((sv) => (sv.id === serverId ? { ...sv, status } : sv))
     })),
 
-  addDatabase: (input) => {
-    const id = uid('db')
-    set((s) => ({
-      databases: [
-        ...s.databases,
-        {
-          ...input,
-          vpnProfileId: input.vpnProfileId ?? null,
-          id,
-          workspaceId: input.workspaceId ?? s.activeWorkspaceId
-        }
-      ],
-      activeDatabaseId: id,
-      openDatabaseIds: [...s.openDatabaseIds, id]
-    }))
-    return id
-  },
-
-  deleteDatabase: (id) =>
-    set((s) => ({
-      databases: s.databases.filter((d) => d.id !== id),
-      openDatabaseIds: s.openDatabaseIds.filter((d) => d !== id),
-      activeDatabaseId: s.activeDatabaseId === id ? null : s.activeDatabaseId
-    })),
-
-  setActiveDatabase: (id) => set({ activeDatabaseId: id }),
-
-  openDatabase: (id) =>
-    set((s) => ({
-      activeDatabaseId: id,
-      openDatabaseIds: s.openDatabaseIds.includes(id) ? s.openDatabaseIds : [...s.openDatabaseIds, id]
-    })),
-
-  // The same reorder rule the session strip uses — see moveId's note on why
-  // it is shared rather than written twice.
-  moveOpenDatabase: (id, toIndex) =>
-    set((s) => ({ openDatabaseIds: moveId(s.openDatabaseIds, id, toIndex) })),
-
-  closeDatabase: (id) =>
-    set((s) => {
-      const open = s.openDatabaseIds.filter((d) => d !== id)
-      const idx = s.openDatabaseIds.indexOf(id)
-      return {
-        openDatabaseIds: open,
-        activeDatabaseId:
-          s.activeDatabaseId === id ? open[idx] ?? open[idx - 1] ?? open[0] ?? null : s.activeDatabaseId
-      }
-    }),
-
   addFolder: (name, parentId = null, kind = 'server', workspaceId) => {
     const id = uid('f')
     set((s) => ({
@@ -2280,10 +2227,9 @@ export const useApp = create<AppState>((set, get) => ({
 
   deleteFolder: (id) =>
     set((s) => ({
-      // Detach children to root rather than deleting servers/databases/subfolders.
+      // Detach children to root rather than deleting servers/subfolders.
       folders: s.folders.filter((f) => f.id !== id).map((f) => (f.parentId === id ? { ...f, parentId: null } : f)),
-      servers: s.servers.map((sv) => (sv.folderId === id ? { ...sv, folderId: null } : sv)),
-      databases: s.databases.map((d) => (d.folderId === id ? { ...d, folderId: null } : d))
+      servers: s.servers.map((sv) => (sv.folderId === id ? { ...sv, folderId: null } : sv))
     })),
 
   moveServerToFolder: (serverId, folderId) =>
@@ -2291,37 +2237,9 @@ export const useApp = create<AppState>((set, get) => ({
       servers: s.servers.map((sv) => (sv.id === serverId ? { ...sv, folderId } : sv))
     })),
 
-  addTunnel: (input) => {
-    const id = uid('tun')
-    set((s) => ({
-      tunnels: [
-        ...s.tunnels,
-        { ...input, id, workspaceId: input.workspaceId ?? s.activeWorkspaceId, status: 'inactive' }
-      ]
-    }))
-    return id
-  },
-
-  deleteTunnel: (id) => set((s) => ({ tunnels: s.tunnels.filter((t) => t.id !== id) })),
-
-  // A live tunnel re-emits its status on every connection open and close, so
-  // this is called constantly with a status that has not moved. Writing it
-  // anyway would still allocate a fresh tunnel object, and anything selecting
-  // the list by identity would read that as a change — so bail out when
-  // nothing actually differs. Returning the state object unchanged makes it a
-  // true no-op: zustand skips notifying subscribers at all.
-  setTunnelStatus: (id, status) =>
-    set((s) =>
-      s.tunnels.some((t) => t.id === id && t.status !== status)
-        ? { tunnels: s.tunnels.map((t) => (t.id === id ? { ...t, status } : t)) }
-        : s
-    ),
-
   setVpnProfiles: (profiles) => set({ vpns: profiles }),
 
-  setHttpChecks: (checks) => set({ httpChecks: checks }),
-
-  // Not `set({ cicdConnections })`, which is all setHttpChecks needs to be.
+  // Not a plain `set({ cicdConnections })`.
   // Two things make this slice different: the records reach disk, so they are
   // normalised on the way in, and a bulk set that drops a row IS a delete — the
   // only difference from deleteCicdConnection is that the caller happened to
@@ -2387,14 +2305,13 @@ export const useApp = create<AppState>((set, get) => ({
       return {
         vpns: s.vpns.filter((v) => v.id !== id),
         servers: detachVpn(s.servers, doomedIds),
-        databases: detachVpn(s.databases, doomedIds),
         vpnStatuses
       }
     }),
 
   // Called on every coalesced status tick, so it has to be a true no-op when
-  // nothing moved — same reasoning as setTunnelStatus above. Comparing the
-  // sample timestamp is enough: main only re-emits when the payload differs.
+  // nothing moved. Comparing the sample timestamp is enough: main only re-emits
+  // when the payload differs.
   setVpnStatus: (id, status) =>
     set((s) => {
       const prev = s.vpnStatuses[id]
@@ -2417,11 +2334,6 @@ export const useApp = create<AppState>((set, get) => ({
       }
       return { vpnStatuses: { ...s.vpnStatuses, [id]: status } }
     }),
-
-  moveDatabaseToFolder: (databaseId, folderId) =>
-    set((s) => ({
-      databases: s.databases.map((d) => (d.id === databaseId ? { ...d, folderId } : d))
-    })),
 
   addMonitorGroup: (name) => {
     const id = uid('mg')
@@ -2543,8 +2455,8 @@ export const useApp = create<AppState>((set, get) => ({
       }
     }),
 
-  // Older saves predate folder kinds and database folders — normalise on load
-  // so existing folders stay with connections and databases start at root.
+  // Older saves predate folder kinds — normalise on load
+  // so existing folders stay with connections.
   replaceAll: (data) => {
     /**
      * The window as it was left, minus anything that no longer exists.
@@ -2654,12 +2566,6 @@ export const useApp = create<AppState>((set, get) => ({
       // way the keys above it do. See normalizeCicd for what an older save, or
       // an unrecognised `provider`, does.
       cicdConnections: (data.cicdConnections ?? s.cicdConnections ?? []).map(normalizeCicd),
-      databases: (data.databases ?? s.databases).map((d) => ({
-        ...d,
-        folderId: d.folderId ?? null,
-        sshServerId: d.sshServerId ?? null,
-        vpnProfileId: d.vpnProfileId ?? null
-      })),
       // Saves written before the VPN domain was real hold the old mock shape at
       // this key — a record with `kind`/`rx`/`tx` and no `spec` at all. Dropping
       // anything without a spec is cheaper than a migration and cannot leave a
@@ -2667,47 +2573,10 @@ export const useApp = create<AppState>((set, get) => ({
       vpns: (data.vpns ?? s.vpns).filter((v) => !!v && !!v.spec),
       // Merge over defaults so a preference added in a later version is not
       // left undefined when an older save is loaded.
-      // Shape only. `status` is deliberately NOT reset here.
-      //
-      // It used to be, on the reasoning that nothing is forwarding yet at
-      // launch -- true of a load, and this is not only a load. `replaceAll`
-      // is a Partial that the tunnel manager and the database editor both
-      // call to save an ordinary edit, so the reset fired on those too and
-      // marked every running tunnel inactive: editing one tunnel greyed out
-      // the rest, and saving a database edit greyed out all of them.
-      //
-      // Milder than the settings wipe below, because status is live state
-      // that TunnelManager's IPC subscription writes back on its next event.
-      // What it cost in between was TunnelSidebar showing a grey dot against
-      // a forward that was up. The launch reset now lives in persist.ts's
-      // hydrate, which is the only place that actually means it.
-      tunnels: (data.tunnels ?? s.tunnels).map((t) => ({
-        ...t,
-        serverId: t.serverId ?? null
-      })),
-      /**
-       * Replaced only when the caller actually brought some.
-       *
-       * This is a `Partial`, and two callers use it as one: the tunnel
-       * manager saves an edit as `replaceAll({ tunnels })` and the database
-       * editor as `replaceAll({ databases })`, each naming the single
-       * collection it changed. Every other key above falls back to live state
-       * for exactly that reason -- `data.servers ?? s.servers`, and so on.
-       *
-       * This one did not. It was `{ ...DEFAULT_SETTINGS, ...(data.settings ??
-       * {}) }`, which for a partial call collapses to DEFAULT_SETTINGS and
-       * resets the lot: terminal scheme and font size, compact density, vault
-       * auto-lock, shell integration, which modules are on, every shortcut.
-       * So editing a database connection silently reverted every preference
-       * in the app, which is the half of issue #35 that reading the settings
-       * pane could never explain -- the pane was wired correctly and the key
-       * really was persisted; the wipe happened somewhere else entirely.
-       *
-       * A branch rather than `...s.settings` in the middle, because the two
-       * cases genuinely differ: a load or a backup restore DOES carry a whole
-       * settings object, and there the absent keys should come from the
-       * defaults, not from whatever this session happens to be holding.
-       */
+      // A branch rather than `...s.settings` in the middle, because the two
+      // cases genuinely differ: a load or a backup restore DOES carry a whole
+      // settings object, and there the absent keys should come from the
+      // defaults, not from whatever this session happens to be holding.
       settings: data.settings ? { ...DEFAULT_SETTINGS, ...data.settings } : s.settings
       }
     })
@@ -2721,8 +2590,6 @@ export const useWorkspaceServers = () => useApp(useShallow((s) => s.workspaceSer
 export const useWorkspaceFolders = (kind: FolderKind = 'server') =>
   useApp(useShallow((s) => s.workspaceFolders(kind)))
 export const useWorkspaceVpns = () => useApp(useShallow((s) => s.workspaceVpns()))
-export const useWorkspaceTunnels = () => useApp(useShallow((s) => s.workspaceTunnels()))
-export const useWorkspaceDatabases = () => useApp(useShallow((s) => s.workspaceDatabases()))
 export const useWorkspaceTabs = () => useApp(useShallow((s) => s.workspaceTabs()))
 export const useWorkspaceMonitorGroups = () =>
   useApp(useShallow((s) => s.workspaceMonitorGroups()))

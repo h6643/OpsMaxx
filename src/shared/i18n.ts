@@ -10,14 +10,18 @@ import en from './locales/en.json'
 //
 // English is the source of every key and the fallback for every missing one, so
 // a pack that is behind shows English for the strings it lacks rather than a
-// key or a blank.
+// key or a blank. It is also what main, agents, logs and webhooks read, so it
+// stays internal: Simplified Chinese is the only language a user can choose,
+// and English is never offered in the picker.
 
-export const LOCALES = ['en', 'zh-CN', 'fr', 'es', 'de'] as const
+export const LOCALES = ['zh-CN'] as const
 /** Generated from English: accented, padded, bracketed. Shows a string that
  *  skipped `t()` (it stays plain) and one that will not fit in German (it
  *  overflows). Offered in development builds only. */
 export const PSEUDO_LOCALE = 'en-XA'
-export type Locale = (typeof LOCALES)[number] | typeof PSEUDO_LOCALE
+/** What a `Locale` can be: the user-facing ones in `LOCALES`, plus `en`, which
+ *  is never offered but stays loadable as the source and fallback pack. */
+export type Locale = (typeof LOCALES)[number] | 'en' | typeof PSEUDO_LOCALE
 export type LanguagePref = 'system' | Locale
 
 /** Each language named in itself, so someone who cannot read the current one
@@ -25,9 +29,6 @@ export type LanguagePref = 'system' | Locale
 export const LOCALE_NAMES: Record<Locale, string> = {
   en: 'English',
   'zh-CN': '简体中文',
-  fr: 'Français',
-  es: 'Español',
-  de: 'Deutsch',
   [PSEUDO_LOCALE]: 'Pseudo (en-XA)'
 }
 
@@ -44,22 +45,12 @@ export function parseLanguagePref(v: unknown): LanguagePref {
   return v === PSEUDO_LOCALE || (LOCALES as readonly unknown[]).includes(v) ? (v as Locale) : 'system'
 }
 
-/** The pack to use for a preference, given the OS's languages in order. */
-export function resolveLocale(pref: LanguagePref, system: readonly string[]): Locale {
+/** The pack to use for a preference, given the OS's languages in order.
+ *  Simplified Chinese is the only UI language, so a `system` preference is
+ *  always Simplified Chinese whatever the OS speaks. */
+export function resolveLocale(pref: LanguagePref, _system: readonly string[]): Locale {
   if (pref !== 'system') return pref
-  for (const tag of system) {
-    const [lang, ...rest] = tag.toLowerCase().split(/[-_]/)
-    if (lang === 'zh') {
-      // Traditional Chinese has no pack, and Simplified is the wrong script
-      // for it rather than a near miss, so zh-TW / zh-HK / zh-Hant keep
-      // looking down the list instead.
-      if (rest.some((p) => p === 'hant' || p === 'tw' || p === 'hk' || p === 'mo')) continue
-      return 'zh-CN'
-    }
-    const hit = LOCALES.find((l) => l === lang)
-    if (hit) return hit
-  }
-  return 'en'
+  return 'zh-CN'
 }
 
 const ACCENT_FROM = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'

@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react'
-import { GitBranch, Wifi, WifiOff, Bell, AlertTriangle, ShieldAlert } from 'lucide-react'
+import { GitBranch, Wifi, WifiOff, AlertTriangle, ShieldAlert } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { offerUnlockForBackups, useBackupRuns } from '../../store/backupRuns'
-import { LABEL, chipValue, useAlerts } from '../../store/alerts'
-import { useFleetStatus, samplerWarning } from '../../store/fleetStatus'
-import { useVaultPrompt } from '../../store/vaultPrompt'
-import { openMonitor, openSettings } from '../../store/nav'
+import { openSettings } from '../../store/nav'
 import { resumeApprovals, startApprovalQueue, useApprovalFuse, useApprovalQueue } from '../../store/approvalQueue'
 import { colorVar } from './WorkspaceSwitcher'
 import { UpdateIndicator } from './UpdateIndicator'
@@ -110,12 +107,6 @@ export function StatusBar(): React.JSX.Element {
    * code rather than the sentence, so the offer does not depend on wording.
    */
   const vaultPaused = paused.some((p) => p.code === 'vault-locked')
-  const alerts = useAlerts((s) => s.active)
-  // Whether the thing that raises those alerts is actually running. An alert
-  // count of zero means nothing if nobody is checking.
-  const samplerStatus = useFleetStatus((s) => s.status)
-  const samplingEnabled = useApp((s) => s.settings.fleetSamplingEnabled)
-  const warning = samplerWarning(samplerStatus, samplingEnabled)
 
   return (
     <div className="statusbar">
@@ -134,65 +125,6 @@ export function StatusBar(): React.JSX.Element {
           an approval will have been denied by then, and the operator will never
           learn that it was waiting. */}
       <ApprovalChip />
-      {/* Rendered in the status bar rather than as a floating overlay, so an
-          alert can never cover terminal output. */}
-      {Object.values(alerts).length > 0 && (
-        // A button, not a div. It sits beside the backup warning, which is the
-        // same shape and does navigate — one of the two being inert made the
-        // bar teach that a chip here may or may not be worth clicking. The
-        // tooltip names the hosts; the click takes you to where they are.
-        <button
-          className="item resource-alert"
-          title={t('layout.status.alertsTitle', {
-            list: Object.values(alerts)
-              // The store's own labels and the store's own units, not a ternary
-              // and not a hard-coded percent sign here. A third kind made that
-              // ternary label every disk alert "Memory", and a hard-coded `%`
-              // showed a load average of 3.2 per core as "3%" — a wrong number
-              // rather than an ugly one.
-              .map((a) => `${a.serverName}: ${LABEL[a.kind]}${chipValue(a)}${a.detail ? ` — ${a.detail}` : ''}`)
-              .join('\n')
-          })}
-          // The inbox, not merely the page it is on. The chip is the pointer to
-          // it — a pointer that opened the Fleet Monitor on whatever tab was
-          // last used would be a chip saying "it is in here somewhere", which
-          // is the shape of the problem, not the fix.
-          onClick={() => openMonitor('alerts')}
-        >
-          <AlertTriangle size={12} />
-          <span>{t('layout.status.alerts', { count: Object.values(alerts).length })}</span>
-        </button>
-      )}
-      {/* Sits before the backup warning because it is worse: a stale export
-          costs you a restore, background checking being silently stopped costs
-          you the incident. Deliberately shown even when the alert count is
-          zero — that zero is precisely what is not trustworthy while this is
-          up. */}
-      {/* A locked vault unlocks from the chip. Every other warning here is a
-          setting to change, but this one is a dialog to answer — and routing it
-          to Settings made the single most visible "something is wrong" control
-          in the app a signpost to a screen with another button on it. */}
-      {warning && (
-        <button
-          className="item resource-alert"
-          title={warning.detail}
-          onClick={() => {
-            // Every vault-shaped warning unlocks from the chip, partial ones
-            // included: the fix is the same dialog whether one server is
-            // blocked or all of them.
-            if (warning.kind.startsWith('vault')) {
-              void useVaultPrompt
-                .getState()
-                .request(t('layout.status.unlockReason'))
-              return
-            }
-            openSettings('monitoring')
-          }}
-        >
-          <AlertTriangle size={12} />
-          <span>{warning.label}</span>
-        </button>
-      )}
       {/* Before the staleness warning, and it replaces it while it is showing.
           "Backup out of date" says the last backup is old and asks for a new
           one; this says the thing that would have made a new one has stopped,
@@ -235,14 +167,6 @@ export function StatusBar(): React.JSX.Element {
       )}
       <UpdateIndicator />
       <NetworkChip />
-      {/* The way into the alert inbox while nothing is alerting. The alert chip
-          above is the way in while something is, so the two never show at
-          once — two buttons to one page is one too many. */}
-      {Object.values(alerts).length === 0 && (
-        <button className="item" aria-label={t('layout.status.alertInbox')} title={t('layout.status.noAlertsTitle')} onClick={() => openMonitor('alerts')}>
-          <Bell size={12} />
-        </button>
-      )}
     </div>
   )
 }

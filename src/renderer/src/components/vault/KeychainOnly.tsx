@@ -24,13 +24,12 @@ import { useT } from '../../lib/i18n'
 export function KeychainOnly(): React.JSX.Element | null {
   const t = useT()
   const servers = useApp((s) => s.servers)
-  const databases = useApp((s) => s.databases)
   const linkVaultEntries = useApp((s) => s.linkVaultEntries)
   const [ids, setIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const key = [...servers, ...databases].map((r) => r.id).join(',')
+  const key = servers.map((r) => r.id).join(',')
   useEffect(() => {
-    const all = [...servers, ...databases].map((r) => r.id)
+    const all = servers.map((r) => r.id)
     void window.opsmaxx?.secrets?.keychainOnly?.(all).then((r) => setIds(r ?? []))
     // Keyed on the ids, not the arrays: a status flip on any server would
     // otherwise ask main again on every render.
@@ -52,7 +51,7 @@ export function KeychainOnly(): React.JSX.Element | null {
       // from erasing what main just added.
       await useVault.getState().refresh()
       linkVaultEntries(Object.fromEntries(r.moved.map((m) => [m.id, m.vaultEntryId])))
-      const names = new Map([...servers, ...databases].map((x) => [x.id, x.name]))
+      const names = new Map(servers.map((x) => [x.id, x.name]))
       if (r.moved.length) {
         toast(t('vault.keychainOnly.moved', { count: r.moved.length }), 'ok')
       }

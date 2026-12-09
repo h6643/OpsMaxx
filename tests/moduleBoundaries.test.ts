@@ -34,31 +34,6 @@ const MODULE_FILES: Record<string, string[]> = {
     'src/shared/userUnits.ts',
     'src/renderer/src/components/monitor/ServicesPanel.tsx'
   ],
-  // Item 33's composer. The job ENGINE is not listed, for the reason the
-  // `patch` entry below gives at length: it exists on every install and adopts
-  // its own rows at launch whether or not this module is on. What the module
-  // owns is the vocabulary that turns what somebody typed into a spec, and the
-  // panel that asks for the confirmation `planJob` demands.
-  // The two sub-tab panels are listed here rather than under `cron` and
-  // `services`, because a file belongs to the module whose TOGGLE decides
-  // whether it renders — and with the write half split out of those two read
-  // panels, that toggle is this one. See the sub-tab strip in OperationsView for
-  // why the writes landed under Jobs at all.
-  jobs: [
-    'src/shared/jobCompose.ts',
-    'src/shared/serviceStep.ts',
-    'src/shared/packageStep.ts',
-    'src/shared/userStep.ts',
-    'src/shared/fileStep.ts',
-    'src/renderer/src/components/monitor/JobsPanel.tsx',
-    'src/renderer/src/components/operations/CronEditPanel.tsx',
-    'src/renderer/src/components/operations/UnitInstallPanel.tsx'
-  ],
-  // The write half of what used to be the `access` tab. The collector and the
-  // shared reading stay with `access` above: this module owns the panel that
-  // ACTS, and nothing else — it reads the sweep's results through the same
-  // bridge and never runs a probe of its own.
-  keyRevoke: ['src/renderer/src/components/operations/KeyRevokePanel.tsx'],
   fleetSearch: ['src/renderer/src/lib/fleetSearch.ts', 'src/renderer/src/components/monitor/FleetSearch.tsx'],
   // The main-process half (src/shared/hostFacts.ts, src/main/services/hostFacts.ts)
   // is not listed: it is collected by the fleet sampler on every install
@@ -67,20 +42,6 @@ const MODULE_FILES: Record<string, string[]> = {
   inventory: [
     'src/renderer/src/lib/inventory.ts',
     'src/renderer/src/components/monitor/InventoryPanel.tsx'
-  ],
-  // The job engine (src/shared/jobs.ts, src/main/services/job*.ts) is not
-  // listed for the same reason hostFacts is not listed under `inventory`: it
-  // exists on every install and adopts its own rows at launch whether or not
-  // this module is on. What the module owns is the patch vocabulary and the
-  // panel that drives it.
-  patch: [
-    'src/shared/patch.ts',
-    'src/shared/securityUpdates.ts',
-    'src/shared/engineUpgrade.ts',
-    'src/shared/enginePrecheck.ts',
-    'src/renderer/src/components/docker/EngineUpgrade.tsx',
-    'src/shared/topology.ts',
-    'src/renderer/src/components/monitor/PatchPanel.tsx'
   ],
   // The collector (src/shared/access.ts, src/main/services/access.ts) is not
   // listed, for the same reason hostFacts is not listed under `inventory`: it
@@ -170,22 +131,10 @@ const MODULE_FILES: Record<string, string[]> = {
     'src/main/services/rules.ts',
     'src/renderer/src/components/monitor/RulesPanel.tsx'
   ],
-  broadcast: [
-    'src/shared/broadcast.ts',
-    'src/main/services/broadcast.ts',
-    'src/renderer/src/components/monitor/BroadcastPanel.tsx'
-  ],
   logTail: [
     'src/shared/logtail.ts',
     'src/main/services/logTail.ts',
     'src/renderer/src/components/monitor/LogTailPanel.tsx'
-  ],
-  // Checks a URL from the outside. No main half at all: the transport is
-  // `http:check`, which is main's existing HTTP client, so this module reaches
-  // no service of its own — which is the property this list exists to show.
-  httpChecks: [
-    'src/shared/httpMonitor.ts',
-    'src/renderer/src/components/monitor/HttpMonitorPanel.tsx'
   ],
   // ping and traceroute. Also no main half: the command is BUILT here, in
   // shared, from a host this file refuses unless it is a hostname or an IP —
@@ -244,7 +193,6 @@ const MODULE_FILES: Record<string, string[]> = {
   // than owning one: the controls are the same screen, the capability is a
   // separate grant. Same caveat as `cicd` above -- this checks the RENDERER
   // half, and says nothing about the main-process file that holds the token.
-  cicdTrigger: ['src/shared/cicd.ts'],
   kubernetes: [
     'src/shared/kubernetes.ts',
     'src/shared/k8sSkew.ts',
@@ -582,7 +530,6 @@ describe('what a module may not reach', () => {
     // mounted nowhere and this guard would still be looking at the wrong file.
     const MOUNT_POINTS = [
       'src/renderer/src/components/monitor/FleetMonitor.tsx',
-      'src/renderer/src/components/operations/OperationsView.tsx'
     ]
     const src = MOUNT_POINTS.map((f) => readFileSync(join(ROOT, f), 'utf8')).join('\n')
     const mounted = new Set([...src.matchAll(/moduleEnabled\(modules,\s*'([^']+)'\)/g)].map((m) => m[1]))

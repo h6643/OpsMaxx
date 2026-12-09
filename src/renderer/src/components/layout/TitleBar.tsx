@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Search, Minus, Square, Copy, X, Compass } from 'lucide-react'
+import { Search, Minus, Square, Copy, X, Settings } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { useShortcutHint } from '../../hooks/useShortcutHint'
 import { bridgeOn } from '../../lib/bridge'
 import { useT } from '../../lib/i18n'
+import { ACTIVITY_ITEMS } from './ActivityBar'
+import { clsx } from '../../lib/format'
+
 
 export function TitleBar(): React.JSX.Element {
   const t = useT()
   const togglePalette = useApp((s) => s.togglePalette)
+  const activity = useApp((s) => s.activity)
+  const setActivity = useApp((s) => s.setActivity)
   // Ctrl+K does not reach the app from inside a terminal — the shell owns it —
   // so the chip advertises the terminal binding whenever focus is in one.
   const paletteKeys = useShortcutHint('palette', 'palette-global')
@@ -29,13 +34,34 @@ export function TitleBar(): React.JSX.Element {
   return (
     <div className="titlebar" style={isMac ? { paddingLeft: 78 } : undefined}>
       <div className="brand">
-        <div className="brand-mark">
-          <Compass size={14} strokeWidth={2.4} />
-        </div>
         <span className="brand-name">
           Ops<b>Maxx</b>
         </span>
       </div>
+
+      <nav className="titlebar-nav" aria-label={t('layout.activity.sidebarRail')}>
+        {ACTIVITY_ITEMS.map((it) => (
+          <button
+            key={it.id}
+            className={clsx('titlebar-nav-btn', activity === it.id && 'active')}
+            title={t(it.labelKey)}
+            aria-label={t(it.labelKey)}
+            onClick={() => setActivity(it.id)}
+          >
+            {it.icon}
+            <span>{t(it.railKey ?? it.labelKey)}</span>
+          </button>
+        ))}
+        <button
+          className={clsx('titlebar-nav-btn', activity === 'settings' && 'active')}
+          title={t('common.settings')}
+          aria-label={t('common.settings')}
+          onClick={() => setActivity('settings')}
+        >
+          <Settings size={16} />
+          <span>{t('layout.activity.settingsRail')}</span>
+        </button>
+      </nav>
 
       <WorkspaceSwitcher />
 

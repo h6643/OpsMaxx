@@ -68,10 +68,10 @@ describe('no placeholder impersonates a stored secret', () => {
     expect(bad, `bare mask placeholders: ${bad.join(' | ')}`).toEqual([])
   })
 
-  // The two that were wrong, named, so a revert is caught by more than the
+  // The case that was wrong, named, so a revert is caught by more than the
   // general rule above.
-  it('leaves Add Database and Add Server empty rather than pre-masked', () => {
-    for (const f of ['components/databases/AddDatabaseModal.tsx', 'components/connections/AddServerModal.tsx']) {
+  it('leaves Add Server empty rather than pre-masked', () => {
+    for (const f of ['components/connections/AddServerModal.tsx']) {
       const text = readFileSync(join(ROOT, f), 'utf8')
       expect(text, f).not.toMatch(/placeholder=["']•+["']/)
       const keys = [...text.matchAll(/t\('([\w.]+)'/g)].map((m) => resolveKey(m[1]))

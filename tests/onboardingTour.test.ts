@@ -37,7 +37,7 @@ describe('first run asks for one thing', () => {
 
 describe('the six deferred steps are deferred, not deleted', () => {
   it('keeps every one of them', () => {
-    for (const id of ['tip-workspaces', 'tip-vault', 'tip-monitor', 'tip-tunnels', 'tip-ai']) {
+    for (const id of ['tip-workspaces', 'tip-vault']) {
       expect(FEATURE_TIPS.some((t) => t.id === id), id).toBe(true)
     }
   })
@@ -74,18 +74,6 @@ describe('the six deferred steps are deferred, not deleted', () => {
   it('only puts a tab on a tip whose view has tabs', () => {
     for (const t of FEATURE_TIPS) {
       if (t.tab) expect(t.view, t.id).toBe('monitor')
-    }
-  })
-
-  // A tip about a module must name it, or it cannot be filtered out when the
-  // module is off — which is the whole point of `tipsFor`. Asserted over the
-  // promoted four because those are the ones whose destination disappears
-  // entirely: their rail icon is hidden while the module is off.
-  it('names the module behind every tip that describes one', () => {
-    for (const id of ['tip-docker', 'tip-kubernetes', 'tip-cicd', 'tip-processes']) {
-      const tip = FEATURE_TIPS.find((t) => t.id === id)
-      expect(tip, id).toBeTruthy()
-      expect(tip!.module, id).toBeTruthy()
     }
   })
 

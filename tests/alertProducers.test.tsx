@@ -6,7 +6,7 @@ import { FleetWatcher } from '../src/renderer/src/components/monitor/FleetWatche
 import { useApp } from '../src/renderer/src/store/app'
 import { useAlerts, resetAlertsForTests } from '../src/renderer/src/store/alerts'
 import type { JobProgress } from '../src/shared/jobs'
-import type { StoredAlertEvent, StoredDbAlertRow } from '../src/shared/webhook'
+import type { StoredAlertEvent } from '../src/shared/webhook'
 
 // Roadmap item 19b: the producers.
 //
@@ -26,8 +26,6 @@ interface Bridge {
 }
 
 let bridge: Bridge
-let tunnelList: { id: string; state: string; connections: number }[]
-let dbRows: StoredDbAlertRow[]
 
 const T0 = new Date('2026-01-01T00:00:00Z').getTime()
 
@@ -55,8 +53,7 @@ function install(): void {
         recorded.push(event)
         return Promise.resolve(true)
       },
-      history: () => Promise.resolve([]),
-      dbEvents: () => Promise.resolve(dbRows)
+      history: () => Promise.resolve([])
     },
     fleet: {
       configure: () => Promise.resolve(),
@@ -74,9 +71,6 @@ function install(): void {
           onProgress = null
         }
       }
-    },
-    tunnel: {
-      list: () => Promise.resolve(tunnelList)
     }
   })
   bridge = {
@@ -130,8 +124,6 @@ const resolves = (): Record<string, unknown>[] => bridge.posted.filter((p) => p.
 const chip = (k: string): unknown => useAlerts.getState().active[k]
 
 beforeEach(() => {
-  tunnelList = []
-  dbRows = []
   install()
   resetAlertsForTests()
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -151,12 +143,6 @@ beforeEach(() => {
         route: [],
         demo: false
       }
-    ] as never,
-    tunnels: [
-      { id: 'tun-1', workspaceId: ws, name: 'office-db', kind: 'local', status: 'active', serverId: 'srv-1', listen: '5432', target: '5432' }
-    ] as never,
-    databases: [
-      { id: 'db-1', workspaceId: ws, name: 'orders-primary', kind: 'postgres', host: 'db', port: 5432, username: 'ops' }
     ] as never
   })
   useApp.getState().setSettings({ resourceAlertsEnabled: true, resourceAlertThreshold: 80 })
@@ -269,71 +255,5 @@ describe('a job step that failed', () => {
     }
     expect(resolves()).toHaveLength(0)
     expect(chip('srv-1:job-failed')).toBeDefined()
-  })
-})
-
-describe('a tunnel in error', () => {
-  it('raises for an error state and clears when it goes active', async () => {
-    tunnelList = [{ id: 'tun-1', state: 'error', connections: 0 }]
-    await mount()
-    await waitFor(() => expect(raises()).toHaveLength(1))
-    expect(raises()[0].kind).toBe('tunnel-down')
-    expect(raises()[0].summary).toBe('Tunnel office-db is in error')
-
-    tunnelList = [{ id: 'tun-1', state: 'active', connections: 3 }]
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000)
-    })
-    await waitFor(() => expect(resolves()).toHaveLength(1))
-  })
-
-  it('says nothing about a tunnel that is still starting', async () => {
-    tunnelList = [{ id: 'tun-1', state: 'starting', connections: 0 }]
-    await mount()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000)
-    })
-    expect(bridge.posted).toHaveLength(0)
-    expect(chip('tun-1:tunnel-down')).toBeUndefined()
-  })
-})
-
-describe('a database verdict item 18 already reached', () => {
-  it('announces an alarm read back from the history store', async () => {
-    dbRows = [{ kind: 'db-alarm', connectionId: 'db-1', question: 'replication', at: T0 }]
-    await mount()
-    await waitFor(() => expect(raises()).toHaveLength(1))
-    expect(raises()[0].kind).toBe('db-alarm')
-    expect(raises()[0].summary).toBe('orders-primary: replication is in alarm')
-    // No chip: nothing in the store can ever say a database recovered.
-    expect(chip('db-1:db-alarm')).toBeUndefined()
-  })
-
-  it('announces each row once, however many times it is polled', async () => {
-    dbRows = [{ kind: 'db-alarm', connectionId: 'db-1', question: 'replication', at: T0 }]
-    await mount()
-    await waitFor(() => expect(raises()).toHaveLength(1))
-    for (let i = 0; i < 3; i++) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000)
-      })
-    }
-    expect(raises()).toHaveLength(1)
-  })
-
-  it('reads the verdict rather than reaching one', async () => {
-    // A watch and an alarm on the same question. The level is the kind the row
-    // was written under; nothing here looks at a number to decide.
-    dbRows = [
-      { kind: 'db-alarm', connectionId: 'db-1', question: 'autovacuum', at: T0 + 1000 },
-      { kind: 'db-watch', connectionId: 'db-1', question: 'autovacuum', at: T0 }
-    ]
-    await mount()
-    await waitFor(() => expect(raises()).toHaveLength(2))
-    // Oldest first: the flap counter has to see them in the order they happened.
-    expect(raises().map((p) => p.summary)).toEqual([
-      'orders-primary: autovacuum is worth watching',
-      'orders-primary: autovacuum is in alarm'
-    ])
   })
 })

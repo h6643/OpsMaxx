@@ -28,18 +28,10 @@ import { useT } from '../../lib/i18n'
 export function FeatureTipCard(): React.JSX.Element | null {
   const t = useT()
   const activity = useApp((s) => s.activity)
-  // Monitoring and Operations are two rail destinations sharing ONE
-  // ActivityView — deliberately, because they are one mounted tree and a split
-  // that unmounted either would kill a running log tail or strand a live
-  // fan-out. The cost is that `activity` alone cannot tell them apart, and a
-  // tip keyed on it fired the monitoring card while the user was standing in
-  // Operations, explaining a screen they were not looking at.
-  const fleetRail = useNav((s) => s.fleetRail)
-  // Which Monitoring tab is showing. Needed for the same reason `fleetRail` is,
-  // one level further down: the four promoted modules (Docker, Kubernetes, CI/CD,
-  // local processes) have their own activity-bar buttons but still share
-  // `activity === 'monitor'`, so a tip keyed on the view alone would fire the
-  // Docker card at somebody standing in Kubernetes.
+  // Which Monitoring tab is showing. The four promoted modules (Docker,
+  // Kubernetes, CI/CD, local processes) have their own activity-bar buttons but
+  // still share `activity === 'monitor'`, so a tip keyed on the view alone would
+  // fire the Docker card at somebody standing in Kubernetes.
   const monitorTab = useNav((s) => s.monitorTab)
   const tourOpen = useOnboarding((s) => s.open)
   const setupOpen = useOnboarding((s) => s.setupOpen)
@@ -87,11 +79,10 @@ export function FeatureTipCard(): React.JSX.Element | null {
       (t) =>
         t.view === activity &&
         !seen.has(t.id) &&
-        (!onSharedView || fleetRail === 'monitor') &&
         (!onSharedView || (t.tab ? t.tab === monitorTab : !claimedTabs.has(monitorTab as never)))
     )
     setShownId(tip?.id ?? null)
-  }, [activity, fleetRail, monitorTab, modules, seenTips, tourOpen, setupOpen, hasServer])
+  }, [activity, monitorTab, modules, seenTips, tourOpen, setupOpen, hasServer])
 
   if (!shownId) return null
   const tip = tipsFor(modules).find((t) => t.id === shownId)

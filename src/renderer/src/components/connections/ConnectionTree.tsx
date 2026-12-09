@@ -12,7 +12,6 @@ import {
   Pencil,
   Trash2,
   Route,
-  Server as ServerIcon,
   Monitor,
   Plug,
   Plus,
@@ -128,65 +127,6 @@ interface Ctx {
  * The sidebar is mounted earlier and more often than the tab bar, so in practice
  * this is now what populates the list the palette and the hotkey read.
  */
-function LocalMachineSection({ query }: { query: string }): React.JSX.Element | null {
-  const t = useT()
-  const shells = useApp((s) => s.localShells)
-  const refreshLocalShells = useApp((s) => s.refreshLocalShells)
-  // Focus-or-open, not always-open: a server row in this same tree focuses the
-  // tab it already has, and a shell row naming one thing had no business
-  // meaning something else. `openLocal` is still what "New local shell" calls.
-  const openShell = useApp((s) => s.focusOrOpenLocal)
-  // Absence means enabled, matching main's own copy in services/localGate.ts.
-  const enabled = useApp((s) => s.settings.localTerminalEnabled !== false)
-
-  useEffect(() => {
-    if (!enabled) return
-    // refreshLocalShells swallows a missing bridge and resolves to an empty
-    // list, which renders as nothing rather than as an error.
-    void refreshLocalShells()
-  }, [enabled, refreshLocalShells])
-
-  const q = query.trim().toLowerCase()
-  // The default shell first, then discovery order — chosen with `isDefault`
-  // rather than by matching the id, which is an opaque path digest.
-  const ordered = [...shells]
-    .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
-    .filter((sh) => !q || sh.label.toLowerCase().includes(q))
-
-  // Nothing to show is not an error state here: the section simply is not a
-  // section. The shell menu already owns the "no shells found" message.
-  if (!enabled || ordered.length === 0) return null
-
-  return (
-    <div className="tree-section">
-      <div className="tree-section-label">
-        <Monitor size={11} /> {t('connections.tree.thisMachine')}
-      </div>
-      {ordered.map((sh) => (
-        // role/tabIndex/onKeyDown because `.tree-row` is a div with an onClick
-        // and nothing else. Buttons rather than rows of the tree below: these
-        // are a flat list of actions with no folders to walk.
-        <div
-          key={sh.id}
-          className="tree-row"
-          role="button"
-          tabIndex={0}
-          title={sh.path}
-          onClick={() => openShell(sh)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return
-            e.preventDefault()
-            openShell(sh)
-          }}
-        >
-          <TerminalIcon size={12} />
-          <span className="label">{sh.label}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export function ConnectionTree(): React.JSX.Element {
   const t = useT()
   const folders = useWorkspaceFolders()
@@ -208,10 +148,6 @@ export function ConnectionTree(): React.JSX.Element {
   const deleteFolder = useApp((s) => s.deleteFolder)
   const moveServerToFolder = useApp((s) => s.moveServerToFolder)
   const openAddServer = useApp((s) => s.openAddServer)
-  // Kept in settings, so a folded Recent stays folded across restarts.
-  const recentCollapsed = useApp((s) => s.settings.recentCollapsed === true)
-  const setSettings = useApp((s) => s.setSettings)
-  const toggleRecent = (): void => setSettings({ recentCollapsed: !recentCollapsed })
   const activeTab = useApp((s) => s.activeTab())
   // The distribution each host reported, from the hourly facts sweep. Absent
   // until that has run, and then the row simply has no icon.
@@ -276,11 +212,10 @@ export function ConnectionTree(): React.JSX.Element {
     }
     lastKeys.current = keys
     // Everything that decides which rows exist.
-  }, [focusKey, query, collapsed, recentCollapsed, servers, folders])
+  }, [focusKey, query, collapsed, servers, folders])
 
   const onTreeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     const el = e.target as HTMLElement
-    // A folder being renamed is an input inside its row, and its arrow keys
     // move a caret, not the tree.
     if (el.getAttribute('role') !== 'treeitem') return
     // Ctrl/Cmd/Alt chords belong to the app's shortcuts, not to the tree.
@@ -401,12 +336,6 @@ export function ConnectionTree(): React.JSX.Element {
 
   const rootServers = serversIn(null)
 
-  // Servers actually opened, most recent first, and searched like the rest.
-  const recentIds = useApp((s) => s.recentServerIds)
-  const recent = recentIds
-    .map((id) => servers.find((s) => s.id === id))
-    .filter((s): s is Server => s !== undefined && match(s))
-    .slice(0, 3)
 
   const entries = (s: Server): MenuEntry[] => [
     { label: t('connections.tree.connect'), icon: <Plug size={14} />, onClick: () => openServer(s.id, 'terminal') },
@@ -566,15 +495,7 @@ export function ConnectionTree(): React.JSX.Element {
         />
       </div>
 
-      {/* Above Favorites: this machine is the one target that is always there,
-          needs no credential and cannot fail to resolve. */}
-      <LocalMachineSection query={query} />
-
-      {/* Three trees — Favorites, Connections, Recent — under ONE keyboard
-          handler, so the arrows walk straight from one list into the next. The
-          section headers sit between them rather than inside: a tree may hold
-          only its rows, and the Connections header is a drop target with a
-          button in it. */}
+      {/* Favorites and Connections under one keyboard handler, so the arrows walk\n          straight from one list into the next. The section headers sit between\n          them rather than inside: a tree may hold only its rows, and the\n          Connections header is a drop target with a button in it. */}
       <div
         ref={treeRef}
         onKeyDown={onTreeKeyDown}
@@ -741,57 +662,6 @@ export function ConnectionTree(): React.JSX.Element {
           )}
         </div>
 
-        {/* No header over nothing: until a server has been opened there is no
-            Recent, rather than a heading with an empty list under it. */}
-        {recent.length > 0 && (
-          <div className="tree-section">
-            {/* Folds like a folder does. A button rather than a treeitem: it
-                sits between the trees, not in one. */}
-            <div
-              className="tree-section-label toggle"
-              role="button"
-              tabIndex={0}
-              aria-expanded={!recentCollapsed}
-              onClick={toggleRecent}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' && e.key !== ' ') return
-                e.preventDefault()
-                toggleRecent()
-              }}
-            >
-              <ChevronRight size={11} className={clsx('chev', !recentCollapsed && 'open')} />
-              <ServerIcon size={11} /> {t('connections.tree.recent')}
-            </div>
-            {!recentCollapsed && (
-              <div role="tree" aria-label={t('connections.tree.recent')}>
-                {recent.map((s) => {
-                  const key = `recent:${s.id}`
-                  return (
-                    <div
-                      key={key}
-                      role="treeitem"
-                      aria-label={rowName(s)}
-                      aria-level={1}
-                      data-key={key}
-                      tabIndex={focusKey === key ? 0 : -1}
-                      className="tree-row"
-                      onClick={() => openServer(s.id)}
-                      // The same menu as the server's row in the tree, which is
-                      // also what Shift+F10 on this row opens.
-                      onContextMenu={(e) => {
-                        e.preventDefault()
-                        setCtx({ x: e.clientX, y: e.clientY, server: s })
-                      }}
-                    >
-                      <StatusDot status={s.status} />
-                      <span className="label">{labels.get(s.id) ?? s.name}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {ctx && (

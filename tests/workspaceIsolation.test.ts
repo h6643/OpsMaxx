@@ -17,7 +17,7 @@ const hasWorkspaceId = (src: string, iface: string): boolean => {
 }
 
 describe('what a workspace actually isolates', () => {
-  it.each(['Server', 'DatabaseConn', 'Tunnel'])('%s is workspace-scoped', (iface) => {
+  it.each(['Server'])('%s is workspace-scoped', (iface) => {
     expect(hasWorkspaceId(types, iface)).toBe(true)
   })
 

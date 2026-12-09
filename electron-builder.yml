@@ -253,7 +253,7 @@ mac:
     NSRemovableVolumesUsageDescription: >-
       OpsMaxx needs access to removable volumes so that commands you run in a
       local terminal can read and write files on external drives.
-  # The same four prompts in the languages the app speaks. macOS reads
+  # The same prompt in the languages the app speaks. macOS reads
   # <lang>.lproj/InfoPlist.strings from Contents/Resources and picks the user's
   # language; the folder names are the ones Electron already ships, so this
   # adds a file to each rather than a second Chinese localization. Merged with
@@ -307,9 +307,6 @@ linux:
     entry:
       Name: OpsMaxx
       Comment: SSH, SFTP, tunnels and databases in one place
-      Comment[de]: SSH, SFTP, Tunnel und Datenbanken an einem Ort
-      Comment[es]: SSH, SFTP, túneles y bases de datos en un solo lugar
-      Comment[fr]: SSH, SFTP, tunnels et bases de données réunis au même endroit
       Comment[zh_CN]: SSH、SFTP、隧道和数据库集于一处
       Categories: Development;Utility;
       Terminal: 'false'

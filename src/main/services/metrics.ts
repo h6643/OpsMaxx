@@ -1,4 +1,4 @@
-import type { Client } from 'ssh2'
+import type { Client, ClientChannel } from 'ssh2'
 import { acquire, release, type PooledConnection } from './ssh'
 import { parseMounts } from '../../shared/mounts'
 import type { HostMetrics, MetricsResult, PortListener, ServiceUnit, SshConnectConfig } from '../../shared/ssh'
@@ -29,14 +29,41 @@ async function ensure(key: string, cfg: SshConnectConfig, allowPrompt = true): P
   return client
 }
 
+// A metrics exec rides the same SSH connection the terminal types over. When
+// that connection is busy -- a big `cat` in the shell, a stalled forward --
+// the exec callback can hang with no `close` event, which left the renderer's
+// `loading` true forever: `metricsSample` caches the one inflight promise, so
+// one hung call wedged every later poll too. Bound it and close the channel on
+// timeout so the next poll starts clean instead of waiting on a dead stream.
+const EXEC_TIMEOUT_MS = 15_000
+
 function exec(client: Client, cmd: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    client.exec(cmd, (err, stream) => {
-      if (err) return reject(err)
+    let settled = false
+    let stream: ClientChannel | null = null
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      try { stream?.close() } catch { /* already gone */ }
+      reject(new Error('指标采集超时'))
+    }, EXEC_TIMEOUT_MS)
+    client.exec(cmd, (err, s) => {
+      if (err) {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        return reject(err)
+      }
+      stream = s
       let out = ''
-      stream.on('data', (d: Buffer) => (out += d.toString('utf8')))
-      stream.stderr.on('data', () => {})
-      stream.on('close', () => resolve(out))
+      s.on('data', (d: Buffer) => (out += d.toString('utf8')))
+      s.stderr.on('data', () => {})
+      s.on('close', () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(out)
+      })
     })
   })
 }
@@ -86,6 +113,11 @@ const script = (withSleep: boolean): string => [
   'df -kPT 2>/dev/null',
   'echo __MOUNTINODES__',
   'df -iPT 2>/dev/null',
+  // Per-device cumulative IO, so the disk panel can show a read/write rate for
+  // each mount. Guarded: a container without procfs has no diskstats, and an
+  // absent section means "not measured" rather than "idle".
+  'echo __DISKIO__',
+  'cat /proc/diskstats 2>/dev/null',
   'echo __LOAD__',
   'cat /proc/loadavg 2>/dev/null',
   'echo __NET__',
@@ -340,6 +372,27 @@ export function sumNetwork(
   return { netRx, netTx }
 }
 
+/**
+ * /proc/diskstats: "major minor name reads ... sectors_read ... writes ... sectors_written ...".
+ * Column 3 is the device name (without /dev/), column 6 the cumulative sectors
+ * read, column 10 the cumulative sectors written. A mount's `device` is
+ * `/dev/sda1`, so matching by basename lines the two up. Partitions and their
+ * parent disks both appear; keeping every row is fine because a mount names one
+ * specific device and the panel reads only that row.
+ */
+export function parseDiskIo(lines: string[]): Record<string, { read: number; write: number }> {
+  const out: Record<string, { read: number; write: number }> = {}
+  for (const line of lines) {
+    const cols = line.trim().split(/\s+/)
+    if (cols.length < 10) continue
+    const name = cols[2]
+    const read = parseInt(cols[5]) || 0
+    const write = parseInt(cols[9]) || 0
+    out[name] = { read, write }
+  }
+  return out
+}
+
 // `prev` is the snapshot from this key's previous poll; the returned `snap` is
 // the one to diff the next poll against.
 export function parseMetrics(
@@ -532,6 +585,7 @@ function parse(
     diskCapacity: diskTotal === 0 ? 0 : diskUsed + diskAvail,
     inodePct,
     mounts,
+    diskIo: parseDiskIo(section(text, 'DISKIO')),
     load1,
     netRx,
     netTx,

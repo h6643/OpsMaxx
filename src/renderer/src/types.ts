@@ -251,64 +251,6 @@ export type {
   WireGuardSpec
 } from '../../shared/vpn'
 
-export type TunnelKind = 'local' | 'remote' | 'socks'
-export interface Tunnel {
-  id: UUID
-  workspaceId: UUID
-  name: string
-  kind: TunnelKind
-  status: 'active' | 'inactive'
-  // SSH server the tunnel is carried over.
-  serverId: UUID | null
-  listen: string
-  target: string
-}
-
-export type DbKind = 'postgres' | 'mysql' | 'mssql' | 'mongodb' | 'redis' | 'clickhouse'
-export interface DatabaseConn {
-  id: UUID
-  /**
-   * Bumped every time this connection profile is saved. The database half of
-   * `Server.rev`, and there for exactly the same reason: main caches one
-   * client per database id, so editing a record changed the record and no key
-   * -- and the next query was answered by a client still connected to the
-   * database the record used to name.
-   *
-   * Absent means never edited.
-   */
-  rev?: number
-  workspaceId: UUID
-  name: string
-  kind: DbKind
-  host: string
-  port: number
-  username: string
-  database: string
-  ssl: boolean
-  /**
-   * With `ssl`, whether the server certificate is checked. Absent means yes.
-   * ClickHouse only, so far -- see DbConnectConfig.tlsVerify.
-   */
-  tlsVerify?: boolean
-  uri: boolean // true when the connection is defined by a full connection string
-  folderId: UUID | null
-  // Reach the database through this SSH server (a bastion) when set.
-  sshServerId: UUID | null
-  /**
-   * A Docker container's name in place of an address, looked up on the SSH
-   * server above -- or on this computer -- each time it connects. Absent or
-   * null means `host` is the address. See shared/dockerDb.ts.
-   */
-  container?: string | null
-  // Reach the database through a VPN profile when set. Independent of the
-  // bastion above and composable with it: with both, the VPN carries the
-  // *bastion*, and the database is reached from there as it always was.
-  vpnProfileId: UUID | null
-  /** The vault entry holding this database's password, or its connection
-   *  string when `uri` is true. Same contract as `Server.vaultEntryId`. */
-  vaultEntryId?: string
-}
-
 /**
  * The views an SSH tab can show. Deliberately NOT the union of every tab's
  * views: 'desktop' lives on RdpTab alone, and putting it here made
@@ -320,9 +262,6 @@ export interface DatabaseConn {
 export type PanelView = 'terminal' | 'monitor' | 'files'
 export type ActivityView =
   | 'connections'
-  | 'databases'
-  | 'tunnels'
-  | 'http'
   | 'monitor'
   | 'vault'
   | 'ai'

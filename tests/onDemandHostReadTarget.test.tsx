@@ -4,11 +4,9 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { stubBridge } from './setup/renderer'
 import { CapacityPanel } from '../src/renderer/src/components/monitor/CapacityPanel'
-import { PatchPanel } from '../src/renderer/src/components/monitor/PatchPanel'
 import { CronPanel } from '../src/renderer/src/components/monitor/CronPanel'
 import { sshTargetFor } from '../src/renderer/src/lib/ssh'
 import { useFleet } from '../src/renderer/src/store/fleet'
-import { useApp } from '../src/renderer/src/store/app'
 import {
   CAPACITY_THRESHOLDS,
   buildCapacityReport,
@@ -203,33 +201,6 @@ const facts = (over: Partial<HostFacts> = {}): HostFacts => ({
   collectedAt: T0,
   sources: sources(),
   ...over
-})
-
-describe('the Patches on-demand reads', () => {
-  beforeEach(() => {
-    useFleet.setState({ facts: {}, errors: {} })
-    useApp.setState({ databases: [] })
-  })
-
-  it('kernel sends a target carrying the jump chain', async () => {
-    const kernel = vi.fn(async (_cfg: unknown) => ({ error: 'stubbed' }))
-    stubBridge({ jobs: { onProgress: () => () => {}, run: vi.fn() }, fleet: { kernel } })
-    useFleet.getState().reportFacts('srv-alpha', facts(), T0)
-    render(<PatchPanel servers={[ALPHA]} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'kernel' }))
-    await waitFor(() => expect(kernel).toHaveBeenCalled())
-    expectCarriesChain(kernel.mock.calls[0][0])
-  })
-
-  it('the security-update list sends a target carrying the jump chain', async () => {
-    const securityList = vi.fn(async (_cfg: unknown) => ({ ok: false, detail: 'stubbed' }))
-    stubBridge({ jobs: { onProgress: () => () => {}, run: vi.fn() }, fleet: { securityList } })
-    useFleet.getState().reportFacts('srv-alpha', facts(), T0)
-    render(<PatchPanel servers={[ALPHA]} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Which packages on alpha' }))
-    await waitFor(() => expect(securityList).toHaveBeenCalled())
-    expectCarriesChain(securityList.mock.calls[0][0])
-  })
 })
 
 // -------------------------------------------------------------- fleet:timer

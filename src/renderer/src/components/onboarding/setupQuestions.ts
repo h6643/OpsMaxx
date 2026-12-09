@@ -94,25 +94,13 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
     preselected: false
   },
   {
-    id: 'operate',
-    questionKey: 'onboarding.questions.operate.question',
-    detailKey: 'onboarding.questions.operate.detail',
-    costKey: 'onboarding.questions.operate.cost',
-    modules: ['broadcast', 'patch', 'jobs'],
-    preselected: false
-  },
-  {
     id: 'cicd',
     questionKey: 'onboarding.questions.cicd.question',
     detailKey: 'onboarding.questions.cicd.detail',
     // Two costs, because there are two and hiding either would flatter the
     // answer: the traffic leaves the machine, and the token is long-lived.
     costKey: 'onboarding.questions.cicd.cost',
-    // `cicd` only. `cicdTrigger` is a module this card deliberately cannot
-    // reach, for the reason `keyRevoke` cannot: "do you use CI" is a question
-    // about what you have, and starting builds on infrastructure OpsMaxx does
-    // not administer is a decision about what you do. One tick should not
-    // answer both.
+    // `cicd` only. "Do you use CI" is a question about what you have.
     modules: ['cicd'],
     preselected: false
   }
@@ -127,9 +115,9 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
  * card a one-way switch that quietly disagrees with what it displayed.
  *
  * Modules not named by any question are untouched. That is deliberate and it
- * is the safe direction — `rules` (the only unattended execution path),
- * `keyRevoke` and `access` are reachable from Settings and from nowhere else,
- * which is the protection they were given on purpose.
+ * is the safe direction: `rules` (the only unattended execution path) and
+ * `access` are reachable from Settings and from nowhere else, which is the
+ * protection they were given on purpose.
  */
 export function applySetupAnswers(base: ModuleState, answers: Record<string, boolean>): ModuleState {
   const next: ModuleState = { ...base }
@@ -511,10 +499,9 @@ export function setupPatch(answers: PrefAnswers): {
 // THE CONSTRAINT, which is not negotiable and is pinned by
 // tests/setupQuestions.test.ts: a persona may set the four question answers and
 // the preferences, and NOTHING ELSE. It reaches modules only through
-// `SETUP_QUESTIONS`, so it inherits that list's protections for free — `rules`,
-// `keyRevoke`, `access` and `cicdTrigger` are unreachable from this card by
-// construction rather than by a rule somebody has to remember, because no
-// question names them. A persona with its own `modules` array would have thrown
+// `SETUP_QUESTIONS`, so it inherits that list's protections for free: `rules`
+// and `access` are unreachable from this card by construction rather than by a
+// rule somebody has to remember, because no question names them. A persona with its own `modules` array would have thrown
 // that away, which is exactly why it does not have one.
 //
 // The preference presets are deliberately timid. Only `fleetSampling` is set by
@@ -542,28 +529,28 @@ export const PERSONAS: Persona[] = [
     id: 'devops',
     labelKey: 'onboarding.personas.devops.label',
     detailKey: 'onboarding.personas.devops.detail',
-    answers: { containers: true, cicd: true, operate: true, fleet: false },
+    answers: { containers: true, cicd: true, fleet: false },
     prefs: {}
   },
   {
     id: 'cloud',
     labelKey: 'onboarding.personas.cloud.label',
     detailKey: 'onboarding.personas.cloud.detail',
-    answers: { containers: true, cicd: true, fleet: true, operate: false },
+    answers: { containers: true, cicd: true, fleet: true },
     prefs: { fleetSamplingEnabled: true }
   },
   {
     id: 'infra',
     labelKey: 'onboarding.personas.infra.label',
     detailKey: 'onboarding.personas.infra.detail',
-    answers: { fleet: true, operate: true, containers: false, cicd: false },
+    answers: { fleet: true, containers: false, cicd: false },
     prefs: { fleetSamplingEnabled: true }
   },
   {
     id: 'sre',
     labelKey: 'onboarding.personas.sre.label',
     detailKey: 'onboarding.personas.sre.detail',
-    answers: { containers: true, fleet: true, cicd: false, operate: false },
+    answers: { containers: true, fleet: true, cicd: false },
     prefs: { fleetSamplingEnabled: true }
   }
 ]
@@ -576,18 +563,11 @@ export const PERSONAS: Persona[] = [
  * gets a FULLER app and nothing that writes to a server. `defaultSetupAnswers()`
  * upholds it by preselecting only the containers question, whose modules read.
  *
- * Preselecting a persona would have broken it outright. The DevOps preset answers
- * the `operate` question `true`, which turns on `broadcast`, `patch` and `jobs` —
- * running commands across the estate, installing packages, rebooting hosts. Had
- * the card opened with that persona chosen, pressing Enter on a first launch would
- * have enabled all three without anybody reading a word, which is precisely the
- * outcome `defaultEnabled: false` on every operate module exists to prevent. "A
- * tick box the user saw and left ticked IS consent; a default they never saw is
- * not" — and a persona nobody chose is the second thing.
- *
- * So the row opens with none selected. PICKING one is a deliberate act, and a
- * persona may then enable operate modules on exactly the same footing as ticking
- * the question by hand.
+ * Preselecting a persona would have broken it outright: a persona nobody chose
+ * is a default the user never saw, and a tick box the user saw and left ticked
+ * IS consent. So the row opens with none selected. PICKING one is a deliberate
+ * act, and its answers apply on exactly the same footing as ticking the
+ * questions by hand.
  */
 export const DEFAULT_PERSONA_ID: string | null = null
 

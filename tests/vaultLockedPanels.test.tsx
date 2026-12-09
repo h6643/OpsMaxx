@@ -295,38 +295,6 @@ describe('the shape the real services:collect handler produces', () => {
 describe('a write that hits a locked vault', () => {
   const MARKER = 'OPSMAXX_VAULT_LOCKED: this server authenticates with a vault credential.'
 
-  it('installs a unit again after an unlock, because nothing was written', async () => {
-    const { UnitInstallPanel } = await import(
-      '../src/renderer/src/components/operations/UnitInstallPanel'
-    )
-    let locked = true
-    const write = vi.fn(async () =>
-      locked ? { ok: false, error: MARKER } : { ok: true, output: 'WROTE: ok' }
-    )
-    stubBridge({ services: { write } })
-    useVaultPrompt.setState({
-      request: async () => {
-        locked = false
-        return true
-      }
-    })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-
-    render(<UnitInstallPanel servers={SERVERS} />)
-    // The panel opens with no server chosen, so Install is disabled until one
-    // is picked — a write never defaults to a host.
-    await userEvent.selectOptions(screen.getByLabelText('Server'), 'a')
-    await userEvent.clear(screen.getByLabelText('Unit name'))
-    await userEvent.type(screen.getByLabelText('Unit name'), 'demo.service')
-    await userEvent.clear(screen.getByLabelText('ExecStart'))
-    await userEvent.type(screen.getByLabelText('ExecStart'), '/usr/local/bin/demo')
-
-    await userEvent.click(screen.getByRole('button', { name: /^Install$/ }))
-    // Twice: the attempt that found the vault locked and wrote nothing, then
-    // the same install once it was open. One press, one install.
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
-  })
-
   it('never retries a multi-host write, whatever the unlock returns', async () => {
     // Straight at withVaultUnlock's contract, because the danger is generic:
     // if a broadcast were ever wrapped in it, this is what would happen.
@@ -342,14 +310,5 @@ describe('a write that hits a locked vault', () => {
     // the rule from being lost.
     await withVaultUnlock('x', run)
     expect(run).toHaveBeenCalledTimes(2)
-
-    // And the broadcast panel, which does not use it, must call run once only.
-    const { BroadcastPanel } = await import(
-      '../src/renderer/src/components/monitor/BroadcastPanel'
-    )
-    const broadcastRun = vi.fn(async () => undefined)
-    stubBridge({ broadcast: { run: broadcastRun, cancel: vi.fn() } })
-    render(<BroadcastPanel servers={SERVERS} />)
-    expect(broadcastRun).not.toHaveBeenCalled()
   })
 })

@@ -11,15 +11,9 @@ import { ChangeLogPanel } from '../src/renderer/src/components/monitor/ChangeLog
 import { CronPanel } from '../src/renderer/src/components/monitor/CronPanel'
 import { RulesPanel } from '../src/renderer/src/components/monitor/RulesPanel'
 import { ServicesPanel } from '../src/renderer/src/components/monitor/ServicesPanel'
-import { JobsPanel } from '../src/renderer/src/components/monitor/JobsPanel'
-import { BroadcastPanel } from '../src/renderer/src/components/monitor/BroadcastPanel'
 import { FleetSearch } from '../src/renderer/src/components/monitor/FleetSearch'
-import { PatchPanel } from '../src/renderer/src/components/monitor/PatchPanel'
 import { AccessPanel } from '../src/renderer/src/components/monitor/AccessPanel'
 import { LogTailPanel } from '../src/renderer/src/components/monitor/LogTailPanel'
-import { CronEditPanel } from '../src/renderer/src/components/operations/CronEditPanel'
-import { KeyRevokePanel } from '../src/renderer/src/components/operations/KeyRevokePanel'
-import { UnitInstallPanel } from '../src/renderer/src/components/operations/UnitInstallPanel'
 import type { Server } from '../src/renderer/src/types'
 
 // One page template, held to.
@@ -75,25 +69,10 @@ const PANELS: [string, string, () => React.JSX.Element][] = [
   ['Scheduled jobs', 'Scheduled jobs', () => <CronPanel servers={SERVERS} />],
   ['Rules', 'Rules', () => <RulesPanel servers={SERVERS} />],
   ['Server services', 'Server services', () => <ServicesPanel servers={SERVERS} />],
-  ['Jobs', 'Jobs', () => <JobsPanel servers={SERVERS} />],
-  ['Run a command', 'Run a command', () => <BroadcastPanel servers={SERVERS} />],
-  ['Patch and updates', 'Patch and updates', () => <PatchPanel servers={SERVERS} />],
   ['Keys and access', 'Keys and access', () => <AccessPanel servers={SERVERS} />],
   ['Log tail', 'Log tail', () => <LogTailPanel servers={SERVERS} />],
   // The one that had no header at all.
-  ['Fleet-wide search', 'Fleet-wide search', () => <FleetSearch servers={SERVERS} onOpen={() => {}} />],
-  // The Operations rail, which had the same split and the same undefined class.
-  [
-    'Change what a server runs on a schedule',
-    'Change what a server runs on a schedule',
-    () => <CronEditPanel servers={SERVERS} />
-  ],
-  ['Revoke a key', 'Revoke a key', () => <KeyRevokePanel servers={SERVERS} />],
-  [
-    'Install a service on a server',
-    'Install a service on a server',
-    () => <UnitInstallPanel servers={SERVERS} />
-  ]
+  ['Fleet-wide search', 'Fleet-wide search', () => <FleetSearch servers={SERVERS} onOpen={() => {}} />]
 ]
 
 describe.each(PANELS)('%s', (_name, title, mount) => {

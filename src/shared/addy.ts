@@ -12,10 +12,7 @@
 
 /** Every T0 collection. Sorted, so two implementations enumerate it alike. */
 export const SYNCED_COLLECTIONS = [
-  'apiCollections',
-  'apiWorkspace',
   'cicdConnections',
-  'databases',
   /**
    * What the user actually CALLS each device, keyed on its `pub_sign`.
    *
@@ -35,12 +32,10 @@ export const SYNCED_COLLECTIONS = [
   'deviceNames',
   'env',
   'folders',
-  'httpChecks',
   'knownHosts',
   'manifest',
   'monitorGroups',
   'servers',
-  'tunnels',
   /**
    * The vault travels as OPAQUE BYTES -- `opsmaxx-vault.json` verbatim, already
    * ciphertext under the user's master password.
@@ -170,7 +165,7 @@ export const NOT_SYNCED: Readonly<Record<string, string>> = {
    * all four, and the reason is the point.
    */
   secrets:
-    'device-local: safeStorage credentials for servers and databases. A password, key path or connection string kept here does NOT reach another device. A credential that is a vault entry does, by another route: the record carries the entry id (`Server.vaultEntryId`), the vault syncs, and a second device uses the link once a person there confirms it -- see main/services/credentialLink.ts. The blob itself travels only in a backup bundle -- a sync path carrying unsealed credentials would be a second way to lose them',
+    'device-local: safeStorage credentials for servers. A password, key path or connection string kept here does NOT reach another device. A credential that is a vault entry does, by another route: the record carries the entry id (`Server.vaultEntryId`), the vault syncs, and a second device uses the link once a person there confirms it -- see main/services/credentialLink.ts. The blob itself travels only in a backup bundle -- a sync path carrying unsealed credentials would be a second way to lose them',
   wslocks:
     'device-local: workspace lock passwords protect a workspace on THIS machine; syncing them would make one machine unlock decision apply everywhere',
   mcpSessions:
@@ -189,13 +184,7 @@ export const NOT_SYNCED: Readonly<Record<string, string>> = {
     'device-local: which clipboards this device already applied, so a relay cannot replay one after a restart; it says nothing another device needs',
   syncTrust:
     'device-local: what this device\'s user confirmed about synced records and host keys; syncing it would let another device confirm on their behalf',
-  httpSession:
-    'per-device open tabs and unsaved drafts; drafts can hold values the user has not decided to share',
-  apiWorkspaceLegacy:
-    'a one-time pre-upgrade copy kept for local recovery; syncing it would resurrect v1 data on upgraded devices',
   httpHistory: 'device-local request history; sealed with this machine\'s keyring and never backed up',
-  apiLocal:
-    'device-local HTTP state: the upgrade report until its banner is dismissed, and which collections\' certificate settings this device has not reviewed',
 }
 
 /**

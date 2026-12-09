@@ -275,13 +275,13 @@ describe('a machine with data and an empty account', () => {
     // then adopts the empty object and demotes its real contents to a conflict
     // copy. The user opens the machine they work on and their HTTP workspace
     // is gone, recoverable only through a chooser they have to know to open.
-    writeBlob({ servers: [], apiWorkspace: {} })
+    writeBlob({ servers: [], vpns: [] })
     const relay = fakeRelay()
 
     const r = await syncOnce(deps(relay))
 
     expect(r.outcomes.servers).toBe('unchanged')
-    expect(r.outcomes.apiWorkspace).toBe('unchanged')
+    expect(r.outcomes.vpns).toBe('unchanged')
     expect(relay.objects.size).toBe(0)
   })
 
@@ -352,17 +352,6 @@ describe('both sides have a copy and this device has never synced', () => {
     expect(readBlob().servers).toEqual([{ id: 's1', name: 'there', status: 'offline' }])
     // And nothing was destroyed. These bytes existed nowhere else.
     expect(relay.conflicts.map((c) => c.name)).toContain('servers')
-  })
-
-  it('keeps both copies of a collection that is not a list of records', async () => {
-    writeBlob({ apiWorkspace: { activeTab: 'here' } })
-    const relay = fakeRelay()
-    seeded(relay, 'apiWorkspace', { activeTab: 'there' })
-
-    const r = await syncOnce(deps(relay))
-
-    expect(r.outcomes.apiWorkspace).toBe('conflicted')
-    expect(relay.conflicts.map((c) => c.name)).toContain('apiWorkspace')
   })
 
   it('keeps both copies when another device writes between the read and the union', async () => {
@@ -751,7 +740,7 @@ describe('a sync-state write that fails', () => {
 
 describe('when something goes wrong', () => {
   it('carries the other fifteen collections past one failure', async () => {
-    writeBlob({ servers: [{ id: 's1' }], databases: [{ id: 'db1' }] })
+    writeBlob({ servers: [{ id: 's1' }], folders: [{ id: 'f1' }] })
     const relay = fakeRelay()
     const broken = {
       ...relay,
@@ -766,7 +755,7 @@ describe('when something goes wrong', () => {
     expect(r.outcomes.servers).toBe('failed')
     expect(r.error?.collection).toBe('servers')
     // The point: one bad collection is not a dead sync.
-    expect(r.outcomes.databases).toBe('pushed')
+    expect(r.outcomes.folders).toBe('pushed')
   })
 
   it('reports the collections it has no source for rather than passing over them', async () => {
@@ -1012,13 +1001,13 @@ describe('the renderer is told as each copy lands', () => {
     // Told once at the end of the pass, the renderer had fifteen more relay
     // round trips in which its next save wrote the pre-sync copy back.
     const relay = fakeRelay()
-    seeded(relay, 'databases', [{ id: 'd1' }])
+    seeded(relay, 'folders', [{ id: 'f1' }])
     seeded(relay, 'servers', [{ id: 's1' }])
     let toldBeforeServers = false
     const watching = {
       ...relay,
       getObject: async (name: string) => {
-        if (name === 'servers') toldBeforeServers = applied.mock.calls.some((c) => c[0].includes('databases'))
+        if (name === 'servers') toldBeforeServers = applied.mock.calls.some((c) => c[0].includes('folders'))
         return relay.getObject(name)
       }
     }
@@ -1083,11 +1072,11 @@ describe('a re-key does not revert an edit that was not pushed yet', () => {
 
 describe('resolving one conflict', () => {
   it('leaves another collection\'s pending edit alone', async () => {
-    writeBlob({ servers: [{ id: 's1' }], databases: [{ id: 'd1' }] })
+    writeBlob({ servers: [{ id: 's1' }], folders: [{ id: 'f1' }] })
     const relay = fakeRelay()
     await syncOnce(deps(relay))
-    // An edit to databases this device has not pushed yet.
-    writeBlob({ ...readBlob(), databases: [{ id: 'd1' }, { id: 'd2-pending' }] })
+    // An edit to folders this device has not pushed yet.
+    writeBlob({ ...readBlob(), folders: [{ id: 'f1' }, { id: 'f2-pending' }] })
 
     // `servers` is resolved, as session.resolveConflict does it: the choice
     // on the relay and on disk, and that collection's agreement forgotten.
@@ -1098,10 +1087,10 @@ describe('resolving one conflict', () => {
 
     const r = await syncOnce(deps(relay))
 
-    expect(r.outcomes.databases).toBe('pushed')
+    expect(r.outcomes.folders).toBe('pushed')
     expect(r.outcomes.servers).toBe('unchanged')
     expect(relay.conflicts).toEqual([])
-    expect(readBlob().databases).toEqual([{ id: 'd1' }, { id: 'd2-pending' }])
+    expect(readBlob().folders).toEqual([{ id: 'f1' }, { id: 'f2-pending' }])
   })
 
   it('is what session.resolveConflict forgets', () => {

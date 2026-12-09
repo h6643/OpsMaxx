@@ -7,8 +7,7 @@ import {
   Download,
   FolderPlus,
   Plus,
-  Trash2,
-  Wrench
+  Trash2
 } from 'lucide-react'
 import { useApp, useWorkspaceMonitorGroups, useWorkspaceServers } from '../../store/app'
 import { EmptyState } from '../common/EmptyState'
@@ -23,7 +22,6 @@ import { useAlerts } from '../../store/alerts'
 import { FleetHealth } from './FleetHealth'
 import { summariseFleetHealth } from '../../../../shared/hostHealth'
 import { FleetKpis } from './FleetKpis'
-import { HttpMonitorPanel } from './HttpMonitorPanel'
 import { NetToolsPanel } from './NetToolsPanel'
 import { FleetSearch } from './FleetSearch'
 import { InventoryPanel } from './InventoryPanel'
@@ -38,7 +36,6 @@ import { RulesPanel } from './RulesPanel'
 import { ChangeLogPanel } from './ChangeLogPanel'
 import { AddyPanel } from '../addy/AddyPanel'
 import {
-  isOperateModule,
   isPromotedModule,
   moduleEnabled,
   modulesOnSurface,
@@ -48,7 +45,6 @@ import {
 import { openSettings, useNav } from '../../store/nav'
 import { useArmedRules } from '../../hooks/useArmedRules'
 import { useClickOutside } from '../../hooks/useClickOutside'
-import { OperationsView } from '../operations/OperationsView'
 import { splitTabStrip } from './tabStrip'
 import { DockerPanel } from '../docker/DockerPanel'
 import { KubernetesPanel } from '../kubernetes/KubernetesPanel'
@@ -249,8 +245,7 @@ function GroupSection({
 }
 
 /**
- * `hidden` is the same contract this component already hands OperationsView,
- * one level up: another destination is showing, so render nothing, but do not
+ * `hidden` means another destination is showing, so render nothing, but do not
  * unmount.
  *
  * It exists because App.tsx used to mount this tree only while the monitor was
@@ -296,7 +291,6 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
   // already paid for, and this tab is a table over rows that exist either way.
   const tab = useNav((s) => s.monitorTab)
   const setTab = useNav((s) => s.setMonitorTab)
-  const rail = useNav((s) => s.fleetRail)
   const [moreOpen, setMoreOpen] = useState(false)
   const [offOpen, setOffOpen] = useState(false)
   // Dismissal for both popovers, on the app's existing hook — the same one the
@@ -329,13 +323,9 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
   // Item 43. Held in nav for the same reason the tab is: the failed-unit list
   // that sets it is several components away from the panel that consumes it.
   const logTailJump = useNav((s) => s.logTailJump)
-  // Item 43's sibling: a prefilled service step, set from the same failed-unit
-  // list and consumed several components away.
-  const jobComposerJump = useNav((s) => s.jobComposerJump)
 
-  // Only the READ half. The modules that change servers moved to Operations —
-  // see ModuleSurface in src/shared/modules.ts for why, and OperationsView for
-  // what they moved into.
+  // Only the READ half. The modules that change servers were removed with the
+  // Operations destination; see ModuleSurface in src/shared/modules.ts.
   //
   // TWO LISTS, and the difference between them is load-bearing. `enabledRead` is
   // every read module that is on; `tabs` is the subset the STRIP draws. A
@@ -389,16 +379,12 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
   )
 
   // A module switched off while its tab is open would otherwise leave the page
-  // blank with no way back. `isOperateModule` is the new half of the same
-  // guard: an `operate` id can still reach `monitorTab` through a persisted
-  // store written before the split, and its panel is not mounted here any more.
+  // blank with no way back.
   //
   // `enabledRead` rather than `tabs`, for the reason given above: a promoted tab
   // is legitimately active even though it never appears in the strip.
   const activeTab =
-    tab === 'overview' ||
-    tab === 'alerts' ||
-    (!isOperateModule(tab) && enabledRead.some((t) => t.id === tab))
+    tab === 'overview' || tab === 'alerts' || enabledRead.some((t) => t.id === tab)
       ? tab
       : 'overview'
   const show = (id: 'overview' | 'alerts' | ModuleId): React.CSSProperties | undefined =>
@@ -529,24 +515,13 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
   // disagreed with itself on screen.
   const needsAServer = activeTab !== 'addy' && activeTab !== 'processes'
 
-  // Covers both rails, because both are empty for the same reason and neither
-  // has anything useful to show first. The message names the rail so the
-  // activity-bar icon the user just pressed is the one being answered.
   if (servers.length === 0 && needsAServer) {
     return (
       <div className="panel-body" style={hidden ? { display: 'none' } : undefined}>
         <EmptyState
-          icon={rail === 'operations' ? <Wrench size={26} /> : <Activity size={26} />}
-          title={
-            rail === 'operations'
-              ? t('monitor.fleet.nothingToOperate')
-              : t('monitor.fleet.nothingToMonitor')
-          }
-          message={
-            rail === 'operations'
-              ? t('monitor.fleet.nothingToOperateBody')
-              : t('monitor.fleet.nothingToMonitorBody')
-          }
+          icon={<Activity size={26} />}
+          title={t('monitor.fleet.nothingToMonitor')}
+          message={t('monitor.fleet.nothingToMonitorBody')}
           /* An empty state that only says "this is empty" is a dead end, and
              this one sits behind an activity-bar icon somebody just pressed --
              the first thing many new installs look at. The Connections panel
@@ -569,8 +544,7 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
   const byId = new Map(servers.map((s) => [s.id, s]))
 
   return (
-    <>
-    <div className="content" style={hidden || rail === 'operations' ? { display: 'none' } : undefined}>
+    <div className="content" style={hidden ? { display: 'none' } : undefined}>
       {/* Sticky, and this is the single change with the most effect on the page.
           `.content` is the scroll container, so the title and the strip used to
           scroll away — one screen down, nothing on screen said which of the
@@ -792,16 +766,6 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
           <DriftPanel servers={servers} />
         </div>
       )}
-      {/* Patch and Broadcast used to be mounted here, between Drift and
-          LogTail. They are the two `operate` modules and they now live on the
-          Operations rail — same components, mounted by OperationsView at the
-          bottom of this file's own render so a live broadcast survives coming
-          back here to read a log. */}
-      {moduleEnabled(modules, 'httpChecks') && (
-        <div style={show('httpChecks')}>
-          <HttpMonitorPanel />
-        </div>
-      )}
       {moduleEnabled(modules, 'netTools') && (
         <div style={show('netTools')}>
           <NetToolsPanel />
@@ -853,14 +817,7 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
       )}
       {moduleEnabled(modules, 'cicd') && (
         <div style={show('cicd')}>
-          {/* The write half is one screen with the read half, and one module
-              apart from it. `cicdTrigger` is decided HERE, at the mount point,
-              like every other module -- the panel renders what it is told it
-              may, and does not read the registry itself. */}
-          <CicdPanel
-            canTrigger={moduleEnabled(modules, 'cicdTrigger')}
-            active={!hidden && rail !== 'operations' && activeTab === 'cicd'}
-          />
+          <CicdPanel active={!hidden && activeTab === 'cicd'} />
         </div>
       )}
       {/* No `servers` prop, for the same reason ProcessesPanel has none and a
@@ -939,21 +896,5 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
          */}
       </div>
     </div>
-
-    {/* The other rail, a sibling rather than a route.
-        Monitoring and Operations are two destinations with two icons, and this
-        component mounts both because the alternative is App.tsx unmounting one
-        to show the other. LogTailPanel stops its remote command on unmount and
-        BroadcastPanel holds a live fan-out in component state; a split that
-        unmounted would mean crossing rails killed a tail or stranded a run.
-        Hidden, never unmounted, is the same property the tab strip above has
-        always had \u2014 the split just widened what it covers. */}
-    <OperationsView
-      servers={servers}
-      modules={modules}
-      hidden={hidden || rail !== 'operations'}
-      jobJump={jobComposerJump ?? undefined}
-    />
-    </>
   )
 }

@@ -40,7 +40,7 @@ beforeEach(() => {
     activity: 'connections',
     settings: { ...st.settings, modules: defaultModuleState() }
   }))
-  useNav.setState({ monitorTab: 'overview', fleetRail: 'monitor' })
+  useNav.setState({ monitorTab: 'overview', })
 })
 
 const labels = (): string[] =>
@@ -50,15 +50,15 @@ describe('every button in the rail says what it is', () => {
   it('prints a label under each icon', () => {
     const { container } = render(<ActivityBar />)
     const buttons = container.querySelectorAll('.activity-btn')
-    expect(buttons.length).toBeGreaterThan(8)
+    expect(buttons.length).toBeGreaterThanOrEqual(4)
     for (const b of buttons) {
       expect(b.querySelector('.activity-label')?.textContent, b.getAttribute('title') ?? '').toBeTruthy()
     }
   })
 
-  it('names the destinations, the two fleet rails and the fixed controls', () => {
+  it('names the destinations, the fleet rail and the fixed controls', () => {
     render(<ActivityBar />)
-    for (const word of ['Connections', 'Databases', 'Tunnels', 'Monitoring', 'Operations', 'Settings'])
+    for (const word of ['Connections', 'Settings'])
       expect(labels(), word).toContain(word)
   })
 })
@@ -74,13 +74,10 @@ describe('the label does not replace the sentence', () => {
   it('keeps the full sentence as the accessible name', () => {
     render(<ActivityBar />)
     expect(screen.getByRole('button', { name: /^Report a bug/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Monitoring — reading the estate/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Operations — changing the estate/ })).toBeTruthy()
   })
 
   it('keeps the tooltip, which is where the long form still lives', () => {
     render(<ActivityBar />)
-    expect(screen.getByTitle('Tunnels & VPN')).toBeTruthy()
     expect(screen.getByTitle(/^Settings/)).toBeTruthy()
   })
 
@@ -94,8 +91,6 @@ describe('the label does not replace the sentence', () => {
   // honest name fits. `rail` is the rail's shorter form and must not leak.
   it('leaves the palette’s own labels alone', () => {
     const label = (id: string): string => t(ACTIVITY_ITEMS.find((i) => i.id === id)!.labelKey)
-    expect(label('tunnels')).toBe('Tunnels & VPN')
-    expect(label('http')).toBe('HTTP Client')
   })
 })
 
@@ -138,7 +133,7 @@ describe('a label cannot break the column', () => {
       0
     )
 
-  it.each(LOCALES.filter((l) => l !== 'en'))('keeps every %s rail label inside the same width', async (locale) => {
+  it.each(LOCALES)('keeps every %s rail label inside the same width', async (locale) => {
     const { unmount } = render(<ActivityBar />)
     const widest = Math.max(...labels().map(width))
     unmount()
@@ -182,3 +177,4 @@ describe('a label cannot break the column', () => {
     expect(rule('.activity-badge')).toMatch(/left:\s*calc\(50% \+ \d+px\)/)
   })
 })
+

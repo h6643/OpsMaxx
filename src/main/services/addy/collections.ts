@@ -6,7 +6,6 @@ import { dataFileExists, loadData, saveData } from '../store'
 import { AddyError } from './sidecar'
 import { SYNCED_COLLECTIONS, type SyncedCollection } from '../../../shared/addy'
 import { isReverseProxyKind, type VpnKind } from '../../../shared/vpn'
-import { DEFAULT_CHECK } from '../../../shared/httpMonitor'
 import { markArrivals, markHostKeyArrivals, vpnConnectionKey } from '../syncTrust'
 import type { HeldKind } from '../../../shared/addy'
 
@@ -427,44 +426,6 @@ function envSource(): CollectionSource {
 }
 
 /**
- * `httpChecks`, without the two settings that are about THIS machine.
- *
- * Every device runs every enabled check, so a synced check is a request this
- * machine makes on its own, from its own network, on a timer. `intervalSec`
- * arrives clamped to between the default and a day: nothing this app creates
- * runs more often than the default, and a value of 1 from another device would
- * make every machine on the account fetch a URL every second — from inside
- * whatever network each one is on. `insecureTls` is never taken from another
- * device at all: whether to skip certificate checks is decided per machine,
- * and this machine's own answer, by id, is kept (off for a check it has never
- * had). Write side only, for the reason `serversSource()` gives.
- */
-function httpChecksSource(): CollectionSource {
-  const inner = blobKey('httpChecks')
-  return {
-    inRendererStore: true,
-    read: () => inner.read(),
-    write(body: Buffer): void {
-      const value: unknown = JSON.parse(body.toString('utf8'))
-      if (!Array.isArray(value)) {
-        inner.write(body)
-        return
-      }
-      const local = new Map(parseList(inner.read()).map((c) => [c.id, c.insecureTls === true]))
-      const landed = value.map((raw) => {
-        if (!raw || typeof raw !== 'object') return raw
-        const check = { ...(raw as Record<string, unknown>) }
-        const n = Number(check.intervalSec)
-        check.intervalSec = Number.isFinite(n) ? Math.min(Math.max(n, DEFAULT_CHECK.intervalSec), 86_400) : DEFAULT_CHECK.intervalSec
-        if (local.get(check.id)) check.insecureTls = true
-        else delete check.insecureTls
-        return check
-      })
-      inner.write(Buffer.from(JSON.stringify(landed), 'utf8'))
-    }
-  }
-}
-
 /**
  * A collection whose records can steer a credential, marked as it lands.
  *
@@ -507,15 +468,10 @@ function knownHostsSource(): CollectionSource {
 }
 
 export const SOURCES: Partial<Record<SyncedCollection, CollectionSource>> = {
-  apiCollections: blobKey('apiCollections'),
-  apiWorkspace: blobKey('apiWorkspace'),
   cicdConnections: marking('cicd', blobKey('cicdConnections')),
-  databases: marking('database', blobKey('databases')),
   folders: blobKey('folders'),
-  httpChecks: httpChecksSource(),
   monitorGroups: blobKey('monitorGroups'),
   servers: marking('server', serversSource()),
-  tunnels: blobKey('tunnels'),
   vpns: marking('vpn', vpnsSource()),
   workspaces: blobKey('workspaces'),
 
@@ -561,3 +517,4 @@ export const PENDING: Partial<Record<SyncedCollection, string>> = {
 export function unaccountedCollections(): string[] {
   return SYNCED_COLLECTIONS.filter((c) => !(c in SOURCES) && !(c in PENDING))
 }
+

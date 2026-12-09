@@ -6,15 +6,13 @@ import {
   CircleCheck,
   Clock,
   HardDrive,
-  RotateCw,
   ScrollText,
   Unplug
 } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { useFleet } from '../../store/fleet'
-import { openLogTail, openServiceJob, openSettings } from '../../store/nav'
+import { openLogTail, openSettings } from '../../store/nav'
 import { alertLogTarget } from '../../../../shared/alertLogs'
-import { checkServiceStep } from '../../../../shared/serviceStep'
 import { bytes, clsx, duration } from '../../lib/format'
 import type { PortListener } from '../../../../shared/ssh'
 // Aliased: the summary type and the component below share a name, and the
@@ -220,15 +218,6 @@ function HostRowView({
                   The button is ABSENT, not disabled, where the check refuses:
                   sshd is refused at any strength of confirmation, and a button
                   that always says no teaches people that refusals are noise. */}
-              {checkServiceStep('restart', u.name).ok && (
-                <button
-                  className="btn ghost sm"
-                  title={t('monitor.fleetHealth.restartTitle', { unit: u.name, server: row.name })}
-                  onClick={() => openServiceJob(row.id, 'restart', u.name)}
-                >
-                  <RotateCw size={11} /> {t('monitor.fleetHealth.restart')}
-                </button>
-              )}
             </li>
           ))}
         </ul>

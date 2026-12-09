@@ -8,7 +8,7 @@ import { AddServerModal } from '../src/renderer/src/components/connections/AddSe
 import { useApp } from '../src/renderer/src/store/app'
 
 /**
- * Adding a connection from inside a folder, and folding Recent.
+ * Adding a connection from inside a folder.
  *
  * The only add control in the tree was the folder-plus on the Connections
  * header, so a server meant for "Contabo Servers" was saved at the top level
@@ -98,29 +98,6 @@ describe('adding a connection inside a folder', () => {
   })
 })
 
-describe('Recent', () => {
-  it('folds from its header, and the fold is kept in settings', async () => {
-    const u = userEvent.setup()
-    const { unmount } = render(<ConnectionTree />)
-    const header = screen.getByRole('button', { name: 'Recent' })
-    expect(header.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole('tree', { name: 'Recent' })).toBeTruthy()
-
-    await u.click(header)
-    expect(header.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByRole('tree', { name: 'Recent' })).toBeNull()
-    expect(useApp.getState().settings.recentCollapsed).toBe(true)
-    unmount()
-
-    // Settings are what persist.ts writes, so a restart is a fresh mount.
-    render(<ConnectionTree />)
-    expect(screen.queryByRole('tree', { name: 'Recent' })).toBeNull()
-    screen.getByRole('button', { name: 'Recent' }).focus()
-    await u.keyboard('{Enter}')
-    expect(screen.getByRole('tree', { name: 'Recent' })).toBeTruthy()
-    expect(useApp.getState().settings.recentCollapsed).toBe(false)
-  })
-})
 
 describe('tag chips on a narrow row', () => {
   afterEach(() => {

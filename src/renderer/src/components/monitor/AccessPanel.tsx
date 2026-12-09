@@ -8,8 +8,6 @@ import {
 } from '../../../../shared/accessExport'
 import { KeyRound, ShieldAlert } from 'lucide-react'
 import { CheckNowButton } from './CheckNowButton'
-import { openKeyRevoke } from '../../store/nav'
-import { useApp } from '../../store/app'
 import { bridgeHas } from '../../lib/bridge'
 import { collectNow } from '../../lib/collectNow'
 import { clsx, duration } from '../../lib/format'
@@ -21,7 +19,6 @@ import {
 import { sudoAcrossFiles } from '../../../../shared/sudoers'
 import {
   ACCESS_STATUS_HELP,
-  ACCESS_WRITE_ENABLED,
   KEY_PROBLEM_HELP,
   accessSource,
   summariseAccess,
@@ -30,7 +27,7 @@ import {
   type HostAccess
 } from '../../../../shared/access'
 import type { Server } from '../../types'
-import { NoteWhy, PanelShell } from './PanelShell'
+import { PanelShell } from './PanelShell'
 import { SweepEmpty } from './SweepEmpty'
 import { useT, t as currentT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
@@ -357,11 +354,6 @@ export function AccessPanel({
   // The pointer is hidden rather than shown-and-disabled when the write half is
   // off, and the notice below is what keeps that honest: it says the control
   // was WITHDRAWN, so nobody concludes the feature has not arrived.
-  const writeOptIn = useApp((st) => st.settings.accessWriteEnabled)
-  const canWrite =
-    (ACCESS_WRITE_ENABLED || writeOptIn) &&
-    bridgeHas(window.opsmaxx?.fleet as Record<string, unknown> | undefined, 'accessPlan')
-
   return (
     <PanelShell
       icon={<KeyRound size={14} />}
@@ -532,25 +524,6 @@ export function AccessPanel({
         </div>
       )}
 
-      {/* Said once, at the top, before a target is chosen — because the point
-          of saying it is that nobody plans around a capability this does not
-          have. Both halves matter: that the write half is off, and what it will
-          and will not be able to do when it is back. */}
-      {!canWrite && (
-        <div className="panel-note is-unknown" data-testid="write-gated">
-          {/* Folded behind NoteWhy — the same primitive PatchPanel already
-              uses — because the reasoning outweighed the data: seven hundred
-              characters of justification sat above the keys this screen
-              exists to show. What stays visible carries both operative facts,
-              that the write half is off and that nothing here writes
-              anywhere, so a reader who never expands it is not misled. */}
-          <ShieldAlert size={12} /> <b>{t('shared.access.write.disabledSummary')}</b>
-          <NoteWhy summary={t('monitor.access.writeGated.why')}>
-            <p>{t('shared.access.write.disabledReason')}</p>
-            <p>{t('shared.access.write.scope')}</p>
-          </NoteWhy>
-        </div>
-      )}
 
       {collected.length === 0 ? (
         <SweepEmpty
@@ -635,7 +608,6 @@ export function AccessPanel({
                     <th>{t('monitor.access.keys.colType')}</th>
                     <th className="num">{t('monitor.access.keys.colHosts')}</th>
                     <th>{t('monitor.access.keys.colWhere')}</th>
-                    {canWrite && <th />}
                   </tr>
                 </thead>
                 <tbody>
@@ -719,24 +691,6 @@ export function AccessPanel({
                           </span>
                         ))}
                       </td>
-                      {/* A POINTER, not the plan-and-apply flow that used to
-                          live in this cell. It carries the fingerprint the
-                          operator is looking at, and lands before the plan,
-                          the confirmation and the staged write — so arriving
-                          with an intention skips no question, exactly as
-                          `openServiceJob` decided for the job composer. */}
-                      {canWrite && (
-                        <td>
-                          <button
-                            className="btn ghost sm"
-                            data-testid={`revoke-${k.fingerprint}`}
-                            onClick={() => openKeyRevoke(k.fingerprint)}
-                            title={t('monitor.access.keys.revokeTitle')}
-                          >
-                            {t('monitor.access.keys.revoke')}
-                          </button>
-                        </td>
-                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -915,3 +869,4 @@ export function AccessPanel({
     </PanelShell>
   )
 }
+

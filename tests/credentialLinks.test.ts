@@ -49,7 +49,7 @@ vi.mock('../src/main/services/promptWindow', () => ({ askInWindow: (o: unknown) 
 const { SOURCES } = await import('../src/main/services/addy/collections')
 const { saveData } = await import('../src/main/services/store')
 const trust = await import('../src/main/services/syncTrust')
-const { resolveSecrets, resolveDbSecrets, credentialSourceFor } = await import('../src/main/services/credentialResolver')
+const { resolveSecrets, credentialSourceFor } = await import('../src/main/services/credentialResolver')
 const { storedCredential, credentialToStore } = await import('../src/main/services/credentialLink')
 const { keychainOnly, moveCredentialsToVault } = await import('../src/main/services/credentialMove')
 
@@ -134,55 +134,21 @@ describe('a device with its own stored credential', () => {
   })
 })
 
-describe('a database that arrives by sync with a vault link', () => {
-  const db = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
-    id: 'd1',
-    workspaceId: 'w1',
-    name: 'payroll',
-    kind: 'postgres',
-    host: 'db.example',
-    port: 5432,
-    username: 'app',
-    ssl: true,
-    uri: false,
-    sshServerId: null,
-    vpnProfileId: null,
-    ...over
-  })
-  const cfg = { id: 'd1', host: 'db.example', port: 5432 }
-
-  it('is refused until confirmed, then reads the linked password', () => {
-    land('databases', [db({ vaultEntryId: 'v-other' })])
-    expect(() => resolveDbSecrets({ ...cfg } as never)).toThrow(trust.SyncHeldError)
-    trust.confirmRecord('database', 'd1')
-    expect((resolveDbSecrets({ ...cfg } as never) as { password?: string }).password).toBe('v-other-secret')
-  })
-
-  it('a connection-string database reads the entry as its URI', () => {
-    vaultEntries.push(entry('v-uri', 'URI', { password: 'postgres://app:pw@db.example/payroll' }))
-    land('databases', [db({ uri: true, vaultEntryId: 'v-uri' })])
-    trust.confirmRecord('database', 'd1')
-    expect((resolveDbSecrets({ ...cfg } as never) as { uri?: string }).uri).toBe('postgres://app:pw@db.example/payroll')
-  })
-})
-
 describe('moving keychain-only credentials into the vault', () => {
   it('turns a password and a key file into entries, rewrites the blobs, keeps the rest', () => {
     const keyFile = join(userData, 'id_test')
     writeFileSync(keyFile, '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n')
     saveData({
       servers: [server(), server({ id: 's2', name: 'Bastion' }), server({ id: 's3', name: 'Agent box' })],
-      databases: [{ id: 'd1', name: 'payroll', username: 'app', uri: true, workspaceId: 'w1' }]
     })
     secrets.set('s1', JSON.stringify({ password: 'hunter2', kbAnswer: '1' }))
     secrets.set('s2', JSON.stringify({ keyPath: keyFile, passphrase: 'pp', certificatePath: '/c-cert.pub' }))
     secrets.set('s3', JSON.stringify({ agentSocket: '/tmp/agent.sock' }))
-    secrets.set('d1', JSON.stringify({ uri: 'postgres://x' }))
-    expect(keychainOnly(['s1', 's2', 's3', 'd1', 'nope']).sort()).toEqual(['d1', 's1', 's2'])
+    expect(keychainOnly(['s1', 's2', 's3', 'nope']).sort()).toEqual(['s1', 's2'])
 
-    const r = moveCredentialsToVault(['s1', 's2', 's3', 'd1'])
+    const r = moveCredentialsToVault(['s1', 's2', 's3'])
     expect(r.ok).toBe(true)
-    expect(r.moved.map((m) => m.id).sort()).toEqual(['d1', 's1', 's2'])
+    expect(r.moved.map((m) => m.id).sort()).toEqual(['s1', 's2'])
     expect(r.skipped.map((s) => s.id)).toEqual(['s3'])
     expect(vaultSave).toHaveBeenCalledTimes(1)
 
@@ -191,13 +157,10 @@ describe('moving keychain-only credentials into the vault', () => {
     expect(made('s1')).toMatchObject({ kind: 'login', password: 'hunter2', username: 'root', workspaceId: 'w1' })
     expect(made('s2')).toMatchObject({ kind: 'sshkey', password: 'pp' })
     expect(made('s2').privateKey).toContain('PRIVATE KEY')
-    // A `key` entry: the kind the connection-string picker lists.
-    expect(made('d1')).toMatchObject({ kind: 'key', password: 'postgres://x' })
     // The values are gone from the keychain; what is not the credential stays.
     expect(JSON.parse(secrets.get('s1')!)).toEqual({ kbAnswer: '1', vaultEntryId: id('s1') })
     expect(JSON.parse(secrets.get('s2')!)).toEqual({ certificatePath: '/c-cert.pub', vaultEntryId: id('s2') })
-    expect(JSON.parse(secrets.get('d1')!)).toEqual({ vaultUriEntryId: id('d1') })
-    expect(keychainOnly(['s1', 's2', 'd1'])).toEqual([])
+    expect(keychainOnly(['s1', 's2'])).toEqual([])
   })
 
   it('does nothing while the vault is not open', () => {
@@ -248,7 +211,7 @@ describe('review findings, 2026-10-29', () => {
 
   it('links already on disk when this version first runs are held, once', () => {
     // Written by an older build that kept the field and judged nothing.
-    saveData({ servers: [server({ vaultEntryId: 'v-other' })], databases: [] })
+    saveData({ servers: [server({ vaultEntryId: 'v-other' })] })
     expect(trust.serverCredentialHeld('s1', 'prod.example')).toBe(false)
     trust.seedLinkMarks()
     expect(trust.serverCredentialHeld('s1', 'prod.example')).toBe(true)
@@ -257,16 +220,4 @@ describe('review findings, 2026-10-29', () => {
     expect(trust.serverCredentialHeld('s1', 'prod.example')).toBe(false)
   })
 
-  it('a synced flip of a database between password and connection string is held', () => {
-    const db = { id: 'd1', workspaceId: 'w1', name: 'payroll', host: 'db.example', port: 5432, ssl: true, uri: false, vaultEntryId: 'v-other' }
-    saveData({ databases: [db] })
-    land('databases', [{ ...db, uri: true }])
-    expect(() => resolveDbSecrets({ id: 'd1', host: 'db.example', port: 5432 } as never)).toThrow(trust.SyncHeldError)
-  })
-
-  it('a legacy bare-password blob is this device own credential, not hidden by a link', () => {
-    secrets.set('d1', 'plain-old-password')
-    land('databases', [{ id: 'd1', name: 'x', host: 'db.example', vaultEntryId: 'v-other' }])
-    expect(storedCredential('d1')).toBe('plain-old-password')
-  })
 })

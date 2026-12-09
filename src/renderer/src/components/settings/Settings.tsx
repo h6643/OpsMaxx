@@ -3,7 +3,6 @@ import type { DebugStatus } from '../../../../shared/debug'
 import type { AutoStartSettings, AutoStartState } from '../../../../shared/autostart'
 import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import {
-  Sliders,
   Palette,
   TerminalSquare,
   Server,
@@ -15,10 +14,10 @@ import {
   Keyboard,
   Bell,
   Wrench,
-  DatabaseBackup, Compass, Lock, LockOpen, Blocks } from 'lucide-react'
+  DatabaseBackup, Lock, LockOpen, Blocks } from 'lucide-react'
 import { useApp } from '../../store/app'
 import type { ThemeMode } from '../../store/app'
-import { useNav, openMonitor, SETTINGS_SECTIONS, SETTINGS_SECTION_LABEL_KEYS } from '../../store/nav'
+import { useNav, SETTINGS_SECTIONS, SETTINGS_SECTION_LABEL_KEYS } from '../../store/nav'
 import { isLoopbackHostKeyId } from '../../../../shared/ssh'
 import type { SettingsSection } from '../../store/nav'
 import { useVault } from '../../store/vault'
@@ -30,8 +29,6 @@ import { BackupPanel } from './BackupPanel'
 import { AgentPanel } from '../sshAgent/AgentPanel'
 import { BitwardenImport } from '../vault/BitwardenImport'
 import { AddySetup } from '../addy/AddySetup'
-import { UpdatePanel } from './UpdatePanel'
-import { useOnboarding } from '../../store/onboarding'
 import { SshSessions } from './SshSessions'
 import { WebhookAlertSettings } from './WebhookAlertSettings'
 import { CredProxyPanel } from './CredProxyPanel'
@@ -118,7 +115,6 @@ const THEME_OPTIONS: [ThemeMode, MessageKey][] = [
 // from any `openSettings(...)` button — fails the build, and a page added to
 // the union without a label here fails it too.
 const SECTION_ICONS: Record<SettingsSection, React.JSX.Element> = {
-  general: <Sliders size={16} />,
   appearance: <Palette size={16} />,
   terminal: <TerminalSquare size={16} />,
   connections: <Server size={16} />,
@@ -140,8 +136,6 @@ const SECTION_META = Object.fromEntries(
 ) as Record<SettingsSection, { labelKey: MessageKey; icon: React.JSX.Element }>
 
 const SECTIONS: SettingsSection[] = [
-  'general',
-  'appearance',
   'terminal',
   'connections',
   'ssh',
@@ -197,27 +191,6 @@ interface SettingEntry {
 }
 
 const SETTING_INDEX: SettingEntry[] = [
-  // General
-  {
-    section: 'general',
-    titleKey: 'settingsPage.walkthrough.title',
-    descKey: 'settingsPage.walkthrough.sub',
-    aliases: 'tour onboarding guide intro help getting started'
-  },
-  {
-    section: 'general',
-    titleKey: 'settings.updatePanel.auto.checkLabel',
-    descKey: 'settingsPage.index.checkUpdates.desc',
-    aliases: 'auto update upgrade version release'
-  },
-  {
-    section: 'general',
-    titleKey: 'settings.updatePanel.auto.downloadLabel',
-    descKey: 'settingsPage.index.downloadUpdates.desc',
-    aliases: 'auto update upgrade download'
-  },
-  { section: 'general', titleKey: 'settings.updatePanel.auto.installLabel', descKey: 'settingsPage.index.installOnQuit.desc', aliases: 'update upgrade restart' },
-  { section: 'general', titleKey: 'settings.updatePanel.channel.title', descKey: 'settingsPage.index.channel.desc', aliases: 'beta stable release channel update' },
   // Appearance
   { section: 'appearance', titleKey: 'settingsPage.appearance.theme.title', descKey: 'settingsPage.appearance.theme.desc', aliases: 'opsmaxx dark light system colour color' },
   {
@@ -865,10 +838,9 @@ function DiagnosticsPanel(): React.JSX.Element {
 export function Settings(): React.JSX.Element {
   // Held in the nav store so an error raised anywhere in the app can send the
   // user to the page that resolves it — a host-key mismatch to Security, a
-  // too-old build to General — rather than to Settings in general.
+  // too-old build to Advanced -- rather than to Settings in general.
   const section = useNav((s) => s.settingsSection)
   const setSection = useNav((s) => s.setSettingsSection)
-  const startTour = useOnboarding((s) => s.start)
   // Same source the sampler line below and the status-bar chip read, so none
   // of the three can disagree about whether background checking is happening.
   // The poll itself lives in FleetWatcher at the app root: it has to run
@@ -972,24 +944,6 @@ export function Settings(): React.JSX.Element {
         </nav>
 
         <div className="settings-content">
-          {section === 'general' && <UpdatePanel />}
-
-          {section === 'general' && (
-            <div className="settings-section">
-              <h2>{t('settingsPage.walkthrough.heading')}</h2>
-              <div className="sub">{t('settingsPage.walkthrough.sub')}</div>
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.walkthrough.title')}</div>
-                  <div className="s-desc">{t('settingsPage.walkthrough.desc')}</div>
-                </div>
-                <button className="btn sm" onClick={() => startTour()}>
-                  <Compass size={13} /> {t('settingsPage.walkthrough.start')}
-                </button>
-              </div>
-            </div>
-          )}
-
           {section === 'appearance' && (
             <div className="settings-section">
               <h2>{t('settingsPage.appearance.heading')}</h2>
@@ -1355,12 +1309,6 @@ export function Settings(): React.JSX.Element {
                   ))}
                 </div>
               </div>
-              <SettingSwitch
-                label={t('settingsPage.monitoring.dbSize.title')}
-                desc={t('settingsPage.monitoring.dbSize.desc')}
-                checked={settings.dbSizeSamplingEnabled}
-                onChange={(v) => setSettings({ dbSizeSamplingEnabled: v })}
-              />
               <WebhookAlertSettings />
               <SettingSwitch
                 label={t('settingsPage.monitoring.strip.title')}
@@ -1497,14 +1445,6 @@ export function Settings(): React.JSX.Element {
               <h3>{t('settingsPage.sync.heading')}</h3>
               <div className="sub">
                 {t('settingsPage.sync.sub')}
-                {moduleEnabled(settings.modules, 'addy') && (
-                  <>
-                    {' '}
-                    <button className="linklike" onClick={() => openMonitor('addy')}>
-                      {t('settingsPage.sync.open')}
-                    </button>
-                  </>
-                )}
               </div>
               {/* Guards itself now. Unguarded, this was a second door to
                   minting an account on a machine that already has one — and
@@ -1534,7 +1474,6 @@ export function Settings(): React.JSX.Element {
               button toasts "nothing to reset". `advanced` joins it now that it
               has content of its own. */}
           {![
-            'general',
             'appearance',
             'terminal',
             'shortcuts',

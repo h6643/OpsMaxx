@@ -139,14 +139,7 @@ describe('the steps themselves', () => {
   // union rather than being weakened: nothing was dropped, it was deferred.
   it('covers the features a new user would otherwise find by accident', () => {
     const ids = FULL_WALKTHROUGH.map((s) => s.id)
-    for (const required of [
-      'connections',
-      'tip-workspaces',
-      'tip-vault',
-      'tip-monitor',
-      'tip-tunnels',
-      'tip-ai'
-    ]) {
+    for (const required of ['connections', 'tip-workspaces', 'tip-vault']) {
       expect(ids, required).toContain(required)
     }
   })
@@ -213,7 +206,7 @@ describe('the steps themselves', () => {
   })
 
   it('only points at views that exist', () => {
-    const views = ['connections', 'databases', 'tunnels', 'monitor', 'vault', 'ai']
+    const views = ['connections', 'monitor', 'vault', 'ai']
     for (const s of TOUR_STEPS) {
       if (s.view) expect(views, s.id).toContain(s.view)
     }

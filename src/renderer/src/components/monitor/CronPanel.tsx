@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { timerHealth, type TimerHealth } from '../../../../shared/systemdTimers'
-import { CalendarClock, Pencil, Plus, RefreshCw, ShieldAlert } from 'lucide-react'
+import { CalendarClock, RefreshCw, ShieldAlert } from 'lucide-react'
 import { sshHopsFor, sshTargetFor } from '../../lib/ssh'
 import { LOCAL_TARGET } from '../../../../shared/execTarget'
 import { clsx } from '../../lib/format'
@@ -16,7 +16,6 @@ import type {
   CronEntry,
   CronSourceReport
 } from '../../../../shared/cron'
-import { openCronEdit } from '../../store/nav'
 import type { Server } from '../../types'
 import { PanelShell } from './PanelShell'
 import type { OnDemandTarget } from '../../../../shared/ssh'
@@ -250,8 +249,6 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
     }
   }
 
-  const serverById = useMemo(() => new Map(servers.map((s) => [s.id, s])), [servers])
-
   /**
    * Whether this host's own crontab was read in full.
    *
@@ -305,48 +302,6 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
   // this held a confirmation input; it is kept because the reason has not
   // stopped being true, and the next person to put a control back in this cell
   // would rediscover it the hard way.
-  const rowControls = (host: HostCron, entry: CronEntry): React.JSX.Element => {
-    // The refusal is NOT printed here any more. It is a property of the source
-    // kind, not of the row, so on a host whose jobs all come out of /etc/cron.d
-    // the identical three words appeared on all twenty-six of them — the widest
-    // column on the row carrying the least information on it. One roll-up per
-    // host says the same thing once; see `notEditable` below.
-    if (cronEditRefusal(entry.kind) !== null) return <span />
-    // A job with no line behind it is one we cannot point at. It should not
-    // happen for a crontab; if it ever does, saying so beats a button that
-    // resolves to whatever line happens to match.
-    //
-    // `ownCrontabReadable` still gates the pointer, and that is not merely
-    // tidiness: a crontab that was only half read is one a write would truncate,
-    // so sending somebody to the editor for it would be sending them to a
-    // refusal. A pointer that lands on "you cannot do this here" is the failure
-    // this codebase names — worse than no pointer, because the user learns the
-    // button is broken.
-    if (entry.line === undefined || !ownCrontabReadable(host)) {
-      return <span className="faint" />
-    }
-    if (!serverById.has(host.serverId)) return <span className="faint" />
-    return (
-      <button
-        className="btn"
-        data-testid={`edit-${host.serverId}`}
-        title={t('monitor.cron.editTitle')}
-        onClick={() =>
-          openCronEdit({
-            serverId: host.serverId,
-            line: entry.line,
-            schedule: entry.schedule,
-            command: entry.command,
-            // Absent stays absent: spreading rather than assigning, so a job
-            // with no stdin does not arrive carrying an empty one.
-            ...(entry.input === undefined ? {} : { input: entry.input })
-          })
-        }
-      >
-        <Pencil size={12} />
-      </button>
-    )
-  }
 
   const kindLabel = (l: { labelKey: MessageKey } | string): string =>
     typeof l === 'string' ? l : t(l.labelKey)
@@ -448,18 +403,6 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
                   <span className="grow">
                     {h.serverName} <span className="faint">· {h.entries.length}</span>
                   </span>
-                  {serverById.has(h.serverId) && ownCrontabReadable(h) && (
-                    <button
-                      className="btn"
-                      data-testid={`add-${h.serverId}`}
-                      title={t('monitor.cron.addTitle')}
-                      onClick={() =>
-                        openCronEdit({ serverId: h.serverId, schedule: '0 3 * * *', command: '' })
-                      }
-                    >
-                      <Plus size={12} /> {t('monitor.cron.addJob')}
-                    </button>
-                  )}
                 </div>
                 <SourceStatus sources={h.sources} />
                 {/* Once per host and per reason, not once per row. Still said
@@ -540,7 +483,6 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
                       {e.input !== undefined && <span className="faint"> · stdin</span>}
                     </span>
                     {e.user && <span className="faint">{e.user}</span>}
-                    {rowControls(h, e)}
                   </div>
                   {timerHealthState?.key === `${h.serverId}:${e.origin}` && (
                     <div
@@ -566,3 +508,4 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
     </PanelShell>
   )
 }
+

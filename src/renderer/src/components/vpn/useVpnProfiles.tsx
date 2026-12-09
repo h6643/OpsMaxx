@@ -639,14 +639,9 @@ export function useVpnProfiles(): VpnProfiles {
     const ns = window.opsmaxx?.vpn as Record<string, unknown> | undefined
     const deps = bridgeHas(ns, 'dependents') ? await window.opsmaxx?.vpn.dependents(p.id) : []
     const st = useApp.getState()
-    const attached = [
-      ...st.servers
-        .filter((sv) => sv.vpnProfileId === p.id)
-        .map((sv) => ({ id: sv.id, kind: 'server' as const, name: sv.name })),
-      ...st.databases
-        .filter((d) => d.vpnProfileId === p.id)
-        .map((d) => ({ id: d.id, kind: 'database' as const, name: d.name }))
-    ]
+    const attached = st.servers
+      .filter((sv) => sv.vpnProfileId === p.id)
+      .map((sv) => ({ id: sv.id, kind: 'server' as const, name: sv.name }))
     setConfirmDelete({ profile: p, dependents: (deps ?? []).filter((d) => d.live), attached })
   }, [])
 

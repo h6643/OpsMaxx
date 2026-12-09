@@ -313,6 +313,14 @@ export interface HostMetrics {
    */
   mounts?: DiskMount[]
   /**
+   * Cumulative sectors read and written per block device, keyed by the device
+   * name as it appears in /proc/diskstats (e.g. "sda1", "nvme0n1p1"). One
+   * sector is 512 bytes. Rates are the difference between successive samples,
+   * the same way network rates are derived. Absent when the host has no
+   * readable /proc/diskstats — a container without procfs, or a non-Linux host.
+   */
+  diskIo?: Record<string, { read: number; write: number }>
+  /**
    * One-minute load average, or null when /proc/loadavg could not be read.
    *
    * Raw, not divided by `cores`: the division belongs wherever the threshold

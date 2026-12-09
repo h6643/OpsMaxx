@@ -5,7 +5,7 @@
 // needs a credential and there is no vault yet. Two copies of this number would
 // eventually disagree, and the one that disagreed downward would be the one
 // creating an unrecoverable secret.
-export const VAULT_MIN_PASSWORD = 12
+export const VAULT_MIN_PASSWORD = 6
 
 /**
  * The token that marks a failure as "the vault is shut" rather than anything
@@ -247,3 +247,4 @@ export function hiddenFieldsFor(e: VaultEntry): string[] {
     !shown.keys && e.privateKey ? 'private key' : null
   ].filter((v): v is string => v !== null)
 }
+

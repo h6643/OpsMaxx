@@ -17,8 +17,7 @@ describe('connections whose credential is stored only on this computer', () => {
     })
     useVault.setState({ stage: 'open', unlocked: true })
     useApp.setState({
-      servers: [{ id: 's1', name: 'Chain305', host: 'h', port: 22, username: 'root' } as never],
-      databases: []
+      servers: [{ id: 's1', name: 'Chain305', host: 'h', port: 22, username: 'root' } as never]
     })
     const link = useApp.getState().linkVaultEntries
     useApp.setState({ linkVaultEntries: (l) => (order.push('linked'), link(l)) })
@@ -35,7 +34,7 @@ describe('connections whose credential is stored only on this computer', () => {
   it('says nothing when every credential is already in the vault', async () => {
     const keychainOnly = vi.fn().mockResolvedValue([])
     stubBridge({ secrets: { keychainOnly } })
-    useApp.setState({ servers: [{ id: 's1', name: 'x' } as never], databases: [] })
+    useApp.setState({ servers: [{ id: 's1', name: 'x' } as never] })
     const { container } = render(<KeychainOnly />)
     await waitFor(() => expect(keychainOnly).toHaveBeenCalled())
     expect(container.textContent).toBe('')

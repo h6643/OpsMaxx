@@ -263,7 +263,7 @@ describe('the way out when the master password is gone', () => {
     await waitFor(() => expect(destroy).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByText(/Create vault/i)).toBeTruthy())
     // The create screen has two password fields, so name this one exactly.
-    for (const field of [/min 12 characters/i, /Confirm master password/i]) {
+    for (const field of [/min 6 characters/i, /Confirm master password/i]) {
       expect((screen.getByPlaceholderText(field) as HTMLInputElement).value).toBe('')
     }
   })

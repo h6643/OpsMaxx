@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react'
-import { Plus, RefreshCw, ServerCog } from 'lucide-react'
+import { RefreshCw, ServerCog } from 'lucide-react'
 import { clsx } from '../../lib/format'
-import { openUnitInstall } from '../../store/nav'
 import { summariseUserUnits, type UserUnitsReading } from '../../../../shared/userUnits'
 import type { Server } from '../../types'
 import { PanelShell } from './PanelShell'
@@ -19,13 +18,10 @@ import { Trans } from '../../lib/Trans'
 // that are about to stop. summariseUserUnits() decides that; this renders it
 // first and the units underneath.
 //
-// READ-ONLY, AND NOW ACTUALLY. This panel used to carry a New service form that
-// wrote a unit file onto a host, under a subtitle that said "Read-only —
-// nothing is started, stopped or written here". The form has moved to
-// Operations › Jobs › Install a service (see UnitInstallPanel), which is what
-// made the sentence above it true. `openUnitInstall` is what is left in its
-// place: a pointer, because a control that simply vanishes teaches a person the
-// feature broke rather than that it moved.
+// READ-ONLY. This panel used to carry a New service form that wrote a unit
+// file onto a host, under a subtitle that said "Read-only �� nothing is
+// started, stopped or written here". Its installer was part of the Operations
+// destination and went with it, so this panel is read-only again.
 
 interface Row {
   serverId: string
@@ -239,21 +235,7 @@ export function ServicesPanel({ servers }: { servers: Server[] }): React.JSX.Ele
               {!locked && r.reading.detail && (
                 <div className="r-sub faint mono">{r.reading.detail}</div>
               )}
-              {/* A POINTER, not the form it replaced. It lands on the installer
-                  with this server already chosen, which is the one fact the
-                  operator was looking at when they pressed it — and it lands
-                  before the preview, the confirmation and the write, so
-                  arriving with an intention skips no question. */}
-              <div className="row-actions" style={{ marginTop: 6 }}>
-                <button
-                  className="btn sm"
-                  data-testid={`install-on-${r.serverId}`}
-                  title={t('monitor.services.installTitle')}
-                  onClick={() => openUnitInstall(r.serverId)}
-                >
-                  <Plus size={12} /> {t('monitor.services.newService')}
-                </button>
-              </div>
+
               {shown.length > 0 && (
                 <table className="mini-table">
                   <tbody>

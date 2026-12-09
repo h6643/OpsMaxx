@@ -19,19 +19,14 @@ import type { MessageKey } from './i18n'
 // `backfillModules`, which mirrors `backfillCapabilities`.
 
 export type ModuleId =
-  | 'httpChecks'
   | 'netTools'
-  | 'jobs'
   | 'services'
   | 'docker'
   | 'kubernetes'
   | 'cron'
   | 'logTail'
-  | 'broadcast'
-  | 'keyRevoke'
   | 'fleetSearch'
   | 'inventory'
-  | 'patch'
   | 'access'
   | 'posture'
   | 'capacity'
@@ -40,7 +35,6 @@ export type ModuleId =
   | 'drift'
   | 'processes'
   | 'cicd'
-  | 'cicdTrigger'
   | 'addy'
 
 /**
@@ -144,21 +138,6 @@ export const MODULES: ModuleDef[] = [
     defaultEnabled: false
   },
   {
-    id: 'patch',
-    surface: 'operate',
-    labelKey: 'modules.patch.label',
-    detailKey: 'modules.patch.detail',
-    // OFF by default, and not merely for upgrades.
-    //
-    // This is the only module that can INSTALL SOFTWARE ON YOUR SERVERS. The
-    // inventory beside it is read-only and still ships off, on the argument
-    // that "we now run your package manager on all of your hosts" is a thing to
-    // switch on rather than discover; that argument is strictly stronger here,
-    // where the verb is `upgrade` rather than `-s upgrade` and one of the steps
-    // can restart the machine.
-    defaultEnabled: false
-  },
-  {
     id: 'access',
     surface: 'read',
     labelKey: 'modules.access.label',
@@ -176,33 +155,6 @@ export const MODULES: ModuleDef[] = [
     // Every one of those reads is a read a person could do by hand, none of
     // them mutates anything, and no private key is touched anywhere. It is
     // still not something to discover after the fact.
-    defaultEnabled: false
-  },
-  {
-    id: 'keyRevoke',
-    surface: 'operate',
-    labelKey: 'modules.keyRevoke.label',
-    detailKey: 'modules.keyRevoke.detail',
-    // A module of its own rather than a sub-tab, and the case is different from
-    // the other two splits.
-    //
-    // Cron editing and unit installation both answer "make this server run
-    // something", which is already the Jobs tab's sentence, so they became
-    // sub-tabs of it. Nothing in Operations has a sentence this fits under.
-    // Broadcast is "one command, many hosts"; patch is "packages, in waves";
-    // jobs is "composed work, in waves". Filing a key revocation under any of
-    // them would classify it by MECHANISM — it does fan out — where every tab
-    // on this rail is named by CONSEQUENCE, and the consequence here is that
-    // somebody loses access. It also does not run through the job engine or the
-    // broadcast runner at all: `access:plan` / `access:run` are its own
-    // protocol, with a dead-man's rollback neither of those has.
-    //
-    // OFF by default, and `backfillModules` keeps it off for every existing
-    // install regardless — an upgrade that switched this on would hand a fleet
-    // key-removal button to somebody who never asked for one. The write is
-    // gated a second and third time besides: ACCESS_WRITE_ENABLED is a build
-    // ceiling, `settings.accessWriteEnabled` is the operator's own switch, and
-    // main re-checks both in each handler.
     defaultEnabled: false
   },
   {
@@ -318,20 +270,6 @@ export const MODULES: ModuleDef[] = [
     defaultEnabled: false
   },
   {
-    id: 'broadcast',
-    surface: 'operate',
-    labelKey: 'modules.broadcast.label',
-    detailKey: 'modules.broadcast.detail',
-    defaultEnabled: false
-  },
-  {
-    id: 'httpChecks',
-    surface: 'read',
-    labelKey: 'modules.httpChecks.label',
-    detailKey: 'modules.httpChecks.detail',
-    defaultEnabled: true
-  },
-  {
     id: 'netTools',
     surface: 'read',
     labelKey: 'modules.netTools.label',
@@ -351,18 +289,6 @@ export const MODULES: ModuleDef[] = [
     labelKey: 'modules.cron.label',
     detailKey: 'modules.cron.detail',
     defaultEnabled: true
-  },
-  {
-    id: 'jobs',
-    // The clearest `operate` module in the registry: it composes multi-step
-    // work, picks the servers and runs it in waves.
-    surface: 'operate',
-    labelKey: 'modules.jobs.label',
-    detailKey: 'modules.jobs.detail',
-    // OFF by default, and more deliberately than the read-only modules above:
-    // this one WRITES. It is the surface the job engine shipped without, and a
-    // module that switches itself on is a module that decided for the operator.
-    defaultEnabled: false
   },
   {
     id: 'services',
@@ -432,40 +358,6 @@ export const MODULES: ModuleDef[] = [
     defaultEnabled: false
   },
 
-  // ---------------------------------------------------------------------------
-  // `cicdTrigger` — registered in phase 2, after phase 1 met a real CI server
-  // ---------------------------------------------------------------------------
-  //
-  // This was withheld with a stated condition: "phase 1 has not yet been run
-  // against a real CI server, and the trigger half is the half where being wrong
-  // starts a production deploy. Read-only finds the unknown-unknowns first; this
-  // goes in when it has."
-  //
-  // It has. Read-only was pointed at a live Jenkins and found three of them: a
-  // discovery that swallowed its own exception, a panel that reported a
-  // successful read it had never performed, and an SSO realm that answers a
-  // rejected API token with 302 to its login page rather than 401. All three are
-  // fixed. The condition was the point of the delay, and it was met.
-  //
-  // Still `operate` and still OFF by default. The consequence has not changed:
-  // this hands the verb to somebody else's scheduler and then has no say in it,
-  // and it remains the weakest undo in the registry -- patch and broadcast at
-  // least act through a connection OpsMaxx holds and can drop.
-  {
-    id: 'cicdTrigger',
-    surface: 'operate',
-    labelKey: 'modules.cicdTrigger.label',
-    detailKey: 'modules.cicdTrigger.detail',
-    // `operate` rather than `read`, and the contract on ModuleSurface does not
-    // settle it: what this writes to is a third party's API, not an estate
-    // host, and the surface field is worded about servers. The split is taken
-    // for the reason `access` → `keyRevoke` was taken — this rail names tabs by
-    // CONSEQUENCE, not by mechanism, and the consequence here is that a deploy
-    // goes out. Reading a pipeline and firing one are not the same decision,
-    // so they are not the same toggle.
-    defaultEnabled: false
-  },
-
   {
     id: 'kubernetes',
     surface: 'read',
@@ -516,16 +408,10 @@ export const MODULES: ModuleDef[] = [
  */
 export type OperateModuleId = Extract<
   ModuleId,
-  'broadcast' | 'patch' | 'jobs' | 'keyRevoke' | 'cicdTrigger'
+  never
 >
 
-export const OPERATE_MODULE_IDS: readonly OperateModuleId[] = [
-  'broadcast',
-  'patch',
-  'jobs',
-  'keyRevoke',
-  'cicdTrigger'
-]
+export const OPERATE_MODULE_IDS: readonly OperateModuleId[] = []
 
 /** Whether this module's destination is Operations rather than Monitoring. */
 export function isOperateModule(id: ModuleId): id is OperateModuleId {

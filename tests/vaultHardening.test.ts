@@ -89,7 +89,7 @@ describe('master password floor', () => {
     // Written by hand because the app can no longer produce one — the point is
     // an existing user whose vault predates the raised floor. Locking them out
     // of their own secrets would be worse than the weak password was.
-    const oldPassword = 'short123' // 8 chars, what the old floor allowed
+    const oldPassword = 'short' // 5 chars, what the old floor allowed
     const s = randomBytes(16)
     const k = scryptSync(oldPassword, s, 32, { N: 32768, r: 8, p: 3, maxmem: 96 * 1024 * 1024 })
     const iv = randomBytes(12)

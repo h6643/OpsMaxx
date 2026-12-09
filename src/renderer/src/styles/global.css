@@ -81,7 +81,7 @@ button {
 /* ============================= App grid ============================= */
 .app {
   display: grid;
-  grid-template-rows: var(--titlebar-h) 1fr var(--statusbar-h);
+  grid-template-rows: var(--titlebar-h) 1fr;
   height: 100%;
 }
 /* Flex row (not grid): the main panel always fills the remaining width and
@@ -140,21 +140,41 @@ button {
   font-weight: 650;
   letter-spacing: -0.01em;
 }
-.brand-mark {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-sm);
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, var(--accent), var(--brand-grad-end));
-  color: var(--brand-ink);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-}
 .brand-name {
   font-size: var(--fs-md);
 }
 .brand-name b {
   font-weight: 700;
+}
+.titlebar-nav {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.titlebar-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.titlebar-nav-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.titlebar-nav-btn.active {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.titlebar-nav-icon {
+  padding: 0 var(--sp-1);
 }
 .titlebar-search {
   flex: 1;
@@ -964,6 +984,360 @@ button {
   font-size: var(--fs-sm);
 }
 
+.panel-body-row {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+.panel-body-row > .panel-body {
+  flex: 1;
+  min-width: 0;
+}
+/* The centre column owns the address header so it stays between the files and
+   monitor columns instead of stretching across the whole workspace. */
+.panel-body-row > .terminal-column {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.terminal-column > .panel-body {
+  flex: 1;
+  min-width: 0;
+}
+.terminal-target {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 28px;
+  flex: none;
+  padding: 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.terminal-target .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-target .icon-btn,
+.terminal-target .server-meta {
+  margin-left: var(--sp-2);
+}
+.terminal-target .spacer {
+  flex: 1;
+}
+/* The session tab lives in the header above the terminal. Mirrors the strip
+   tab: rounded, bordered, with a close glyph that appears on hover. */
+.terminal-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 22px;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.terminal-tab:hover {
+  background: var(--bg-active);
+}
+.terminal-tab .close {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  opacity: 0;
+  pointer-events: none;
+}
+.terminal-tab:hover .close {
+  opacity: 1;
+  pointer-events: auto;
+}
+.terminal-tab .close:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.terminal-tab-new {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+.terminal-tab-new:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+/* Editor tabs mirror the session tab but stay muted until selected. */
+.terminal-tab.active {
+  background: var(--bg-active);
+  border-color: var(--accent);
+}
+.editor-tab {
+  max-width: 200px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.editor-tab > span:not(.close):not(.dirty) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.editor-tab .dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+/* The file buffer replacing the terminal in the centre column. */
+.editor-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-panel);
+}
+.editor-view-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 30px;
+  flex: none;
+  padding: 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-sm);
+}
+.editor-view-bar .editor-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 50%;
+}
+.editor-view-bar .spacer {
+  flex: 1;
+}
+.editor-area {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: var(--sp-3);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  tab-size: 2;
+}
+/* A folded side column collapses to a slim rail in its own place, so the
+   control to reopen it stays where the column was rather than moving into the
+   terminal's header. */
+.sidebar-rail {
+  width: 26px;
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: var(--sp-2);
+  border: 0;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.sidebar-rail.left {
+  border-right: 1px solid var(--border-subtle);
+}
+.sidebar-rail.right {
+  border-left: 1px solid var(--border-subtle);
+}
+.sidebar-rail:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.files-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  min-width: 240px;
+  max-width: 50%;
+  min-height: 0;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.monitor-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  min-width: 220px;
+  max-width: 45%;
+  min-height: 0;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.tab-fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.connect-chooser {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px var(--sp-5);
+  overflow-y: auto;
+}
+.connect-chooser-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-muted);
+  text-align: center;
+}
+.connect-chooser-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-lg);
+}
+.connect-chooser-head p {
+  margin: 0;
+  max-width: 46ch;
+}
+.connect-chooser-list {
+  width: min(560px, 100%);
+  margin-top: var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.connect-choice-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.connect-choice {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-sidebar);
+  text-align: left;
+}
+.connect-choice-delete {
+  flex: none;
+  color: var(--text-faint);
+}
+.connect-choice-delete:hover {
+  color: var(--danger);
+}
+.connect-choice:hover {
+  background: var(--bg-hover);
+}
+.connect-choice-name {
+  font-weight: 600;
+}
+.connect-choice-host {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.connect-chooser-actions {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.files-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  /* Same height as .terminal-target so the three column headers share one
+     baseline and their bottom borders line up across the workspace. */
+  height: 28px;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  flex: none;
+}
+.files-sidebar-head .spacer {
+  flex: 1;
+}
+.files-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.files-sidebar-body > * {
+  flex: 1;
+  min-height: 0;
+}
+.files-sidebar .content {
+  padding: 0 6px 8px;
+}
+.file-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 4px;
+}
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  cursor: default;
+}
+.file-row:hover {
+  background: var(--bg-hover);
+}
+.file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex: none;
+}
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.file-size {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: 11px;
+}
 .panel-body {
   flex: 1;
   min-height: 0;
@@ -6003,4 +6377,120 @@ body:has(.palette-scrim) .toasts:not(.in-slot) {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* ---- Disk panel --------------------------------------------------------- */
+/* One card per real filesystem, with the IO rate for its backing device.
+   Compact: the panel is a narrow side column, not a dashboard. */
+.disk-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.disk-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.disk-head .chip {
+  flex: none;
+}
+.disk-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.disk-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.disk-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+.disk-card-head .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-card-head .chip {
+  flex: none;
+}
+.disk-card-body {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-2);
+}
+.disk-use {
+  flex: none;
+  width: 16px;
+  min-height: 46px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-input);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+.disk-use > span {
+  display: block;
+  width: 100%;
+  background: var(--ok);
+}
+.disk-rates {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.disk-rate {
+  min-width: 0;
+  background: var(--bg-hover);
+  border-radius: var(--r-sm);
+  padding: 6px var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.disk-rate > span {
+  font-size: var(--fs-xs);
+}
+.disk-rate > b {
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-xs);
+}
+.disk-table th,
+.disk-table td {
+  padding: 6px var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-table th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.disk-table td .chip {
+  max-width: 100%;
 }

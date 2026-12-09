@@ -377,18 +377,4 @@ describe('the wiring', () => {
     expect(svc).toContain("return { error: r.error ?? 'could not reach the server' }")
   })
 
-  // The panel passes the flag hostFacts already collected, rather than the
-  // read inventing one.
-  it('hands the restart flag in from the row', () => {
-    const panel = code('../src/renderer/src/components/monitor/PatchPanel.tsx')
-    expect(panel).toContain('loadKernel(r.serverId, r.rebootRequired ?? null)')
-    expect(panel).toContain('kernelReport(res, rebootRequired)')
-  })
-
-  // A failed read rendered as an ordinary note reads as an all-clear.
-  it('renders a failed read as an alarm, not as a verdict', () => {
-    const panel = code('../src/renderer/src/components/monitor/PatchPanel.tsx')
-    expect(panel).toContain("kernel.error !== undefined ? (")
-    expect(panel).toContain("<div className=\"s-note is-alarm\">{kernel.error}</div>")
-  })
 })

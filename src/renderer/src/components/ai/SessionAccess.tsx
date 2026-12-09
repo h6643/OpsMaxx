@@ -221,7 +221,7 @@ export function SessionAccess({
     if (typeof api?.setSessionGroup !== 'function') {
       toast(t('ai.sessionAccess.cannotChange'), 'error', {
         label: t('ai.connect.checkUpdates'),
-        run: () => openSettings('general')
+        run: () => openSettings('advanced')
       })
       return
     }
