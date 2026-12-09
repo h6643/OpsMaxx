@@ -329,6 +329,36 @@ const SETTING_INDEX: SettingEntry[] = [
   // Advanced
   {
     section: 'advanced',
+    titleKey: 'settingsPage.walkthrough.title',
+    descKey: 'settingsPage.walkthrough.sub',
+    aliases: 'tour onboarding guide intro help getting started'
+  },
+  {
+    section: 'advanced',
+    titleKey: 'settings.updatePanel.auto.checkLabel',
+    descKey: 'settingsPage.index.checkUpdates.desc',
+    aliases: 'auto update upgrade version release'
+  },
+  {
+    section: 'advanced',
+    titleKey: 'settings.updatePanel.auto.downloadLabel',
+    descKey: 'settingsPage.index.downloadUpdates.desc',
+    aliases: 'auto update upgrade download'
+  },
+  {
+    section: 'advanced',
+    titleKey: 'settings.updatePanel.auto.installLabel',
+    descKey: 'settingsPage.index.installOnQuit.desc',
+    aliases: 'update upgrade restart'
+  },
+  {
+    section: 'advanced',
+    titleKey: 'settings.updatePanel.channel.title',
+    descKey: 'settingsPage.index.channel.desc',
+    aliases: 'beta stable release channel update'
+  },
+  {
+    section: 'advanced',
     titleKey: 'settingsPage.debug.title',
     descKey: 'settingsPage.index.debug.desc',
     aliases: 'debug log logging trace verbose bug report troubleshoot diagnose capture record'
