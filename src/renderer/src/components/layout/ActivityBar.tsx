@@ -28,7 +28,7 @@ export const ACTIVITY_ITEMS: {
    */
   railKey?: MessageKey
 }[] = [
-  { id: 'connections', icon: <Server size={20} />, labelKey: 'layout.activity.connections', railKey: 'layout.activity.connectionsRail' },
+  { id: 'connection-center', icon: <Server size={20} />, labelKey: 'layout.activity.connectionCenter', railKey: 'layout.activity.connectionsRail' },
   { id: 'vault', icon: <KeyRound size={20} />, labelKey: 'layout.activity.vault' },
 ]
 

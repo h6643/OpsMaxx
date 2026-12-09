@@ -627,6 +627,55 @@ if (isWSL()) {
   app.commandLine.appendSwitch('disable-dev-shm-usage')
 }
 
+// Some machines have display drivers too flaky for Chromium's GPU process —
+// virtual display adapters from streaming/VM tooling are the classic case.
+// The failure this fixes: the GPU process (or a renderer using its context)
+// dies a few seconds after launch, the window goes black, the app keeps
+// running with nothing to show, and "it will not start" is all that gets
+// reported. The recovery is software rendering plus a relaunch.
+//
+// The decision persists to userData for two reasons. `disableHardwareAcceleration()`
+// only takes effect in a fresh process, so the current one can fix only the
+// NEXT launch. And a machine whose GPU is broken stays broken until the
+// driver is fixed — re-rolling the GPU on every launch would just
+// re-crash. Deleting the file returns the machine to the GPU.
+//
+// This is the same shape of unconditional fallback as the WSL block above,
+// detected after the fact instead of up front. It is deliberately not in
+// the delete-all-data removal list: a data reset does not change the
+// machine's GPU.
+const GPU_FALLBACK_FILE = join(app.getPath('userData'), 'gpu-fallback')
+const GPU_RELAUNCH_SWITCH = '--gpu-fallback-relaunch'
+const gpuFallbackArmed = existsSync(GPU_FALLBACK_FILE)
+
+if (gpuFallbackArmed) app.disableHardwareAcceleration()
+
+// One relaunch per app run, ever: a second crash on an already-armed
+// machine is a real renderer bug, and relaunching for that turns a black
+// window into a crash loop.
+// The GPU-process-crashed event Electron used to emit for this is gone from
+// the API, so the trigger is the renderer going away: on the machines this
+// fixes, the GPU process and its renderers die together, and a renderer that
+// survives a GPU crash is the one Chromium can still fall back to.
+let gpuFallbackRelaunched = false
+
+function relaunchWithGpuFallback(): void {
+  if (gpuFallbackRelaunched) return
+  gpuFallbackRelaunched = true
+  try {
+    writeFileSync(GPU_FALLBACK_FILE, new Date().toISOString())
+  } catch {
+    // The relaunch is still right; only the persistence is lost, and the
+    // relaunched process re-arms it if the crash repeats there.
+  }
+  // Relay the current argv except cold-start links: a link delivered at
+  // startup is one-shot, and replaying it in the relaunched process would
+  // open it twice.
+  const relayed = process.argv.slice(1).filter((a) => !a.startsWith(`${ADDY_LINK_SCHEME}://`))
+  app.relaunch({ args: [...relayed, GPU_RELAUNCH_SWITCH] })
+  app.quit()
+}
+
 // Content-Security-Policy applied via response headers.
 // Dev needs inline/eval for the Vite dev server + React fast-refresh; prod is strict.
 //
@@ -792,6 +841,28 @@ function createWindow(): void {
       console.log('[did-fail-load]', code, desc)
     )
   }
+
+  // The production half of the crash log above. A dead renderer leaves a
+  // black window and a live app — the exact "it will not start" symptom.
+  // While still on the GPU, this IS the flaky-driver signature above:
+  // fall back and relaunch. Already on the fallback means a different
+  // failure, and the remedy is a single reload rather than another relaunch.
+  let rendererReloads = 0
+  mainWindow.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason !== 'crashed') return
+    // A crash that lands while the app is already shutting down is part of
+    // the shutdown, not a startup failure: recovering here would turn a
+    // normal quit into a relaunch.
+    if (teardownStarted) return
+    if (!gpuFallbackArmed) {
+      relaunchWithGpuFallback()
+      return
+    }
+    if (rendererReloads < 1 && !mainWindow?.isDestroyed()) {
+      rendererReloads++
+      void mainWindow?.reload()
+    }
+  })
 
   // The scheme is checked before the URL reaches the OS — see
   // shared/externalUrl.ts for what that guards against and why the predicate
@@ -6605,9 +6676,7 @@ function linkInArgv(argv: string[]): string | undefined {
   return argv.find((a) => a.startsWith(`${ADDY_LINK_SCHEME}://`))
 }
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit()
-} else {
+function registerSecondInstanceHandler(): void {
   app.on('second-instance', (_e, argv) => {
     // A link clicked while the app is already running arrives HERE on Windows
     // and Linux, as argv of the instance that just lost the lock. Handling it
@@ -6618,6 +6687,33 @@ if (!app.requestSingleInstanceLock()) {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
   })
+}
+
+if (!app.requestSingleInstanceLock()) {
+  if (!process.argv.includes(GPU_RELAUNCH_SWITCH)) {
+    // An ordinary second launch defers to the running instance.
+    app.quit()
+  } else {
+    // The GPU-fallback relaunch can beat the old process's shutdown to
+    // startup while the old one still holds the lock. Its teardown is
+    // capped at a few seconds, so the lock does come free — retry for it
+    // instead of exiting, which would leave the GPU crash without its
+    // relaunch and turn the recovery into "it still will not start".
+    const deadline = Date.now() + 10_000
+    const timer = setInterval(() => {
+      if (app.requestSingleInstanceLock()) {
+        clearInterval(timer)
+        registerSecondInstanceHandler()
+        return
+      }
+      if (Date.now() > deadline) {
+        clearInterval(timer)
+        app.quit()
+      }
+    }, 250)
+  }
+} else {
+  registerSecondInstanceHandler()
 }
 
 // macOS delivers links as an event, at any time, including before `ready`.

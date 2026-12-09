@@ -18,7 +18,7 @@ describe('first run asks for one thing', () => {
   // The whole point of the reorder. A first-run user needs a server; everything
   // else is a thing to learn when they get there.
   it('opens on the only step a new user can act on', () => {
-    expect(TOUR_STEPS[0].view).toBe('connections')
+    expect(TOUR_STEPS[0].view).toBe('connection-center')
     expect(englishT(TOUR_STEPS[0].actionKey!)).toMatch(/add a server|import/i)
   })
 

@@ -3,10 +3,6 @@ import { FolderSharesIndicator } from './LocalMounts'
 import {
   X,
   Plus,
-  Copy,
-  Pencil,
-  ArrowLeftToLine,
-  ArrowRightToLine,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -20,9 +16,6 @@ import {
   Columns3,
   Search,
   Server as ServerIcon,
-  Monitor as MonitorIcon,
-  HardDrive,
-  Box,
   Download,
   Trash2
 } from 'lucide-react'
@@ -34,13 +27,10 @@ import {
   useWorkspaceTabs
 } from '../../store/app'
 import type { TabPanes } from '../../store/app'
-import { ContextMenu, MenuEntry } from '../connections/ContextMenu'
 import { clsx } from '../../lib/format'
 import { EmptyState } from '../common/EmptyState'
 import { TerminalView } from '../terminal/TerminalView'
 import { containerTransport, localTransport, sshTransport } from '../../lib/transport'
-import { LocalShellMenu } from '../terminal/LocalShellMenu'
-import { TabStrip } from './TabStrip'
 import { PaneGrid } from './PaneGrid'
 import { MonitorView } from './MonitorView'
 import { LOCAL_ID, LOCAL_NAME } from '../../../../shared/execTarget'
@@ -342,24 +332,6 @@ function NoTabs(): React.JSX.Element {
   )
 }
 
-/**
- * What KIND of thing a tab is talking to.
- *
- * With shells on this machine, servers and desktops sharing one strip, the
- * title stops being enough to tell them apart — "web" could be any of them —
- * and the panel is the only other place that says which. A glyph in the tab
- * answers it without switching to find out.
- */
-function TabKindIcon({ tab }: { tab: Tab }): React.JSX.Element {
-  const size = 13
-  if (tab.kind === 'rdp') return <MonitorIcon size={size} className="tab-kind" />
-  if (tab.kind === 'local') return <HardDrive size={size} className="tab-kind" />
-  // A shell inside a container is still an SSH tab, but it is not a shell on
-  // the host and the strip is the only place that difference is visible.
-  if (tab.containerRef) return <Box size={size} className="tab-kind" />
-  return <TerminalIcon size={size} className="tab-kind" />
-}
-
 export function WorkspacePanel(): React.JSX.Element {
   const tr = useT()
   // Tabs shown in the bar: this workspace only.
@@ -370,18 +342,11 @@ export function WorkspacePanel(): React.JSX.Element {
   const activeTabId = useApp((s) => s.activeTabId)
   const setActiveTab = useApp((s) => s.setActiveTab)
   const closeTab = useApp((s) => s.closeTab)
-  const moveTab = useApp((s) => s.moveTab)
   const requestTerminalFind = useApp((s) => s.requestTerminalFind)
   const setTabView = useApp((s) => s.setTabView)
   const setModal = useApp((s) => s.setModal)
   const newSession = useApp((s) => s.newSession)
   const openLocalById = useApp((s) => s.openLocalById)
-  const duplicateTab = useApp((s) => s.duplicateTab)
-  const renameTab = useApp((s) => s.renameTab)
-  const closeOtherTabs = useApp((s) => s.closeOtherTabs)
-  const closeTabsToLeft = useApp((s) => s.closeTabsToLeft)
-  const closeTabsToRight = useApp((s) => s.closeTabsToRight)
-  const closeAllTabs = useApp((s) => s.closeAllTabs)
   const servers = useApp((s) => s.servers)
   const active = tabs.find((t) => t.id === activeTabId) ?? null
   const panes = useApp((s) => s.panes)
@@ -391,9 +356,6 @@ export function WorkspacePanel(): React.JSX.Element {
   const closeEditorTab = useApp((s) => s.closeEditorTab)
   const toggleSplit = useApp((s) => s.toggleSplit)
   const splitPane = useApp((s) => s.splitPane)
-  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
-  // Which tab the context menu asked to rename. The strip owns the editor.
-  const [renaming, setRenaming] = useState<{ id: string; nonce: number } | null>(null)
   // The connected workspace is three columns. Each side column folds from its
   // own header; when folded it leaves a slim rail that reopens it.
   const [filesSidebarOpen, setFilesSidebarOpen] = useState(true)
@@ -458,96 +420,8 @@ export function WorkspacePanel(): React.JSX.Element {
     else setModal('add-server')
   }
 
-  const tabMenuEntries = (tabId: string): MenuEntry[] => {
-    const idx = tabs.findIndex((t) => t.id === tabId)
-    return [
-      {
-        label: tr('panel.tabMenu.rename'),
-        icon: <Pencil size={14} />,
-        // The strip owns the editor; this only asks for it. A nonce, because
-        // asking twice for the same tab must be two events.
-        onClick: () => setRenaming({ id: tabId, nonce: Date.now() })
-      },
-      { label: tr('panel.tabMenu.duplicate'), icon: <Copy size={14} />, onClick: () => duplicateTab(tabId) },
-      { separator: true, label: '' },
-      { label: tr('common.close'), icon: <X size={14} />, onClick: () => closeTab(tabId) },
-      {
-        label: tr('panel.tabMenu.closeOthers'),
-        icon: <X size={14} />,
-        disabled: tabs.length < 2,
-        onClick: () => closeOtherTabs(tabId)
-      },
-      {
-        label: tr('panel.tabMenu.closeLeft'),
-        icon: <ArrowLeftToLine size={14} />,
-        disabled: idx <= 0,
-        onClick: () => closeTabsToLeft(tabId)
-      },
-      {
-        label: tr('panel.tabMenu.closeRight'),
-        icon: <ArrowRightToLine size={14} />,
-        disabled: idx === tabs.length - 1,
-        onClick: () => closeTabsToRight(tabId)
-      },
-      { separator: true, label: '' },
-      { label: tr('panel.tabMenu.closeAll'), icon: <X size={14} />, danger: true, onClick: () => closeAllTabs() }
-    ]
-  }
-
   return (
     <div className="main">
-      {/* With one session there is nothing to switch between, and the address
-          already sits above the terminal. Keep the strip only once a second
-          tab makes it useful — otherwise it is a row of bare glyphs. */}
-      {tabs.length > 1 && (
-      <TabStrip
-        label={tr('panel.tabs.sessionTabs')}
-        items={tabs.map((t) => {
-          const srv = t.kind === 'ssh' || t.kind === 'rdp' ? servers.find((s) => s.id === t.serverId) : undefined
-          return {
-            id: t.id,
-            title: t.title,
-            // The kind, at a glance. With local shells, servers and desktops
-            // in one strip the name alone stops being enough: "web" could be
-            // any of the three, and the icon is the only thing that says
-            // which without reading the panel.
-            icon: <TabKindIcon tab={t} />,
-            status: srv ? <span className={clsx('status-dot', srv.status)} /> : undefined,
-            // The full name plus what it is connected to, because the title
-            // itself is ellipsised at 220px and a truncated hostname is the
-            // one thing a user hovers a tab to find out.
-            tooltip: srv ? tr('panel.tabs.tooltip', { title: t.title, server: srv.name }) : t.title,
-            // The active terminal tab's address is shown directly above the
-            // terminal; keeping it here too would duplicate the same label.
-            titleHidden: t.id === activeTabId && active?.view === 'terminal'
-          }
-        })}
-        activeId={activeTabId}
-        onSelect={setActiveTab}
-        onClose={closeTab}
-        onReorder={moveTab}
-        onContextMenu={(tabId, x, y) => setTabMenu({ x, y, tabId })}
-        onRename={renameTab}
-        renameRequest={renaming ?? undefined}
-      >
-        {/* A split button: the plus repeats whatever the current tab is, the
-            caret opens the list of shells on this machine. */}
-        <button className="tab-new" title={tr('panel.tabs.newSession')} onClick={addTab}>
-          <Plus size={16} />
-        </button>
-        <LocalShellMenu />
-      </TabStrip>
-      )}
-
-      {tabMenu && (
-        <ContextMenu
-          x={tabMenu.x}
-          y={tabMenu.y}
-          entries={tabMenuEntries(tabMenu.tabId)}
-          onClose={() => setTabMenu(null)}
-        />
-      )}
-
       <div className="panel-body-row">
       {threePane && active && (filesSidebarOpen ? (
         <>

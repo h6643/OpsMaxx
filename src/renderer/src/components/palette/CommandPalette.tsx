@@ -145,7 +145,7 @@ export function CommandPalette(): React.JSX.Element {
         : []),
       { id: 'a-add', group: t('palette.group.actions'), title: t('palette.addServer'), icon: <Plus size={16} />, run: () => store.setModal('add-server') },
       { id: 'a-ws', group: t('palette.group.actions'), title: t('palette.newWorkspace'), icon: <Plus size={16} />, run: () => store.setModal('workspaces') },
-      { id: 'a-term', group: t('palette.group.actions'), title: t('palette.openConnections'), icon: <TerminalIcon size={16} />, run: () => store.setActivity('connections') },
+      { id: 'a-term', group: t('palette.group.actions'), title: t('palette.openConnections'), icon: <TerminalIcon size={16} />, run: () => store.setActivity('connection-center') },
       {
         id: 'a-import',
         group: t('palette.group.actions'),
@@ -153,7 +153,7 @@ export function CommandPalette(): React.JSX.Element {
         sub: t('palette.importSshSub'),
         icon: <Download size={16} />,
         run: () => {
-          store.setActivity('connections')
+          store.setActivity('connection-center')
           store.setModal('import-ssh')
         }
       },

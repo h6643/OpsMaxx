@@ -257,6 +257,29 @@ button {
   box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
 }
 
+/* Open-session tabs, in the title bar beside the workspace switcher.
+   The strip is a full-height row here rather than the 38px row it owns inside
+   the connections panel, and it shares the title bar's background so the two
+   read as one chrome. `flex: 0 1 auto` lets it take the space the search box
+   does not need and scroll its own overflow instead of pushing the search box
+   off the window; `min-width: 0` is what lets the inner list actually shrink
+   and scroll rather than forcing the title bar to overflow. */
+.titlebar-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 44vw;
+  align-self: stretch;
+  /* The title bar is a drag region; without this every tab, the strip's
+     scroll, the "+" and the shell caret would be eaten by the window drag
+     and never receive a click. */
+  -webkit-app-region: no-drag;
+}
+.titlebar-tabs .tabbar {
+  height: 100%;
+  background: transparent;
+  border-bottom: none;
+}
+
 /* ============================= Activity bar ============================= */
 .activitybar {
   display: flex;

@@ -1249,7 +1249,7 @@ export const useApp = create<AppState>((set, get) => ({
   cicdConnections: [],
 
   activeWorkspaceId: DEFAULT_WORKSPACE.id,
-  activity: 'connections',
+  activity: 'connection-center',
   sidebarWidth: 280,
   sidebarCollapsed: false,
 

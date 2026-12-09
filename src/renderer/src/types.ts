@@ -262,6 +262,7 @@ export type {
 export type PanelView = 'terminal' | 'monitor' | 'files'
 export type ActivityView =
   | 'connections'
+  | 'connection-center'
   | 'monitor'
   | 'vault'
   | 'ai'

@@ -21,6 +21,7 @@ import { SetupCard } from './components/onboarding/SetupCard'
 import { FeatureTipCard } from './components/onboarding/FeatureTipCard'
 import { CommandPalette } from './components/palette/CommandPalette'
 import { AddServerModal } from './components/connections/AddServerModal'
+import { ConnectionsCenter } from './components/connections/ConnectionsCenter'
 import { RouteEditor } from './components/connections/RouteEditor'
 import { SshConfigImport } from './components/connections/SshConfigImport'
 import { ReportBugModal } from './components/common/ReportBugModal'
@@ -52,6 +53,10 @@ function MainArea(): React.JSX.Element {
       <div className={clsx('main-host', !onConnections && 'hidden')} aria-hidden={!onConnections}>
         <WorkspacePanel />
       </div>
+      {/* The connection center is the directory of servers. It replaces the
+          sessions panel rather than sitting beside it — the sessions panel is
+          the open tabs, and this is the list you pick the next one from. */}
+      {activity === 'connection-center' && <ConnectionsCenter />}
       {activity === 'vault' && <VaultView />}
       {activity === 'settings' && <Settings />}
     </>

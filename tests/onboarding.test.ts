@@ -206,7 +206,7 @@ describe('the steps themselves', () => {
   })
 
   it('only points at views that exist', () => {
-    const views = ['connections', 'monitor', 'vault', 'ai']
+    const views = ['connection-center', 'monitor', 'vault', 'ai']
     for (const s of TOUR_STEPS) {
       if (s.view) expect(views, s.id).toContain(s.view)
     }

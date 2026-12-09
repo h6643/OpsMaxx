@@ -36,3 +36,6 @@ tests/.tmp-cloudexec/
 # The real output goes to resources/bin via scripts/build-addyd.sh.
 sidecar/addyd/addyd
 sidecar/netd/netd
+
+.vscode/
+.workbuddy/

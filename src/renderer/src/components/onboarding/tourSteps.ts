@@ -55,7 +55,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'connections',
     titleKey: 'onboarding.tour.connections.title',
     bodyKey: 'onboarding.tour.connections.body',
-    view: 'connections',
+    view: 'connection-center',
     actionKey: 'onboarding.tour.connections.action'
   },
   {
@@ -103,7 +103,7 @@ export interface FeatureTip extends TourStep {
 export const FEATURE_TIPS: FeatureTip[] = [
   {
     id: 'tip-workspaces',
-    view: 'connections',
+    view: 'connection-center',
     titleKey: 'onboarding.tips.workspaces.title',
     bodyKey: 'onboarding.tips.workspaces.body',
     actionKey: 'onboarding.tips.workspaces.action'
