@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import { join } from 'node:path'
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { atomicWriteFileSync } from './atomicWrite'
@@ -29,6 +29,103 @@ import { VAULT_LOCKED, VAULT_MIN_PASSWORD } from '../../shared/vault'
 // rather than claim main-process confinement it does not have.
 
 const FILE = join(app.getPath('userData'), 'opsmaxx-vault.json')
+
+// Device-bound copy of the derived key, for password-free unlock. SafeStorage
+// is DPAPI on Windows, Keychain on macOS, libsecret on Linux: the wrapping key
+// is tied to the OS user, so another user or a copied config folder cannot use
+// it. This is a deliberate weakening of the "key exists only in memory" model
+// — the whole point of opting out of a master password is that something on
+// this device must be able to reopen the vault on the user's behalf.
+const DEVICE_KEY_FILE = join(app.getPath('userData'), 'opsmaxx-vault-device-key.json')
+
+interface DeviceKeyFile {
+  version: 1
+  key: string
+  salt: string
+}
+
+function readDeviceKey(): DeviceKeyFile | null {
+  try {
+    if (!existsSync(DEVICE_KEY_FILE)) return null
+    return JSON.parse(readFileSync(DEVICE_KEY_FILE, 'utf8')) as DeviceKeyFile
+  } catch {
+    return null
+  }
+}
+
+// Whether this vault has been set up to open without a master password.
+export function vaultDeviceKeyReady(): boolean {
+  return safeStorage.isEncryptionAvailable() && readDeviceKey() !== null
+}
+
+// Store the CURRENTLY-IN-MEMORY key, wrapped by the OS. Called right after a
+// successful password unlock, so the key was obtained by a real authentication
+// and this can never manufacture access the caller did not already have.
+export function vaultRememberDeviceKey(): VaultResult {
+  if (!key || !salt) return { ok: false, error: 'Unlock the vault first.' }
+  if (!safeStorage.isEncryptionAvailable())
+    return { ok: false, error: 'This system has no secure storage available.' }
+  try {
+    const payload: DeviceKeyFile = {
+      version: 1,
+      key: safeStorage.encryptString(key.toString('base64')).toString('base64'),
+      salt: salt.toString('base64')
+    }
+    atomicWriteFileSync(DEVICE_KEY_FILE, JSON.stringify(payload))
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: `Could not save the device unlock key: ${(err as Error).message}` }
+  }
+}
+
+export function vaultForgetDeviceKey(): void {
+  try {
+    if (existsSync(DEVICE_KEY_FILE)) unlinkSync(DEVICE_KEY_FILE)
+  } catch {
+    /* nothing to forget */
+  }
+}
+
+// Silent launch unlock. Tries the device-wrapped key first; the GCM tag still
+// decides, so a stale or tampered key fails exactly as a wrong password would.
+// Returns ok:false with no UI of its own — the renderer keeps asking for a
+// password on that path, which is how a first launch behaves before anyone has
+// typed the master password once.
+export function vaultAutoUnlock(): VaultResult {
+  if (stage === 'open' || stage === 'secured') return { ok: true }
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'No device secure storage.' }
+  const stored = readDeviceKey()
+  if (!stored) return { ok: false, error: 'No device unlock key yet.' }
+  try {
+    const k = Buffer.from(safeStorage.decryptString(Buffer.from(stored.key, 'base64')), 'base64')
+    const s = Buffer.from(stored.salt, 'base64')
+    return vaultUnlockWithKey(k, s)
+  } catch {
+    vaultForgetDeviceKey()
+    return { ok: false, error: 'The device unlock key could not be read.' }
+  }
+}
+
+// The password used only for a freshly created device-managed vault. Nobody
+// ever types it: the device key is remembered immediately after creation, and
+// every later launch opens from that. It exists solely because the file format
+// needs a password to derive the first key.
+const DEVICE_MANAGED_PASSWORD = 'opsmaxx-device-managed-vault'
+
+// Launch entry point. Three cases, in order:
+//   1. already open (or secured) — nothing to do;
+//   2. a vault exists but no device key yet — leave it LOCKED on purpose, so
+//      the renderer asks for the master password exactly once. That successful
+//      unlock is what writes the device key (see the vault:unlock IPC);
+//   3. no vault at all — create one under the built-in password and remember
+//      its key immediately, so a new user is never shown a password prompt.
+export async function vaultBootstrap(): Promise<VaultResult> {
+  const auto = vaultAutoUnlock()
+  if (auto.ok || existsSync(FILE)) return auto
+  const created = await vaultCreate(DEVICE_MANAGED_PASSWORD)
+  if (!created.ok) return created
+  return vaultRememberDeviceKey()
+}
 
 // 128 * N * r = 32 MiB of work per derivation; maxmem must exceed that.
 //

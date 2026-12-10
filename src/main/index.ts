@@ -240,7 +240,12 @@ import {
   vaultChangePassword,
   vaultDestroy,
   vaultDispose,
-  vaultExternalChange
+  vaultExternalChange,
+  vaultBootstrap,
+  vaultAutoUnlock,
+  vaultRememberDeviceKey,
+  vaultForgetDeviceKey,
+  vaultDeviceKeyReady
 } from './services/vault'
 import type { VaultEntry, VaultResult } from '../shared/vault'
 import { VAULT_LOCKED } from '../shared/vault'
@@ -5924,9 +5929,17 @@ const resumeChecksAfterUnlock = (r: { ok: boolean }): { ok: boolean } => {
   return r
 }
 
-ipcMain.handle('vault:unlock', async (_e, password: string) =>
-  resumeChecksAfterUnlock(await vaultUnlock(password))
-)
+ipcMain.handle('vault:unlock', async (_e, password: string) => {
+  const result = await vaultUnlock(password)
+  // Password-free mode: the one successful master-password unlock is the
+  // authentication that authorises wrapping the key with the OS credential
+  // store. From the next launch on, vaultBootstrap opens it silently.
+  if (result.ok) vaultRememberDeviceKey()
+  return resumeChecksAfterUnlock(result)
+})
+// Exposed so the UI can say "this vault opens without a password" and stop
+// presenting the master-password gate as the only way in.
+ipcMain.handle('vault:device-key', () => vaultDeviceKeyReady())
 
 const notifyRenderer = (channel: string, payload?: unknown): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
@@ -5976,7 +5989,11 @@ const lockVaultFully = (): VaultResult => {
  * re-auth back into typing the master password. It goes on the full lock above,
  * where the key it reopens is actually gone.
  */
-setVaultAutoLock(15, () => {
+// Password-free mode: an idle secure would drop the renderer's plaintext and
+// ask for the master password again on the next view — reintroducing exactly
+// the prompt this build removes. Keep the vault open for the whole session;
+// the device-wrapped key still reopens it after a quit or a suspend.
+setVaultAutoLock(0, () => {
   vaultSecure()
   notifyRenderer('vault:secured')
 })
@@ -5990,7 +6007,12 @@ ipcMain.handle('vault:save', (_e, entries: VaultEntry[]) => vaultSave(entries))
 // user to set it up again.
 ipcMain.handle('vault:change-password', async (_e, current: string, next: string) => {
   const result = await vaultChangePassword(current, next)
-  if (result.ok) disableBiometricUnlock()
+  if (result.ok) {
+    disableBiometricUnlock()
+    // The device key was derived from the old password; re-wrap the new one,
+    // otherwise the next launch would fall back to asking for a password.
+    vaultRememberDeviceKey()
+  }
   return result
 })
 ipcMain.handle('vault:destroy', () => {
@@ -5998,6 +6020,9 @@ ipcMain.handle('vault:destroy', () => {
   // behind is dead material on disk.
   disableBiometricUnlock()
   const r = vaultDestroy()
+  // Drop the device-wrapped key too: a stale key for a deleted vault is dead
+  // material, and a freshly created one must not inherit the old key.
+  if (r.ok) vaultForgetDeviceKey()
   // Sync paused for this vault would otherwise wait for an unlock that can no
   // longer happen, until the next launch.
   if (r.ok) addySession.resumeAfterVaultLock()
@@ -6752,6 +6777,14 @@ app.whenReady().then(() => {
   // engine's first sweep sets its watermark to "now" and acts on nothing
   // behind it, so starting it early cannot replay a backlog.
   ruleEngine.start()
+  // Open the vault before any window exists, so the renderer's first status
+  // probe already sees it unlocked and no master-password gate flashes up.
+  // New installs create a device-managed vault here; an existing vault with a
+  // remembered device key reopens silently; one without stays locked for the
+  // single password prompt that then remembers the key.
+  void vaultBootstrap().then((r) => {
+    if (!r.ok) console.log('[vault] deferred to master password:', r.error)
+  })
   createWindow()
   installMenu()
   // A COLD START FROM A LINK on Windows and Linux: the URL is in this
@@ -6849,6 +6882,13 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => {
     historyStore?.recordEvent(SAMPLING_RESUMED, null, { reason: 'wake' })
     void fleetSampler.sampleNow()
+    // Suspend fully locked the vault (key zeroed). In password-free mode the
+    // device key can reopen it silently, so do that on wake — otherwise the
+    // user would be asked for a master password every time the laptop sleeps.
+    if (vaultDeviceKeyReady()) {
+      const r = vaultAutoUnlock()
+      if (r.ok) resumeChecksAfterUnlock(r)
+    }
     // Suspend detached sync with the vault lock. With no vault there is
     // nothing to unlock, so nothing else would ever bring it back; with one,
     // the unlock does, and waking alone must not undo the lock.
