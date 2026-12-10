@@ -648,7 +648,14 @@ const GPU_FALLBACK_FILE = join(app.getPath('userData'), 'gpu-fallback')
 const GPU_RELAUNCH_SWITCH = '--gpu-fallback-relaunch'
 const gpuFallbackArmed = existsSync(GPU_FALLBACK_FILE)
 
-if (gpuFallbackArmed) app.disableHardwareAcceleration()
+if (gpuFallbackArmed) {
+  app.disableHardwareAcceleration()
+  // disableHardwareAcceleration() alone does not stop Chromium from spawning
+  // a GPU process — on a machine whose GPU stack is dead it still launches,
+  // crashes, and drags the whole app down. The switch has to be set before
+  // the process starts; this is the same treatment the WSL branch applies.
+  app.commandLine.appendSwitch('disable-gpu')
+}
 
 // One relaunch per app run, ever: a second crash on an already-armed
 // machine is a real renderer bug, and relaunching for that turns a black
