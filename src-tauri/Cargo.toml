@@ -17,10 +17,35 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["devtools", "tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [features]
 default = []
+
+# Mirror Helix's dev/release profiles. Incremental compilation on Windows MSVC
+# can leave a stale opsmaxx-tauri.exe behind after a Cargo.lock downgrade —
+# `tauri dev` then keeps launching an exe built against webview2-com 0.39
+# (`--skip-read-main-dll`), which crashes StorageService on this WebView2
+# Runtime. Disabling incremental forces a clean relink against 0.38.
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 1
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# WebView2 COM bindings. Must match the "0.38" that tauri 2.11 declares so
+# cargo resolves a single ICoreWebView2Controller type (Helix pins the same).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.38"

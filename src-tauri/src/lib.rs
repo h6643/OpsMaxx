@@ -50,6 +50,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![bridge])
+        .setup(|app| {
+            // Build the main window manually, mirroring Helix exactly. Config
+            // has "create": false. `disable_drag_drop_handler()` is part of
+            // Helix's builder chain.
+            for window_config in app.config().app.windows.iter() {
+                let builder =
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), window_config)?;
+                builder.disable_drag_drop_handler().build()?;
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running OpsMaxx");
 }
