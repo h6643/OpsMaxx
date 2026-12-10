@@ -1,0 +1,26 @@
+[package]
+name = "opsmaxx-tauri"
+default-run = "opsmaxx-tauri"
+version = "0.66.3"
+description = "OpsMaxx — Tauri rewrite of the Electron shell"
+authors = ["ruowu"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "opsmaxx_tauri_lib"
+# Desktop only: rlib is all `tauri dev` / `tauri build` consume. staticlib/cdylib
+# are mobile artifacts and each adds a separate archive+link pass per build.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[features]
+default = []
