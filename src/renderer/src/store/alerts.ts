@@ -15,7 +15,7 @@ import { ERROR_RATE_DEFAULT_THRESHOLD } from '../../../shared/errorRate'
 import { CERT_EXPIRY_DAYS, isCertificateExpiringSoon } from '../../../shared/posture'
 import { EVENT_ALERT_KINDS } from '../../../shared/webhook'
 import type { RunbookNote, RunbookView, RunbooksBridge } from '../../../shared/runbooks'
-import { englishT, type MessageKey, type Translate } from '../../../shared/i18n'
+import { sourceT, type MessageKey, type Translate } from '../../../shared/i18n'
 import { t as tr } from '../lib/i18n'
 import type {
   AlertKind as WebhookAlertKind,
@@ -1350,7 +1350,7 @@ function evaluate(
     kind: WEBHOOK_KIND[kind],
     server: serverName,
     summary:
-      `${serverName}: ${SUBJECT[kind]} ${VALUE_PHRASE[kind](englishT, value)} ` +
+      `${serverName}: ${SUBJECT[kind]} ${VALUE_PHRASE[kind](sourceT, value)} ` +
       `(threshold ${threshold}${UNIT[kind]})`,
     at: new Date(now).toISOString(),
     value: fmt(value),
@@ -1571,7 +1571,7 @@ export function checkStateAlert(
   const quiet = tripped
     ? tr('store.alerts.notify.dampedHappening', { crossings: FLAP_CROSSINGS, hours: dampHours })
     : ''
-  const summary = STATE_WORDS[kind].raised(englishT, who, what)
+  const summary = STATE_WORDS[kind].raised(sourceT, who, what)
   void window.opsmaxx?.notify.show(
     tr('store.alerts.notify.stateTitle', { name: who, label: LABEL[kind] }),
     tr('store.alerts.notify.body', { summary: STATE_WORDS[kind].raised(tr, who, what), quiet })
@@ -1646,7 +1646,7 @@ export function noteAlertEvent(
     return
   }
   const tripped = noteCrossing(k, at)
-  const summary = englishT(EVENT_WORDS[kind], { name: who, detail: what })
+  const summary = sourceT(EVENT_WORDS[kind], { name: who, detail: what })
   const dampHours = Math.round(FLAP_DAMP_MS / 3_600_000)
   void window.opsmaxx?.notify.show(
     tr('store.alerts.notify.stateTitle', { name: who, label: LABEL[kind] }),
@@ -1846,7 +1846,7 @@ export function checkUnitAlerts(serverId: string, serverName: string, units: str
       event: 'raised',
       kind: 'unit-failed',
       server: serverName,
-      summary: failed(englishT),
+      summary: failed(sourceT),
       at: new Date(now).toISOString(),
       units: fresh
     })

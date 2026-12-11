@@ -1,4 +1,4 @@
-import { englishT } from '../../../shared/i18n'
+import { sourceT } from '../../../shared/i18n'
 import { AddyError, type AddySidecar } from './sidecar'
 
 /**
@@ -26,7 +26,7 @@ export const MAILBOX_MAX_AGE_MS = 49 * 60 * 60_000
  *  key, which says nothing about which device wrote it. */
 const LEGACY_PREFIX = Buffer.from('addy-obj-v1\0', 'latin1')
 
-export const LEGACY_MAIL_REASON = englishT('main.addy.mail.legacy')
+export const LEGACY_MAIL_REASON = sourceT('main.addy.mail.legacy')
 
 export function isLegacyMail(sealed: string): boolean {
   // 12 bytes of prefix are exactly the first 16 base64 characters.

@@ -27,11 +27,6 @@ vi.mock('../src/main/services/secrets', () => ({
   }
 }))
 
-vi.mock('../src/main/services/vault', () => ({
-  vaultStatus: () => ({ exists: false, unlocked: false, stage: 'locked', entryCount: 0 }),
-  vaultEntriesForResolve: () => null
-}))
-
 const { credentialShapeForServer, forgetKbAnswer } = await import(
   '../src/main/services/credentialResolver'
 )
@@ -124,7 +119,7 @@ describe('the way out is reachable', () => {
     const modal = read('src/renderer/src/components/connections/AddServerModal.tsx')
     expect(modal).toContain('stored?.savedAnswer')
     expect(modal).toContain("t('connections.addServer.forgetAnswer')")
-    expect(JSON.parse(read('src/shared/locales/en.json'))['connections.addServer.forgetAnswer']).toBe(
+    expect(JSON.parse(read('tests/fixtures/locales/en.json'))['connections.addServer.forgetAnswer']).toBe(
       'Forget saved answer'
     )
   })

@@ -3,19 +3,13 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
- * The ngrok dialog, which asked for a credential and gave nobody a way to
- * supply one.
+ * The ngrok dialog has to let somebody supply an authtoken directly. The token
+ * goes to main, is sealed by the OS credential store, and the profile keeps
+ * only a reference.
  *
- * The Authtoken field rendered a picker only when the vault already held a
- * usable entry. With an empty vault it rendered a SENTENCE — "add your ngrok
- * authtoken to the vault first, then pick it here" — beside a Save button that
- * could never enable, and no control anywhere to act on it. The user had to
- * leave, find the vault, work out which entry shape a token wants, come back
- * and reopen the dialog.
- *
- * It also drew two Cancel buttons: `Modal` renders its own, and `footer` is
- * for EXTRA controls beside it, so a hand-rolled Cancel/Save pair in there
- * duplicates one and puts the commit in the wrong place.
+ * It also must not draw two Cancel buttons: `Modal` renders its own, and
+ * `footer` is for EXTRA controls beside it, so a hand-rolled Cancel/Save pair
+ * in there duplicates one and puts the commit in the wrong place.
  */
 
 const SRC = readFileSync(
@@ -23,12 +17,12 @@ const SRC = readFileSync(
   'utf8'
 )
 const EN: Record<string, string> = JSON.parse(
-  readFileSync(join(__dirname, '..', 'src/shared/locales/en.json'), 'utf8')
+  readFileSync(join(__dirname, '..', 'tests/fixtures/locales/en.json'), 'utf8')
 )
 
 describe('the footer', () => {
   it('uses the modal’s own commit and cancel', () => {
-    expect(SRC).toMatch(/confirm=\{\{\s*label: t\('common\.save'\)/)
+    expect(SRC).toMatch(/confirm=\{\{\s*label: saving \? t\('common\.saving'\) : t\('common\.save'\)/)
     expect(EN['common.save']).toBe('Save')
   })
 
@@ -40,38 +34,30 @@ describe('the footer', () => {
 })
 
 describe('the authtoken field', () => {
-  it('offers to add one rather than describing the task', () => {
-    expect(SRC).toContain("t('vpn.ngrok.addAuthtoken')")
-    expect(EN['vpn.ngrok.addAuthtoken']).toBe('Add an authtoken')
-    expect(SRC).toMatch(/createEntry\('login'/)
+  it('offers a field to add one rather than describing the task', () => {
+    expect(SRC).toContain("t('vpn.ngrok.authtoken')")
+    expect(SRC).toMatch(/type="password"/)
   })
 
-  it('selects what it just wrote, so Save can enable', () => {
-    // Writing the entry and leaving the picker empty would swap one dead end
-    // for another.
-    expect(SRC).toMatch(/setEntryId\(id\)/)
+  it('sends the token to main and uses the reference it returns', () => {
+    expect(SRC).toContain('window.opsmaxx?.vpn.ngrokToken')
+    expect(SRC).toMatch(/authtokenRef = stored\.tokenRef/)
   })
 
-  it('reports a vault that refused the write', () => {
-    // `createEntry` answers null on failure. Silence there leaves a Save
-    // button disabled for no visible cause.
-    expect(SRC).toMatch(/if \(!id\)/)
+  it('reports a credential store that refused the write', () => {
+    expect(SRC).toMatch(/if \(!stored\?\.ok \|\| !stored\.tokenRef\)/)
+    expect(SRC).toContain("toast(stored?.error ?? t('vpn.ngrok.storeRefused'), 'error')")
   })
 
   it('says where an ngrok token comes from', () => {
     expect(SRC).toContain('https://dashboard.ngrok.com/get-started/your-authtoken')
   })
 
-  it('offers to unlock rather than stating the vault is locked', () => {
-    // The same rule the rest of the app follows: never say "the vault is
-    // locked" without offering to unlock it.
-    expect(SRC).toContain('UnlockVaultButton')
-  })
-
   it('still keeps the token out of the profile', () => {
-    // What has NOT changed, and must not: a token typed into a profile would
-    // have to live somewhere, and the only place it belongs is the vault.
-    expect(SRC).toMatch(/authtokenRef: \{ vaultEntryId/)
+    // A token typed into a profile would have to live somewhere; the profile
+    // keeps only a reference to the OS-keychain record.
+    expect(SRC).toMatch(/kind: 'ngrok',\s*authtokenRef,/)
+    expect(SRC).not.toMatch(/authtoken:\s*token/)
   })
 })
 

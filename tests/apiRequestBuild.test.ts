@@ -1,20 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { defaults, type ApiCollectionV2, type HttpRequest, type Row } from '../src/shared/apiModel'
-import type { SecretLookup } from '../src/shared/apiSecrets'
 import { buildGraphQlSpec, buildHttpSpec, buildWsSpec, type BuildCtx } from '../src/shared/apiRequestBuild'
-
-const SECRET = 's3cr3t-value'
-const unlocked: SecretLookup = {
-  unlocked: true,
-  read: ({ entryId, field }) => (entryId === 'gone' ? null : field === 'username' ? 'vault-user' : SECRET)
-}
-const locked: SecretLookup = { unlocked: false, read: () => null }
 
 const row = (key: string, value: string, enabled = true): Row => ({ id: `row_${key}`, enabled, key, value })
 const req = (over: Partial<HttpRequest> = {}): HttpRequest => ({ ...defaults.http(), url: 'https://api.example.test/x', ...over })
 const ctx = (over: Partial<BuildCtx> = {}): BuildCtx => ({
   globals: [],
-  vault: unlocked,
   servers: [
     { id: 'srv_1', name: 'bastion', tags: [], target: { serverId: 'srv_1', host: 'h', port: 22, username: 'u', auth: 'agent' } as never }
   ],
@@ -31,9 +22,9 @@ function ok<T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> {
 }
 
 describe('auth', () => {
-  it('Basic with a vault password is base64(user:secret), and sent shows Basic •••', () => {
-    const r = ok(buildHttpSpec(req({ auth: { type: 'basic', username: 'alice', password: 'vault:e1#password' } }), ctx()))
-    expect(r.spec.headers.Authorization).toBe(`Basic ${btoa(`alice:${SECRET}`)}`)
+  it('Basic is base64(user:password), and sent shows Basic •••', () => {
+    const r = ok(buildHttpSpec(req({ auth: { type: 'basic', username: 'alice', password: 'pw-literal' } }), ctx()))
+    expect(r.spec.headers.Authorization).toBe(`Basic ${btoa('alice:pw-literal')}`)
     expect(r.sent.headers).toContainEqual(['Authorization', 'Basic •••'])
   })
 
@@ -46,8 +37,8 @@ describe('auth', () => {
     expect(header.spec.headers['X-Custom']).toBe('k-literal')
     expect(header.sent.headers).toContainEqual(['X-Custom', '•••'])
 
-    const query = ok(buildHttpSpec(req({ auth: { type: 'apikey', name: 'apiid', value: 'vault:e1#password', in: 'query' } }), ctx()))
-    expect(query.spec.url).toBe(`https://api.example.test/x?apiid=${SECRET}`)
+    const query = ok(buildHttpSpec(req({ auth: { type: 'apikey', name: 'apiid', value: 'k-literal', in: 'query' } }), ctx()))
+    expect(query.spec.url).toBe('https://api.example.test/x?apiid=k-literal')
     expect(query.sent.url).toBe('https://api.example.test/x?apiid=•••')
   })
 
@@ -63,34 +54,27 @@ describe('auth', () => {
   })
 })
 
-describe('the vault rule', () => {
-  it('resolves urlencoded rows but sends a JSON body reference verbatim', () => {
-    const form = ok(buildHttpSpec(req({ method: 'POST', body: { mode: 'urlencoded', rows: [row('pw', 'vault:e1#password'), row('off', 'x', false)] } }), ctx()))
-    expect(text(form.spec.body)).toBe(`pw=${SECRET}`)
-    const json = ok(buildHttpSpec(req({ method: 'POST', body: { mode: 'json', text: '{"p":"vault:x#password"}' } }), ctx()))
-    expect(text(json.spec.body)).toBe('{"p":"vault:x#password"}')
+describe('credentials in the draft', () => {
+  it('encodes structured rows but sends a free-text JSON body verbatim', () => {
+    const form = ok(buildHttpSpec(req({ method: 'POST', body: { mode: 'urlencoded', rows: [row('pw', 'pw-literal'), row('off', 'x', false)] } }), ctx()))
+    expect(text(form.spec.body)).toBe('pw=pw-literal')
+    const json = ok(buildHttpSpec(req({ method: 'POST', body: { mode: 'json', text: '{"p":"pw-literal"}' } }), ctx()))
+    expect(text(json.spec.body)).toBe('{"p":"pw-literal"}')
   })
 
-  it('a locked vault is vault-locked and a missing entry is vault-entry-gone', () => {
-    const r = buildHttpSpec(req({ headers: [row('X-Token', 'vault:e1#password')] }), ctx({ vault: locked }))
-    expect(r).toMatchObject({ ok: false, errorClass: 'vault-locked' })
-    const gone = buildHttpSpec(req({ url: 'https://h/?k=vault:gone#password' }), ctx())
-    expect(gone).toMatchObject({ ok: false, errorClass: 'vault-entry-gone' })
-  })
-
-  it('sent carries no vault value and no sensitive literal', () => {
+  it('sent carries no sensitive literal', () => {
     const r = ok(
       buildHttpSpec(
         req({
           url: 'https://u:pw-literal@api.example.test/x?token=tok-literal&page=1',
-          headers: [row('X-Api-Key', 'key-literal'), row('X-Ref', 'vault:e1#password'), row('Cookie', 'sid=cookie-literal')],
-          auth: { type: 'basic', username: 'vault:e1#username', password: 'vault:e1#password' }
+          headers: [row('X-Api-Key', 'key-literal'), row('Cookie', 'sid=cookie-literal')],
+          auth: { type: 'basic', username: 'alice', password: 'pw-literal' }
         }),
         ctx({ cookieHeader: () => 'jar=jar-literal' })
       )
     )
     const sent = JSON.stringify(r.sent)
-    for (const secret of [SECRET, 'vault-user', 'pw-literal', 'tok-literal', 'key-literal', 'cookie-literal', 'jar-literal']) {
+    for (const secret of ['pw-literal', 'tok-literal', 'key-literal', 'cookie-literal', 'jar-literal']) {
       expect(sent, secret).not.toContain(secret)
     }
     expect(r.sent.url).toBe('https://•••@api.example.test/x?token=•••&page=1')
@@ -177,7 +161,7 @@ describe('body and content type', () => {
           body: {
             mode: 'multipart',
             rows: [
-              { ...row('field', 'vault:e1#password'), kind: 'text' },
+              { ...row('field', 'pw-literal'), kind: 'text' },
               { ...row('up"load', ''), kind: 'file', fileName: 'a.bin' }
             ]
           }
@@ -189,7 +173,7 @@ describe('body and content type', () => {
     const body = text(r.spec.body)
     expect(body.startsWith(`--${boundary}\r\n`)).toBe(true)
     expect(body.endsWith(`--${boundary}--\r\n`)).toBe(true)
-    expect(body).toContain(`name="field"\r\n\r\n${SECRET}\r\n`)
+    expect(body).toContain('name="field"\r\n\r\npw-literal\r\n')
     expect(body).toContain('name="up%22load"; filename="a.bin"')
     expect(body).toContain('FILEBYTES')
     expect(r.sent.bodyBytes).toBe(r.spec.body!.byteLength)
@@ -236,10 +220,10 @@ describe('cookies on an outgoing request', () => {
 describe('WebSocket and GraphQL', () => {
   it('buildWsSpec puts auth on the upgrade and maps the scheme', () => {
     const r = ok(
-      buildWsSpec({ ...defaults.ws(), url: 'https://h/socket', protocols: ['graphql-ws'], auth: { type: 'bearer', token: 'vault:e1#password' } }, ctx())
+      buildWsSpec({ ...defaults.ws(), url: 'https://h/socket', protocols: ['graphql-ws'], auth: { type: 'bearer', token: 'tok-literal' } }, ctx())
     )
-    expect(r.spec).toMatchObject({ url: 'wss://h/socket', protocols: ['graphql-ws'], headers: { Authorization: `Bearer ${SECRET}` } })
-    expect(JSON.stringify(r.sent)).not.toContain(SECRET)
+    expect(r.spec).toMatchObject({ url: 'wss://h/socket', protocols: ['graphql-ws'], headers: { Authorization: 'Bearer tok-literal' } })
+    expect(JSON.stringify(r.sent)).not.toContain('tok-literal')
   })
 
   it('buildGraphQlSpec posts JSON with variables and the operation name', () => {
@@ -258,18 +242,18 @@ describe('WebSocket and GraphQL', () => {
 })
 
 describe('WebSocket subprotocols (finalsec M3)', () => {
-  it('are templated and vault-resolved, never empty, and masked in sent', () => {
+  it('are templated, never empty, and masked in sent', () => {
+    const protocol = 'base64url.bearer.authorization.k8s.io.literal-secret'
     const r = ok(
       buildWsSpec(
-        { ...defaults.ws(), url: 'wss://h/s', protocols: ['graphql-ws', '{{p}}', 'base64url.bearer.authorization.k8s.io.vault:e1#password', '  ', ''] },
+        { ...defaults.ws(), url: 'wss://h/s', protocols: ['graphql-ws', '{{p}}', protocol, '  ', ''] },
         ctx({ globals: [{ id: 'v', key: 'p', value: 'mqtt', enabled: true }] })
       )
     )
-    expect(r.spec.protocols).toEqual(['graphql-ws', 'mqtt', `base64url.bearer.authorization.k8s.io.${SECRET}`])
+    expect(r.spec.protocols).toEqual(['graphql-ws', 'mqtt', protocol])
     const shown = r.sent.headers.find(([k]) => k === 'Sec-WebSocket-Protocol')![1]
-    // References show as written, never resolved.
     expect(shown).toBe('graphql-ws, {{p}}, base64url.bearer.authorization.•••')
-    expect(JSON.stringify(r.sent)).not.toContain(SECRET)
+    expect(JSON.stringify(r.sent)).not.toContain('literal-secret')
   })
 
   it('an unresolved subprotocol stops the build', () => {
@@ -282,18 +266,17 @@ describe('WebSocket subprotocols (finalsec M3)', () => {
 })
 
 describe('the handshake view never shows a resolved subprotocol (finalwire)', () => {
-  it('a {{var}} or vault protocol resolving to a short token shows as its reference', () => {
+  it('a {{var}} resolving to a short token shows as its reference', () => {
     const r = ok(
       buildWsSpec(
-        { ...defaults.ws(), url: 'wss://h/s', protocols: ['{{wsToken}}', 'vault:e1#password', 'x9Tk2'] },
+        { ...defaults.ws(), url: 'wss://h/s', protocols: ['{{wsToken}}', 'x9Tk2'] },
         ctx({ globals: [{ id: 'v', key: 'wsToken', value: 'abc123short', enabled: true }] })
       )
     )
-    expect(r.spec.protocols).toEqual(['abc123short', SECRET, 'x9Tk2'])
+    expect(r.spec.protocols).toEqual(['abc123short', 'x9Tk2'])
     const shown = r.sent.headers.find(([k]) => k === 'Sec-WebSocket-Protocol')![1]
-    expect(shown).toBe('{{wsToken}}, vault:e1#password, x9Tk2')
+    expect(shown).toBe('{{wsToken}}, x9Tk2')
     expect(JSON.stringify(r.sent)).not.toContain('abc123short')
-    expect(JSON.stringify(r.sent)).not.toContain(SECRET)
   })
 })
 

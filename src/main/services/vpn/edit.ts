@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 import type { OpenVpnSpec, VpnProfile, VpnSpec } from '../../../shared/vpn'
-import { isVaultLockedError, resolveVpnSecrets } from '../credentialResolver'
+import { resolveVpnSecrets } from '../credentialResolver'
 import { VpnError, toVpnResult } from './errors'
 import { parseOvpn } from './parsers/ovpn'
-import { stageImportedSecrets } from './vaultBridge'
+import { stageImportedSecrets } from './secretStore'
 import {
   assertEditable,
   ovpnEditChange,
@@ -21,14 +21,14 @@ import {
 // block for a placeholder; the blocks themselves stay HERE, in a map keyed by
 // the edit's own id, and are put back when the edit comes home.
 //
-// WHY THE OLD VAULT ENTRY IS NOT TOUCHED. Committing an edit stages a NEW entry
+// WHY THE OLD KEYCHAIN RECORD IS NOT TOUCHED. Committing an edit stages a NEW record
 // and hands back a new spec, exactly as `vpnCommitImport` does. The renderer
 // saves the profile against the new entry and THEN deletes the old one through
 // the channel that already exists. That order is the whole decision:
 //
-//   * save-then-delete leaves an orphaned vault entry if anything fails in
+//   * save-then-delete leaves an orphaned keychain record if anything fails in
 //     between -- recoverable, invisible, and cleanable later;
-//   * delete-then-save leaves a profile pointing at a vault entry that is gone,
+//   * delete-then-save leaves a profile pointing at a keychain record that is gone,
 //     which is a VPN that cannot connect and a config body nobody has.
 //
 // An abandoned edit therefore leaves an orphan. That is not a hazard this
@@ -37,7 +37,7 @@ import {
 // discovered.
 
 interface EditSession {
-  vaultEntryId: string
+  secretId: string
   blocks: { tag: InlineTag; body: string }[]
   /** What was handed out, so the change summary compares against what the
    *  operator actually saw rather than against the stored body. */
@@ -57,8 +57,7 @@ function sweep(now: number): void {
   }
 }
 
-/** Called when the vault locks. Key material does not outlive the unlock that
- *  made it readable. */
+/** Called when the window is locked or the machine suspends. */
 export function forgetVpnEdits(): void {
   sessions.clear()
 }
@@ -70,7 +69,7 @@ export type VpnEditReadResult =
 /**
  * Hand out the config with every inline block replaced.
  *
- * Takes a whole profile rather than a vault id: reading the body goes through
+ * Takes a whole profile rather than a secret id: reading the body goes through
  * `resolveVpnSecrets`, which is the one place that knows how a ref maps to a
  * vault field, and a second reader here would be a second thing to keep in step.
  */
@@ -87,20 +86,13 @@ export async function vpnEditRead(profile: VpnProfile): Promise<VpnEditReadResul
     const now = Date.now()
     sweep(now)
     sessions.set(editId, {
-      vaultEntryId: (profile.spec as OpenVpnSpec).configRef.vaultEntryId,
+      secretId: (profile.spec as OpenVpnSpec).configRef.secretId,
       blocks,
       redacted: text,
       at: now
     })
     return { ok: true, editId, text, blocks: blocks.map((b) => b.tag) }
   } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before editing a VPN profile — its configuration is stored there.',
-        errorCode: 'vault-locked'
-      }
-    }
     const r = toVpnResult(e)
     return { ok: false, error: r.error ?? 'The configuration could not be read.', errorCode: r.errorCode ?? 'internal' }
   }
@@ -110,11 +102,11 @@ export type VpnEditCommitResult =
   | {
       ok: true
       spec: VpnSpec
-      /** The entry the profile should now point at. */
-      vaultEntryId: string
+      /** The record the profile should now point at. */
+      secretId: string
       /** The entry the caller should delete AFTER it has saved the profile.
        *  Never before: see the header. */
-      replacedVaultEntryId: string
+      replacedSecretId: string
       change: OvpnEditChange
       /** Whatever the sanitiser dropped from the edited file, as at import. */
       stripped: unknown[]
@@ -143,7 +135,7 @@ export async function vpnEditCommit(
         // longer be completed and saying otherwise wastes somebody's work
         // twice.
         error:
-          'This edit has expired or the vault was locked since it started, so its certificates and keys are no longer held. Open the profile and edit it again.',
+          'This edit has expired since it started, so its certificates and keys are no longer held. Open the profile and edit it again.',
         errorCode: 'config-invalid'
       }
     }
@@ -171,20 +163,13 @@ export async function vpnEditCommit(
     return {
       ok: true,
       spec,
-      vaultEntryId: staged.vaultEntryId,
-      replacedVaultEntryId: session.vaultEntryId,
+      secretId: staged.secretId,
+      replacedSecretId: session.secretId,
       change: ovpnEditChange(session.redacted, edited, restored.removed),
       stripped: parsed.stripped,
       warnings: parsed.warnings
     }
   } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before saving this edit — the configuration is stored there.',
-        errorCode: 'vault-locked'
-      }
-    }
     const r = toVpnResult(e)
     return { ok: false, error: r.error ?? 'The edit could not be saved.', errorCode: r.errorCode ?? 'internal' }
   }

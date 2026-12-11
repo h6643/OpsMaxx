@@ -31,7 +31,7 @@ Everything OpsMaxx does, what it replaces, and the shapes of work it was built f
 | **HTTP client** | REST, WebSocket and GraphQL requests sent from this machine, through a server's SSH connection or over a VPN — a service bound to a server's loopback is one request away. Collections, environments with a production confirm, cURL and OpenAPI import, and Copy as cURL with credentials masked. [How to use it](08-user/guides/http-client.md) |
 | **Databases** | PostgreSQL, MySQL, SQL Server, MongoDB, Redis and ClickHouse — with an interactive shell per engine |
 | **Databases over SSH** | Reach a database that is only routable from a bastion |
-| **Vault** | AES-256-GCM encrypted store for URLs, logins, API keys and free-form key/value pairs |
+| **Credentials** | Passwords, SSH keys and API tokens sealed by the operating system's secure store — DPAPI, Keychain or libsecret — with references kept out of synced records |
 | **Workspaces** | Isolated, optionally password-protected spaces per client or environment |
 | **Encrypted backup** | One passphrase-protected file containing everything, portable across machines |
 | **Host key verification** | Trust-on-first-use, with a hard stop when a key changes |
@@ -106,15 +106,16 @@ this is the short version:
 | SFTP browser | **Built in** | Built in | Separate app | Built in | SFTP tab; graphical browser is SecureFX (bundle $129) |
 | SSH tunnels + SOCKS5 | **Yes** | Yes (2 on free tier) | Yes | Yes | Yes |
 | Database client | **PostgreSQL, MySQL, SQL Server, MongoDB, Redis, ClickHouse** | No | No | No | No |
-| Encrypted secrets vault | **Yes, AES-256-GCM** | Password store | No | Local vault; cloud vault on Pro | No |
+| Saved credentials | **Yes, OS keychain** | Password store | No | Local keychain; cloud vault on Pro | No |
 | Live server monitoring | **Yes** | Basic | No | No | No |
 | Rebindable shortcuts | **Every one** | Partial | Partial | Partial | Yes |
 | AI agent integration (MCP) | **Yes, access-group scoped** | No | No | No | No |
 
 Competitor details checked against each vendor's own pricing and product pages on 9 November 2026. "Not documented" means the vendor's pages say nothing either way.
 
-The point of difference is the **database client and the vault**. Every other tool in that table
-sends you to a second application the moment you need to query a table or look up an API key.
+The point of difference is the **database client and the integrated credential store**. Every
+other tool in that table sends you to a second application the moment you need to query a table
+or look up an API key.
 
 ---
 

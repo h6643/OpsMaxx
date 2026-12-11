@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { readFile, writeFile, readdir, stat, unlink, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,6 +13,7 @@ import {
   isStagedPath,
   inspectRemoteBackup,
   listRemoteBackups,
+  machinePassphraseId,
   readTargets,
   runBackupToDestination,
   saveDestinations,
@@ -26,7 +27,6 @@ import {
   dumpableDatabases,
   type SftpIo
 } from '../src/main/services/backupTargets'
-import { vaultCreate, vaultDestroy, vaultDispose, vaultLock, vaultSave } from '../src/main/services/vault'
 import {
   dueDestinations,
   dumpCommand,
@@ -42,7 +42,14 @@ import type {
   SftpBackupDestination
 } from '../src/shared/backup'
 import { minioSkipReason, MINIO_CREDENTIALS, startMinio, stopMinio } from './fixtures/s3/minio'
-import type { VaultEntry } from '../src/shared/vault'
+
+const machinePassphrases = new Map<string, string>()
+vi.mock('../src/main/services/secrets', () => ({
+  getSecret: (id: string) => machinePassphrases.get(id) ?? null,
+  setSecret: (id: string, value: string) => {
+    machinePassphrases.set(id, value)
+  }
+}))
 
 const PASSPHRASE = 'correct-horse-battery'
 const FIXED = new Date('2024-05-06T07:08:09.000Z')
@@ -138,13 +145,11 @@ function cleanUserData(): void {
 }
 
 beforeEach(() => {
-  vaultDispose()
   cleanUserData()
 })
 
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
-  vaultDispose()
 })
 
 // ---------------------------------------------------------------------------
@@ -546,31 +551,18 @@ describe('dueDestinations', () => {
 })
 
 describe('backupTick', () => {
-  async function vaultWith(entries: Partial<VaultEntry>[]): Promise<void> {
-    const created = await vaultCreate('vault-master-pw')
-    expect(created.ok).toBe(true)
-    vaultSave(
-      entries.map((e, i) => ({
-        id: `v${i}`,
-        name: `entry ${i}`,
-        kind: 'key' as const,
-        url: '',
-        username: '',
-        password: '',
-        notes: '',
-        tags: [],
-        fields: [],
-        createdAt: '2024-01-01T00:00:00.000Z',
-        updatedAt: '2024-01-01T00:00:00.000Z',
-        ...e
-      }))
-    )
+  function storePassphrase(value = PASSPHRASE): void {
+    machinePassphrases.set(machinePassphraseId('dest-local'), value)
   }
 
-  it('runs a due destination with the passphrase from the vault', async () => {
+  beforeEach(() => {
+    machinePassphrases.clear()
+  })
+
+  it('runs a due destination with the passphrase from this machine', async () => {
     const dir = temp()
-    await vaultWith([{ id: 'pw', name: 'Backup passphrase', password: PASSPHRASE }])
-    saveDestinations([localDest(dir, { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    storePassphrase()
+    saveDestinations([localDest(dir, { everyHours: 1, passphraseSource: 'machine' })])
 
     const { ran, skipped } = await backupTick(FIXED.getTime(), { now: () => FIXED })
 
@@ -584,25 +576,24 @@ describe('backupTick', () => {
 
   it('says why it skipped a run rather than doing nothing quietly', async () => {
     const dir = temp()
-    await vaultWith([{ id: 'pw', name: 'Backup passphrase', password: PASSPHRASE }])
-    saveDestinations([localDest(dir, { everyHours: 1, passphraseVaultEntryId: 'pw' })])
-    vaultLock()
+    saveDestinations([localDest(dir, { everyHours: 1, passphraseSource: 'machine' })])
 
     const { ran, skipped } = await backupTick(FIXED.getTime(), { now: () => FIXED })
 
     expect(ran).toEqual([])
     expect(skipped).toEqual({
-      'dest-local': 'The passphrase lives in the vault, and the vault is locked.'
+      'dest-local': 'This destination keeps its passphrase on this machine, and none is stored.'
     })
     expect(readdirSync(dir)).toEqual([])
-    // Not marked as attempted: a locked vault clears on its own, and pushing
-    // the next attempt an hour out would turn an hourly backup into a daily one.
+    // Not marked as attempted: storing a passphrase clears the condition, and
+    // pushing the next attempt an hour out would turn an hourly backup into a
+    // daily one.
     expect(readTargets().lastRunAt).toEqual({})
   })
 
   it('marks a failing destination as attempted, so it is not retried every tick', async () => {
-    await vaultWith([{ id: 'pw', name: 'Backup passphrase', password: PASSPHRASE }])
-    saveDestinations([localDest('', { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    storePassphrase()
+    saveDestinations([localDest('', { everyHours: 1, passphraseSource: 'machine' })])
 
     const { ran } = await backupTick(FIXED.getTime(), { now: () => FIXED })
 
@@ -610,50 +601,19 @@ describe('backupTick', () => {
     expect(readTargets().lastRunAt['dest-local']).toBe(FIXED.getTime())
   })
 
-  it('names the vault entry when it holds nothing usable', async () => {
-    await vaultWith([{ id: 'pw', name: 'Backup passphrase', password: 'tiny' }])
-    saveDestinations([localDest(temp(), { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+  it('refuses a stored passphrase that is now too short', async () => {
+    storePassphrase('tiny')
+    saveDestinations([localDest(temp(), { everyHours: 1, passphraseSource: 'machine' })])
 
     const { skipped } = await backupTick(FIXED.getTime(), { now: () => FIXED })
 
-    expect(skipped['dest-local']).toBe(
-      `Vault entry “Backup passphrase” holds a passphrase shorter than ${MIN_PASSPHRASE} characters.`
-    )
+    expect(skipped['dest-local']).toBe(`The stored passphrase is shorter than ${MIN_PASSPHRASE} characters.`)
   })
 
-  it('says so when the destination names no passphrase entry at all', () => {
+  it('says so when there is no stored passphrase at all', () => {
     expect(scheduledPassphrase(localDest('/tmp/x', { everyHours: 1 }))).toEqual({
-      skipped: 'No vault entry is set to hold the passphrase for unattended runs.',
-      // Not `vault-locked`: unlocking would not help, so the status bar must not
-      // offer an unlock that changes nothing. This one needs the editor.
+      skipped: 'This destination keeps its passphrase on this machine, and none is stored.',
       code: 'no-passphrase'
-    })
-  })
-
-  it('says so when there is no vault on this machine', async () => {
-    vaultDestroy()
-    expect(
-      scheduledPassphrase(localDest('/tmp/x', { everyHours: 1, passphraseVaultEntryId: 'pw' }))
-    ).toEqual({
-      skipped: 'The passphrase lives in the vault, and there is no vault on this machine.'
-    })
-  })
-
-  /**
-   * The one skip the status bar acts on, and the reason it carries a code at
-   * all. Persistent Touch ID already stores the vault key across restarts, but
-   * nothing raises it at launch — so the chip offers the unlock, and matching
-   * an English sentence to decide that would be a promise nobody knew they had
-   * to keep.
-   */
-  it('marks a locked vault as the one thing an unlock would fix', async () => {
-    await vaultWith([{ id: 'pw', name: 'Backup passphrase', password: 'long enough' }])
-    vaultLock()
-    expect(
-      scheduledPassphrase(localDest('/tmp/x', { everyHours: 1, passphraseVaultEntryId: 'pw' }))
-    ).toEqual({
-      skipped: 'The passphrase lives in the vault, and the vault is locked.',
-      code: 'vault-locked'
     })
   })
 })
@@ -839,31 +799,9 @@ describe('destinationProblem', () => {
     )
   })
 
-  it('explains why an S3 secret cannot live in settings', () => {
-    const dest: BackupDestination = {
-      id: 's3',
-      name: 'Bucket',
-      kind: 's3',
-      endpoint: 'https://s3.example',
-      region: 'eu-west-1',
-      bucket: 'b',
-      prefix: '',
-      vaultEntryId: '',
-      pathStyle: true,
-      keep: 0,
-      everyHours: 0,
-      restoreTest: true
-    }
-    expect(destinationProblem(dest)).toContain('settings travel inside every backup written here')
-  })
-
-  it('requires a passphrase entry before a schedule can mean anything', () => {
-    expect(destinationProblem(localDest('/tmp/x', { everyHours: 6 }))).toBe(
-      'A scheduled run has nobody to type a passphrase, so it needs a vault entry holding one.'
-    )
-    expect(destinationProblem(localDest('/tmp/x', { everyHours: 6, passphraseVaultEntryId: 'v' }))).toBe(
-      null
-    )
+  it('no longer demands a stored passphrase before a schedule can be saved', () => {
+    expect(destinationProblem(localDest('/tmp/x', { everyHours: 6 }))).toBeNull()
+    expect(destinationProblem(localDest('/tmp/x', { everyHours: 6, passphraseSource: 'machine' }))).toBeNull()
   })
 })
 
@@ -1024,31 +962,16 @@ describe('databaseDumpTarget', () => {
 // ---------------------------------------------------------------------------
 
 describe('a destination that starts failing', () => {
-  async function vaultWithPassphrase(): Promise<void> {
-    await vaultCreate('vault-master-pw')
-    vaultSave([
-      {
-        id: 'pw',
-        name: 'Backup passphrase',
-        kind: 'key',
-        url: '',
-        username: '',
-        password: PASSPHRASE,
-        notes: '',
-        tags: [],
-        fields: [],
-        createdAt: '2024-01-01T00:00:00.000Z',
-        updatedAt: '2024-01-01T00:00:00.000Z'
-      }
-    ])
+  function storePassphrase(): void {
+    machinePassphrases.set(machinePassphraseId('dest-local'), PASSPHRASE)
   }
 
   it('is reported once on the way in, and not on every tick after', async () => {
     // The transition, not the state. An hourly notification about the same
     // broken destination is noise, and noise is how a failing backup becomes
     // one nobody reads.
-    await vaultWithPassphrase()
-    saveDestinations([localDest('', { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    storePassphrase()
+    saveDestinations([localDest('', { everyHours: 1, passphraseSource: 'machine' })])
 
     const first = await backupTick(FIXED.getTime(), { now: () => FIXED })
     expect(first.newlyFailing.map((r) => r.destinationId)).toEqual(['dest-local'])
@@ -1061,24 +984,24 @@ describe('a destination that starts failing', () => {
   })
 
   it('is reported again once it has worked in between', async () => {
-    await vaultWithPassphrase()
+    storePassphrase()
     const dir = temp()
-    saveDestinations([localDest('', { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    saveDestinations([localDest('', { everyHours: 1, passphraseSource: 'machine' })])
     await backupTick(FIXED.getTime(), { now: () => FIXED })
 
     // Fixed, runs, then breaks again.
-    saveDestinations([localDest(dir, { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    saveDestinations([localDest(dir, { everyHours: 1, passphraseSource: 'machine' })])
     const fixed = await backupTick(FIXED.getTime() + 3600_000, { now: () => FIXED })
     expect(fixed.ran[0].ok).toBe(true)
 
-    saveDestinations([localDest('', { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    saveDestinations([localDest('', { everyHours: 1, passphraseSource: 'machine' })])
     const broken = await backupTick(FIXED.getTime() + 7200_000, { now: () => FIXED })
     expect(broken.newlyFailing.map((r) => r.destinationId)).toEqual(['dest-local'])
   })
 
   it('never raises one for a run that worked', async () => {
-    await vaultWithPassphrase()
-    saveDestinations([localDest(temp(), { everyHours: 1, passphraseVaultEntryId: 'pw' })])
+    storePassphrase()
+    saveDestinations([localDest(temp(), { everyHours: 1, passphraseSource: 'machine' })])
     const { ran, newlyFailing } = await backupTick(FIXED.getTime(), { now: () => FIXED })
     expect(ran[0].ok).toBe(true)
     expect(newlyFailing).toEqual([])
@@ -1164,7 +1087,7 @@ describe.skipIf(S3_RUN_SKIP !== null)(
         region: 'us-east-1',
         bucket: BUCKET,
         prefix: `run-${counter}`,
-        vaultEntryId: 'vault-1',
+        secretId: 'cred-s3',
         pathStyle: true,
         keep: 0,
         everyHours: 0,

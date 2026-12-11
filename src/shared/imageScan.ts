@@ -30,7 +30,7 @@
 //     Trivy also warns `Using severities from other vendors for some
 //     vulnerabilities` -- the severities are not all the distribution's own.
 
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 
 export type ScanSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN'
 
@@ -45,7 +45,7 @@ export const SCAN_SEVERITIES: readonly ScanSeverity[] = [
 const SEVERITY = new Set<string>(SCAN_SEVERITIES)
 
 /** Named in the roadmap row, never measured, therefore never parsed. */
-export const SCANNER_UNMEASURED = englishT('shared.imageScan.scannerUnmeasured')
+export const SCANNER_UNMEASURED = sourceT('shared.imageScan.scannerUnmeasured')
 
 /**
  * The read.

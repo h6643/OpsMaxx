@@ -246,7 +246,7 @@ describe('the list survives a restart of the app', () => {
 describe('a stored env secret is never rendered and never logged', () => {
   const secretDraft = draft({
     name: 'API',
-    env: [{ key: 'DB_URL', kind: 'vault', vaultEntryId: 'v-1', slot: 'password' }],
+    env: [{ key: 'DB_URL', kind: 'secret', secretId: 'v-1', slot: 'password' }],
     readiness: { kind: 'spawned' }
   })
 
@@ -291,12 +291,12 @@ describe('a stored env secret is never rendered and never logged', () => {
     expect(text).toContain('[REDACTED]')
   })
 
-  it('refuses to start at all when the vault is locked, rather than starting it half-configured', async () => {
+  it('refuses to start at all when the secret is unavailable, rather than starting it half-configured', async () => {
     // "It started and then could not reach the database" is a worse answer
-    // than "the vault is locked", and a half-populated environment is the kind
+    // than "the secret is missing", and a half-populated environment is the kind
     // of failure people debug for an hour.
     const { service } = makeService({
-      resolveSecret: () => ({ ok: false, reason: 'vault-locked' })
+      resolveSecret: () => ({ ok: false, reason: 'credential-missing' })
     })
     const created = service.create(secretDraft)
     const status = await service.start(created!.id)
@@ -304,7 +304,7 @@ describe('a stored env secret is never rendered and never logged', () => {
     expect(spawns).toEqual([])
     expect(status?.state).toBe('failed')
     expect(status?.error).toBe(
-      'The vault is locked, so DB_URL could not be read. Unlock it and start this again.'
+      'The secret for DB_URL is missing, so this process was not started.'
     )
   })
 })

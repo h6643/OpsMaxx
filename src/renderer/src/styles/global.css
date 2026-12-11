@@ -3,7 +3,6 @@
 @import '../components/monitor/changelog.css';
 @import '../components/addy/addy.css';
 @import '../components/sshAgent/agent.css';
-@import '../components/vault/bitwardenImport.css';
 @import '../components/monitor/capacity.css';
 
 /* ============================= Reset ============================= */
@@ -3240,41 +3239,7 @@ body:has(.palette-scrim) .toasts:not(.in-slot) {
   font-weight: 600;
 }
 
-/* ================================== Vault ================================= */
-.vault-gate {
-  display: grid;
-  place-items: center;
-  padding: var(--sp-4);
-}
-.vault-gate-card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--r-lg, 10px);
-  padding: 24px;
-  text-align: center;
-}
-.vault-gate-card h2 {
-  margin: 10px 0 6px;
-  font-size: var(--fs-title);
-}
-.vault-gate-card p {
-  font-size: var(--fs-body);
-  line-height: 1.5;
-  margin-bottom: 14px;
-}
-.vault-gate-icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin: 0 auto;
-  border-radius: 50%;
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-}
-.vault-error {
+.form-error {
   color: var(--danger);
   background: var(--danger-soft);
   border-radius: var(--r-sm);
@@ -3282,39 +3247,10 @@ body:has(.palette-scrim) .toasts:not(.in-slot) {
   font-size: var(--fs-body);
   margin-top: 8px;
 }
-.vault-panel {
+.workspace-panel {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-panel);
-}
-.vault-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-}
-.vault-label {
-  width: 82px;
-  flex: none;
-  font-size: var(--fs-body);
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.vault-section-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  font-size: var(--fs-body);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
 }
 
 /* ============================ Backup & restore ============================ */
@@ -3973,24 +3909,6 @@ body:has(.palette-scrim) .toasts:not(.in-slot) {
   color: var(--text-muted);
   padding-top: var(--sp-2);
   max-width: 68ch;
-}
-
-/* One-time offer to enable biometric unlock, shown after a password unlock.
-   Sits above the entry list rather than in a dialog: it is an offer, not a
-   question that has to be answered before the vault can be used. */
-.vault-bio-offer {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 12px 16px 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
-}
-.vault-bio-offer .s-desc {
-  margin-top: 2px;
-  max-width: 62ch;
 }
 
 /* The same shape as the biometric offer above, and for the same kind of thing:
@@ -5435,28 +5353,6 @@ body:has(.palette-scrim) .toasts:not(.in-slot) {
   max-width: 46ch;
   font-size: var(--fs-sm);
   line-height: 1.5;
-}
-
-/* The vault's password requirements, shown while they are being typed
-   against. Previously the minimum lived only in the placeholder, which
-   vanishes as soon as there is a character in the field — so the rule was
-   visible only while it could not yet have been broken. */
-.vault-rules {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.vault-rule {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-  color: var(--text-faint);
-}
-/* Nothing here goes red: a requirement not yet reached is not an error, and
-   colouring it as one makes filling in a form feel like failing at it. */
-.vault-rule.met {
-  color: var(--ok);
 }
 
 /* "Check now" and what it did. The result sits beside the button rather than

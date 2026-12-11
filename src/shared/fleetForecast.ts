@@ -25,7 +25,7 @@
 
 import type { CapacityMetric, CapacityReport, Forecast, RefusalReason, Trend } from './capacity'
 import { formatBytes } from './bytesForecast'
-import { englishT, st, type MessageKey } from './i18n'
+import { sourceT, st, type MessageKey } from './i18n'
 
 export interface FleetForecastInput {
   hostId: string
@@ -69,7 +69,7 @@ const METRIC_KEY: Record<CapacityMetric, MessageKey> = {
 // The digest below is for an agent and stays English; the rows and headline
 // are for the screen and follow the user's language. Both read the same keys.
 const METRIC_WORD = Object.fromEntries(
-  Object.entries(METRIC_KEY).map(([m, k]) => [m, englishT(k)])
+  Object.entries(METRIC_KEY).map(([m, k]) => [m, sourceT(k)])
 ) as Record<CapacityMetric, string>
 
 /**
@@ -96,7 +96,7 @@ const REFUSAL_KEY: Record<RefusalReason, MessageKey> = {
 }
 
 export const FORECAST_REFUSAL_WORDS = Object.fromEntries(
-  Object.entries(REFUSAL_KEY).map(([r, k]) => [r, englishT(k)])
+  Object.entries(REFUSAL_KEY).map(([r, k]) => [r, sourceT(k)])
 ) as Record<RefusalReason, string>
 
 /**

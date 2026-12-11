@@ -66,7 +66,7 @@ describe('a plain profile', () => {
     expect(r.secrets?.privateKey).toBeTruthy()
     expect(JSON.stringify(spec)).not.toContain(r.secrets?.privateKey as string)
     expect(spec.privateKeyRef.field).toBe('privateKey')
-    expect(spec.privateKeyRef.vaultEntryId).toBe('')
+    expect(spec.privateKeyRef.secretId).toBe('')
   })
 
   it('carries addresses, DNS, MTU, preshared keys and keepalive', () => {
@@ -80,7 +80,7 @@ describe('a plain profile', () => {
 
     const pub = spec.peers[0].publicKey
     expect(spec.peers[0].presharedKeyRef).toEqual({
-      vaultEntryId: '',
+      secretId: '',
       field: 'presharedKey',
       fieldKey: pub
     })

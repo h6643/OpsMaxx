@@ -41,12 +41,14 @@ describe('the applied-collections handler', () => {
     expect(onAppliedBody()).toMatch(/vpnProfilesExternalChange\(\)/)
   })
 
-  it('still tells the vault and the env registry', () => {
-    // The precedent this follows, and a guard against the new line arriving by
-    // way of deleting one of them.
+  it('still tells the env registry', () => {
+    // The precedent the vpns line follows, and a guard against that line arriving
+    // by way of deleting this one. The vault's half used to sit here too: it
+    // was a synced collection, so a pull had to tell its reader about a changed
+    // file. It no longer syncs, so nothing tells anything — and with it, the
+    // only caller of vaultExternalChange, which is why that call went away.
     const body = onAppliedBody()
     expect(body).toMatch(/collections\.includes\('env'\)[\s\S]*envSecretsExternalChange\(\)/)
-    expect(body).toMatch(/collections\.includes\('vault'\)[\s\S]*vaultExternalChange\(\)/)
   })
 
   it('imports the reconcile from the manager rather than redeclaring it', () => {

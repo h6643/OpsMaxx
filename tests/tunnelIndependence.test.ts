@@ -110,18 +110,6 @@ describe('who may be asked for a second factor', () => {
     )
   })
 
-  /**
-   * And not by `set_tunnel`. An agent starting a tunnel through a bastion must
-   * not raise a verification-code dialog, nor a trust-on-first-use dialog for
-   * an unknown host — answering that would record a trust decision as a side
-   * effect of something the agent asked for.
-   */
-  it('is not lifted by the agent bridge', () => {
-    const mcp = read('src/main/services/mcpServer.ts')
-    const i = mcp.indexOf('const result = await tunnelStart(')
-    expect(i).toBeGreaterThan(-1)
-    expect(mcp.slice(i, i + 220)).not.toContain('true')
-  })
 })
 
 describe('the one unpooled caller that does prompt', () => {

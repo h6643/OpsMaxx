@@ -12,7 +12,7 @@ import {
 import { VpnError } from '../src/main/services/vpn/errors'
 
 const ref = (fieldKey?: string): VpnSecretRef => ({
-  vaultEntryId: 'vault-entry-1',
+  secretId: 'vault-entry-1',
   field: fieldKey ? 'proxySecretKey' : 'token',
   ...(fieldKey ? { fieldKey } : {})
 })

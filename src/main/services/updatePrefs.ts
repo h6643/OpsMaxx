@@ -56,7 +56,7 @@ function read(): UpdatePrefs {
   return { ...DEFAULT_UPDATE_PREFS }
 }
 
-// Temp-then-rename with mode 0o600, matching store.ts/vault.ts/policyStore.ts.
+// Temp-then-rename with mode 0o600, matching store.ts/policyStore.ts.
 // No backup copy though: unlike the server list, a lost prefs file costs the
 // user four toggles, so the extra write per save is not worth it.
 function write(prefs: UpdatePrefs): void {

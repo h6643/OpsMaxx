@@ -19,7 +19,6 @@ const CONN: CicdConnection = {
   name: 'Platform',
   provider: 'github',
   baseUrl: 'https://github.example.com',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true
 }

@@ -54,7 +54,7 @@ import { DRIFT_FACT_PREFIX, driftToFacts } from './drift'
 //
 // What is new is the failure posture. This runs unattended, so anything that
 // would produce an error every interval forever has to stop the loop instead:
-// see `vault-locked` below.
+// see `credential-unavailable` below.
 
 type Sampler = (key: string, cfg: FleetTarget['cfg']) => Promise<{ ok: boolean; data?: unknown; error?: string; notDialled?: true }>
 
@@ -398,11 +398,9 @@ export interface FleetSamplerDeps {
    * Per-target, replacing a per-app boolean. Sweeping a target whose credential
    * cannot be read produces one failure per interval forever, plus an audit
    * entry each, so it is skipped rather than attempted — but the old version
-   * asked the question about the whole app, so one server referencing a locked
-   * vault stopped every OTHER server being sampled, including the ones whose
-   * password sits in the OS keychain and would have resolved fine. The vault is
-   * where a credential belongs, which made the old gate punish the recommended
-   * choice hardest.
+   * asked the question about the whole app, so one broken secret reference
+   * stopped every OTHER server being sampled, including the ones whose
+   * password sat in the OS keychain and would have resolved fine.
    */
   credentialReady: (serverId: string) => boolean
   /**
@@ -883,17 +881,17 @@ export class FleetSampler {
     const blocked = this.blockedCount()
     const base = {
       targetCount: this.cfg.targets.length,
-      vaultBlockedCount: blocked,
+      credentialBlockedCount: blocked,
       lastSweepAt: this.lastSweepAt,
       lastSweepMs: this.lastSweepMs
     }
     if (!this.cfg.enabled) return { running: false, idleReason: 'disabled', ...base }
     if (this.cfg.targets.length === 0) return { running: false, idleReason: 'no-targets', ...base }
-    // `vault-locked` now means what it says: EVERY target is blocked. It used
-    // to mean "the vault is shut", which the status bar rendered as "Checks
-    // paused" even when most of the estate was still perfectly sampleable.
+    // `credential-unavailable` means EVERY target is blocked. It used to mean
+    // one shared secret store was shut, which the status bar rendered as
+    // "Checks paused" even when most of the estate was still sampleable.
     if (blocked === this.cfg.targets.length) {
-      return { running: false, idleReason: 'vault-locked', ...base }
+      return { running: false, idleReason: 'credential-unavailable', ...base }
     }
     // Derived from the loop, not from the config. status() used to say
     // `running: true` whenever the settings said so, which is exactly what let

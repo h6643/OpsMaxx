@@ -32,9 +32,9 @@ export interface ConflictDeps {
  * a counter of the winner's plus one, which is exactly the number the
  * resolution is written at. So the relay could hand a copy the user had just
  * rejected back as the resolution, and every device would open it and adopt
- * it. Under its own label it cannot open as `vault`, and nothing sealed as
- * `vault` opens as a conflict copy. The relay still files the copy under the
- * plain name (`POST /v1/obj/vault/conflict`); only the sealing differs.
+ * it. Under its own label it cannot open as the collection, and nothing sealed
+ * as the collection opens as a conflict copy. The relay still files the copy
+ * under the plain name; only the sealing differs.
  *
  * Collection names are not validated by the sidecar or the protocol -- the
  * label is a length-prefixed string in the AAD, which is how `clipboard:<peer>`
@@ -50,8 +50,8 @@ export function conflictLabel(name: string): string {
  * What goes INSIDE a conflict copy's sealed plaintext, around the payload.
  *
  * The relay's `device` and `createdAt` are its own word -- unauthenticated,
- * and the chooser's only basis for a vault, which cannot be shown. So the
- * writer and the time travel sealed, where only a holder of the current epoch
+ * and the chooser's only basis when a blob cannot be shown. So the writer and
+ * the time travel are sealed, where only a holder of the current epoch
  * key can have put them. That is a member of the account as it stands, not a
  * signature by one particular device: a member can claim another member's
  * name, the relay and a removed device cannot claim anything.
@@ -155,7 +155,7 @@ export async function listConflicts(deps: ConflictDeps): Promise<ConflictCopy[]>
         // A LEGACY COPY, kept by OpsMaxx 0.59.0 under the collection's own
         // label -- which makes it indistinguishable from any archived copy of
         // the real object. So it is opened at this device's floor, not 0: the
-        // relay could otherwise list last month's vault as a "conflict" and
+        // relay could otherwise list last month's copy as a "conflict" and
         // one click would reinstate it. A genuine legacy copy older than the
         // floor is refused and shown as one that cannot be opened, which is
         // the safe failure. Who and when stay the relay's, and say so.

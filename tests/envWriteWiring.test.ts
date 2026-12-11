@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { ComposeReader } from '../src/main/services/compose'
 
 // The wiring, and the boundary it exists to hold: a `.env` value comes out of
-// the vault in MAIN, goes onto the host, and never travels back or sideways.
+// the secret store in MAIN, goes onto the host, and never travels back or
+// sideways.
 //
 // The escaping and planning are covered in `envWrite.test.ts` against a
 // recorded measurement. What is asserted here is where the value is allowed to
@@ -142,18 +143,18 @@ describe('where the value is allowed to be', () => {
   it('gives the preload a method with no parameter that could hold a value', () => {
     const pre = src('../src/preload/index.ts')
     const fn = pre.slice(pre.indexOf('writeEnvValue: ('), pre.indexOf("invoke('compose:write-env-value'"))
-    expect(fn).toContain('vaultEntryId')
+    expect(fn).toContain('secretId')
     expect(fn).not.toMatch(/\bvalue\s*:\s*string/)
   })
 
   // The renderer sends an id; main is where the secret exists.
-  it('resolves the vault in main, in the handler', () => {
+  it('resolves the stored secret in main, in the handler', () => {
     const main = src('../src/main/index.ts')
     const handler = main.slice(
       main.indexOf("ipcMain.handle(\n  'compose:write-env-value'"),
       main.indexOf('// ---- What is scheduled across the estate ----')
     )
-    expect(handler).toContain('resolveVaultField(ref)')
+    expect(handler).toContain('resolveStoredSecretField(ref)')
     expect(handler).toContain('registerEnvSecret(')
   })
 
@@ -171,10 +172,10 @@ describe('where the value is allowed to be', () => {
   })
 
   // The reader is handed a resolved value, exactly as `dbSampler` is handed
-  // resolved configs: the vault-shaped decisions stay in one place.
-  it('does not let the compose reader reach the vault', () => {
+  // resolved configs: the secret-shaped decisions stay in one place.
+  it('does not let the compose reader reach the secret store', () => {
     const svc = src('../src/main/services/compose.ts')
-    expect(svc).not.toMatch(/vaultEntry|resolveVaultField|vaultList/)
+    expect(svc).not.toMatch(/secretId|resolveStoredSecretField|readSecretField/)
   })
 
   // A value written onto a host must be scrubbed from that host's own output,
@@ -184,7 +185,7 @@ describe('where the value is allowed to be', () => {
     expect(cr).toContain('envSecretValuesForServer(serverId)')
     const reg = src('../src/main/services/envSecretRegistry.ts')
     // A reference, never a value: a plaintext copy on disk to improve an
-    // output filter would be the vault leaking to make redaction nicer.
+    // output filter would leak the secret to make redaction nicer.
     expect(reg).toContain('WHAT IS STORED IS A REFERENCE, NEVER A VALUE')
     expect(reg).not.toMatch(/\bvalue\s*:\s*string/)
   })

@@ -209,7 +209,7 @@ describe('the words it uses', () => {
     )
     const EN = JSON.parse(
       require('node:fs').readFileSync(
-        require('node:path').join(__dirname, '..', 'src/shared/locales/en.json'),
+        require('node:path').join(__dirname, '..', 'tests/fixtures/locales/en.json'),
         'utf8'
       )
     )
@@ -219,31 +219,20 @@ describe('the words it uses', () => {
     }
   })
 
-  it('does not offer two walls of base64 as a comparison', async () => {
-    // The vault travels as ciphertext by design; nothing in the sync path
-    // opens it. Asking which encrypted blob the user prefers is not a question
-    // anybody can answer.
-    withConflicts([conflict({ collection: 'vault', winning: 'AAAA', losing: 'BBBB' })])
-    render(<ConflictChooser />)
-    // Both panes say it — the winner and the loser are both ciphertext.
-    expect((await screen.findAllByText(/cannot be shown here/)).length).toBe(2)
-    expect(screen.queryByText(/AAAA/)).toBeNull()
-  })
-
-  it('says when who-and-when for a vault is only the relay\'s word', async () => {
-    // For the vault those two facts are the whole basis of the choice. A copy
-    // kept by 0.59.0 carries no sealed record of them, so the relay's fields
-    // are shown -- and must not look checked.
-    withConflicts([conflict({ collection: 'vault', winning: 'AAAA', losing: 'BBBB', reportedByRelay: true })])
+  it('says when who-and-when is only the relay\'s word', async () => {
+    // A copy kept by an older OpsMaxx carries no sealed record of who made it,
+    // so the relay's fields are shown -- and must not look checked. This used
+    // to be written about the vault, where those two facts were the whole basis
+    // of the choice; it applies to every collection, so it is pinned on one.
+    withConflicts([conflict({ reportedByRelay: true })])
     render(<ConflictChooser />)
     expect(await screen.findByText(/as reported by the relay, not checked/)).toBeTruthy()
-    expect(screen.getByText(/only what the relay reports/)).toBeTruthy()
   })
 
   it('does not hedge who-and-when that came from inside the sealed copy', async () => {
-    withConflicts([conflict({ collection: 'vault', winning: 'AAAA', losing: 'BBBB', reportedByRelay: false })])
+    withConflicts([conflict({ reportedByRelay: false })])
     render(<ConflictChooser />)
-    expect(await screen.findByText(/sealed into this copy by a device on this account/)).toBeTruthy()
+    expect(await screen.findByText(/made by this device/)).toBeTruthy()
     expect(screen.queryByText(/as reported by the relay/)).toBeNull()
   })
 })

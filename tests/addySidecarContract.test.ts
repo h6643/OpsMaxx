@@ -61,7 +61,7 @@ describe('the load request matches what the sidecar requires', () => {
     )
     // The sentence is a catalog key now; what it says is checked in English.
     const key = body.match(/'(main\.addy\.[\w.]+)'/)?.[1] ?? ''
-    const en = JSON.parse(readFileSync(join(__dirname, '../src/shared/locales/en.json'), 'utf8'))
+    const en = JSON.parse(readFileSync(join(__dirname, './fixtures/locales/en.json'), 'utf8'))
     expect(en[key] ?? '', 'the guard does not say what to do about it').toMatch(/twelve-word|pair it again/)
   })
 })

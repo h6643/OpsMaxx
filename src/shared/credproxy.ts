@@ -56,7 +56,7 @@
 // forwards what it does not recognise is an open relay, and one sitting on
 // loopback with a credential attached is an open relay that pays.
 
-import { englishT, st, type MessageKey, type Translate } from './i18n'
+import { sourceT, st, type MessageKey, type Translate } from './i18n'
 
 /** The header a caller proves itself with. See CRED_PROXY_TOKEN_NOTE. */
 export const CRED_PROXY_TOKEN_HEADER = 'x-opsmaxx-proxy-token'
@@ -69,12 +69,12 @@ export const DEFAULT_CRED_PROXY_PORT = 5178
  *  window. */
 export const CRED_PROXY_TOKEN_NOTE_KEY: MessageKey = 'shared.credproxy.tokenNote'
 /** English, fixed at import. A screen renders `t(CRED_PROXY_TOKEN_NOTE_KEY)`. */
-export const CRED_PROXY_TOKEN_NOTE = englishT(CRED_PROXY_TOKEN_NOTE_KEY)
+export const CRED_PROXY_TOKEN_NOTE = sourceT(CRED_PROXY_TOKEN_NOTE_KEY)
 
 /** Why loopback alone is not an authorisation. */
 export const CRED_PROXY_LOOPBACK_NOTE_KEY: MessageKey = 'shared.credproxy.loopbackNote'
 /** English, fixed at import. A screen renders `t(CRED_PROXY_LOOPBACK_NOTE_KEY)`. */
-export const CRED_PROXY_LOOPBACK_NOTE = englishT(CRED_PROXY_LOOPBACK_NOTE_KEY)
+export const CRED_PROXY_LOOPBACK_NOTE = sourceT(CRED_PROXY_LOOPBACK_NOTE_KEY)
 
 // --------------------------------------------------------------------- rules
 
@@ -87,12 +87,11 @@ export interface CredProxyInjection {
   name?: string
 }
 
-/** Which slot of a vault entry holds the key. `field` reads a named custom
- *  field, which is where an entry that carries several keys keeps them. */
+/** Which slot of a keychain record holds the key. */
 export type CredProxySlot = 'password' | 'privateKey' | 'username' | 'field'
 
 export interface CredProxyCredentialRef {
-  vaultEntryId: string
+  secretId: string
   slot: CredProxySlot
   /** Required when `slot` is `field`. */
   fieldKey?: string
@@ -126,7 +125,6 @@ export type CredProxyOutcome =
   | 'token-expired'
   | 'token-revoked'
   | 'not-loopback'
-  | 'vault-locked'
   | 'credential-missing'
   | 'upstream-failed'
 
@@ -153,17 +151,11 @@ export const REFUSAL_REASONS: Record<Exclude<CredProxyOutcome, 'forwarded'>, str
     'Missing or wrong client token. Copy the token from OpsMaxx’s API credential proxy ' +
     `settings and send it as ${CRED_PROXY_TOKEN_HEADER}.`,
   'not-loopback': 'This proxy accepts connections from this machine only.',
-  'vault-locked':
-    'The vault is locked, so the credential for that rule could not be read. The request was ' +
-    'parked, not sent — an unauthenticated request would have failed at the far end and looked ' +
-    'like a permissions problem there.',
   'credential-missing':
-    'The rule points at a vault entry or field that no longer holds anything. Nothing was sent.',
+    'The rule points at a stored secret or field that no longer holds anything. Nothing was sent.',
   'upstream-failed': 'The upstream could not be reached.'
 }
 
-/** Status codes. `vault-locked` is 409 rather than 401/403: nothing is wrong
- *  with the caller or the rule, the machine is in a state the user resolves. */
 export const REFUSAL_STATUS: Record<Exclude<CredProxyOutcome, 'forwarded'>, number> = {
   'not-a-target': 400,
   'unsupported-scheme': 400,
@@ -176,7 +168,6 @@ export const REFUSAL_STATUS: Record<Exclude<CredProxyOutcome, 'forwarded'>, numb
   'token-expired': 401,
   'token-revoked': 401,
   'not-loopback': 403,
-  'vault-locked': 409,
   'credential-missing': 409,
   'upstream-failed': 502
 }
@@ -364,8 +355,8 @@ export function sanitiseRule(raw: unknown): CredProxyRule | null {
     string,
     unknown
   >
-  const vaultEntryId = str(cred.vaultEntryId).trim()
-  if (vaultEntryId === '') return null
+  const secretId = str(cred.secretId).trim()
+  if (secretId === '') return null
   const slot = SLOTS.find((s) => s === cred.slot) ?? 'password'
   const fieldKey = str(cred.fieldKey).trim()
   if (slot === 'field' && fieldKey === '') return null
@@ -384,7 +375,7 @@ export function sanitiseRule(raw: unknown): CredProxyRule | null {
     id: id.slice(0, 64),
     name: (str(r.name).trim() || origin).slice(0, 80),
     origin,
-    credential: slot === 'field' ? { vaultEntryId, slot, fieldKey } : { vaultEntryId, slot },
+    credential: slot === 'field' ? { secretId, slot, fieldKey } : { secretId, slot },
     injection,
     // Absent means enabled: a rule written before this field existed is one the
     // user created on purpose. Only an explicit `false` switches it off.
@@ -462,13 +453,13 @@ export interface CredProxyStatus {
   ruleCount: number
   error?: string
   /** Set when a call could not be made because the credential could not be
-   *  read — the vault is locked, or the entry is gone.
+   *  read — the record is gone or malformed.
    *
    *  It is a STATE, not a per-request error, because that is the difference
-   *  between an operator seeing "the vault is locked, 14 calls parked since
+   *  between an operator seeing "the credential is missing, 14 calls parked since
    *  09:12" once and seeing fourteen unrelated-looking failures. Cleared by
    *  the next call that resolves. */
-  parked?: { reason: 'vault-locked' | 'credential-missing'; since: string; calls: number }
+  parked?: { reason: 'credential-missing'; since: string; calls: number }
 }
 
 /** The base URL a caller points at, built once so the panel and the docs

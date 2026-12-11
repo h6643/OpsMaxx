@@ -20,7 +20,6 @@ const CONNECTION: CicdConnection = {
   provider: 'jenkins',
   baseUrl: 'https://ci.example.internal',
   username: 'zeeshan',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true
 }
@@ -42,11 +41,6 @@ const pipeline = (): CicdPipeline => ({
 
 vi.mock('../src/main/services/store', () => ({
   loadData: () => ({ cicdConnections: [CONNECTION] })
-}))
-
-vi.mock('../src/main/services/vault', () => ({
-  vaultList: () => ({ ok: true, entries: [] }),
-  vaultSave: () => ({ ok: true })
 }))
 
 vi.mock('../src/main/services/cicd/service', () => ({

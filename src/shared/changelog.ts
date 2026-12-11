@@ -48,7 +48,7 @@
 // then say what state it is in — never describe a capability from the switch
 // that requests it.
 
-import { englishT, st, type MessageKey, translatedTable } from './i18n'
+import { sourceT, st, type MessageKey, translatedTable } from './i18n'
 
 export const CHANGELOG_SOURCES = ['local-shell', 'approvals', 'agent-audit', 'history'] as const
 export type ChangeLogSource = (typeof CHANGELOG_SOURCES)[number]
@@ -302,10 +302,10 @@ export const CHANGELOG_SWITCH_ON_KEY: MessageKey = 'shared.changelog.switchOn'
 export const CHANGELOG_SWITCH_OFF_KEY: MessageKey = 'shared.changelog.switchOff'
 
 /** English, fixed at import. A screen renders `t(CHANGELOG_SWITCH_ON_KEY)`. */
-export const CHANGELOG_SWITCH_ON = englishT(CHANGELOG_SWITCH_ON_KEY)
+export const CHANGELOG_SWITCH_ON = sourceT(CHANGELOG_SWITCH_ON_KEY)
 
 /** English, fixed at import. A screen renders `t(CHANGELOG_SWITCH_OFF_KEY)`. */
-export const CHANGELOG_SWITCH_OFF = englishT(CHANGELOG_SWITCH_OFF_KEY)
+export const CHANGELOG_SWITCH_OFF = sourceT(CHANGELOG_SWITCH_OFF_KEY)
 
 // ---------------------------------------------------------------------------
 // The page, and the bridge that carries it

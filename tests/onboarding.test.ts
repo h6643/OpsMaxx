@@ -7,7 +7,7 @@ import {
   walkthroughFor
 } from '../src/renderer/src/components/onboarding/tourSteps'
 import { defaultModuleState } from '../src/shared/modules'
-import { englishT } from '../src/shared/i18n'
+import { sourceT } from '../src/shared/i18n'
 
 const store = new Map<string, string>()
 
@@ -139,7 +139,7 @@ describe('the steps themselves', () => {
   // union rather than being weakened: nothing was dropped, it was deferred.
   it('covers the features a new user would otherwise find by accident', () => {
     const ids = FULL_WALKTHROUGH.map((s) => s.id)
-    for (const required of ['connections', 'tip-workspaces', 'tip-vault']) {
+    for (const required of ['connections', 'tip-workspaces']) {
       expect(ids, required).toContain(required)
     }
   })
@@ -200,13 +200,13 @@ describe('the steps themselves', () => {
 
   it('gives every step something to read', () => {
     for (const s of TOUR_STEPS) {
-      expect(englishT(s.titleKey).length, s.id).toBeGreaterThan(0)
-      expect(englishT(s.bodyKey).length, s.id).toBeGreaterThan(40)
+      expect(sourceT(s.titleKey).length, s.id).toBeGreaterThan(0)
+      expect(sourceT(s.bodyKey).length, s.id).toBeGreaterThan(40)
     }
   })
 
   it('only points at views that exist', () => {
-    const views = ['connection-center', 'monitor', 'vault', 'ai']
+    const views = ['connection-center', 'monitor', 'ai']
     for (const s of TOUR_STEPS) {
       if (s.view) expect(views, s.id).toContain(s.view)
     }

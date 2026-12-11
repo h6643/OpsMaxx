@@ -1,119 +1,108 @@
-import en from './locales/en.json'
+import zh from './locales/zh-CN.json'
 
-// Translation for main and the renderer alike, in the file format i18next
-// reads: one flat JSON object per language, `{{name}}` placeholders, and
-// plural forms as `key_one` / `key_other` (whatever `Intl.PluralRules` names
-// for that language). Written here rather than installed because it is this
-// much code, it needs nothing a test has to mock, and the same function serves
-// a process with no React in it. Moving to i18next later changes this file and
-// none of the packs.
+// Translation for main and the renderer alike: one flat JSON object, `{{name}}`
+// placeholders, and plural forms as `key_one` / `key_other` (whatever
+// `Intl.PluralRules` names for the language). Written here rather than
+// installed because it is this much code, it needs nothing a test has to mock,
+// and the same function serves a process with no React in it.
 //
-// English is the source of every key and the fallback for every missing one, so
-// a pack that is behind shows English for the strings it lacks rather than a
-// key or a blank. It is also what main, agents, logs and webhooks read, so it
-// stays internal: Simplified Chinese is the only language a user can choose,
-// and English is never offered in the picker.
+// Simplified Chinese is the only language this product ships, so it is also the
+// source of every key: there is no second pack to fall back to, and a key that
+// is missing shows as the key itself. `_one` forms are absent by design —
+// Chinese has a single plural category, so `Intl.PluralRules` never selects
+// `one` and every message is written as `_other`.
 
 export const LOCALES = ['zh-CN'] as const
-/** Generated from English: accented, padded, bracketed. Shows a string that
- *  skipped `t()` (it stays plain) and one that will not fit in German (it
- *  overflows). Offered in development builds only. */
-export const PSEUDO_LOCALE = 'en-XA'
-/** What a `Locale` can be: the user-facing ones in `LOCALES`, plus `en`, which
- *  is never offered but stays loadable as the source and fallback pack. */
-export type Locale = (typeof LOCALES)[number] | 'en' | typeof PSEUDO_LOCALE
+export type Locale = (typeof LOCALES)[number]
 export type LanguagePref = 'system' | Locale
 
-/** Each language named in itself, so someone who cannot read the current one
- *  can still find theirs. */
+/** Each language named in itself. One entry today; the table stays so the
+ *  setting's shape does not change if another pack is ever added. */
 export const LOCALE_NAMES: Record<Locale, string> = {
-  en: 'English',
-  'zh-CN': '简体中文',
-  [PSEUDO_LOCALE]: 'Pseudo (en-XA)'
+  'zh-CN': '简体中文'
 }
 
 export type Messages = Record<string, string>
 type PluralSuffix = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other'
 type BaseKey<K> = K extends `${infer B}_${PluralSuffix}` ? B : K
-/** Every key English has, with plural forms folded to their base key. */
-export type MessageKey = BaseKey<keyof typeof en>
+/** Every key the pack has, with plural forms folded to their base key. */
+export type MessageKey = BaseKey<keyof typeof zh>
 export type Vars = Record<string, string | number>
 export type Translate = (key: MessageKey, vars?: Vars) => string
 
 // Narrowed rather than trusted: it arrives from a data file on disk.
 export function parseLanguagePref(v: unknown): LanguagePref {
-  return v === PSEUDO_LOCALE || (LOCALES as readonly unknown[]).includes(v) ? (v as Locale) : 'system'
+  return (LOCALES as readonly unknown[]).includes(v) ? (v as Locale) : 'system'
 }
 
-/** The pack to use for a preference, given the OS's languages in order.
- *  Simplified Chinese is the only UI language, so a `system` preference is
- *  always Simplified Chinese whatever the OS speaks. */
-export function resolveLocale(pref: LanguagePref, _system: readonly string[]): Locale {
-  if (pref !== 'system') return pref
-  return 'zh-CN'
+/** The pack to use for a preference. There is one UI language, so this is
+ *  constant — kept as a function so callers and tests read the same way. */
+export function resolveLocale(pref: LanguagePref): Locale {
+  return pref !== 'system' && pref === 'zh-CN' ? pref : 'zh-CN'
 }
 
-const ACCENT_FROM = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
-const ACCENT_TO = [...'áƀçðéƒĝĥîĵķĺɱñöþǫŕšţûṽŵẋýžÅßÇÐÉƑĜĤÎĴĶĹṀÑÖÞǪŔŠŢÛṼŴẊÝŽ']
-
-export function pseudoLocalize(s: string): string {
-  const body = s
-    .split(/(\{\{\s*\w+\s*\}\})/)
-    .map((part, i) =>
-      // Odd parts are placeholders and must survive untouched.
-      i % 2 ? part : [...part].map((ch) => ACCENT_TO[ACCENT_FROM.indexOf(ch)] ?? ch).join('')
-    )
-    .join('')
-  // About a third longer: roughly what German costs over English.
-  return `[${body}${'~'.repeat(Math.ceil(s.length * 0.35))}]`
-}
-
-function lookup(locale: string, messages: Messages, key: string, vars?: Vars): string | undefined {
+function lookup(messages: Messages, key: string, vars?: Vars): string | undefined {
   if (typeof vars?.count === 'number') {
-    const form = new Intl.PluralRules(locale).select(vars.count)
+    // Chinese has one plural form, so the shipped pack carries no `_one` and
+    // this branch never fires in the app. The suite's English fixture does
+    // carry them, and "1 proxies" is a bug the tests should still be able to
+    // see.
+    if (vars.count === 1 && messages[`${key}_one`]) return messages[`${key}_one`]
+    const form = new Intl.PluralRules('zh-CN').select(vars.count)
     return messages[`${key}_${form}`] ?? messages[`${key}_other`] ?? messages[key]
   }
   return messages[key]
 }
 
-export function translate(locale: Locale, messages: Messages, key: MessageKey, vars?: Vars): string {
-  const msg = lookup(locale, messages, key, vars) ?? lookup('en', en, key, vars) ?? key
+export function translate(messages: Messages, key: MessageKey, vars?: Vars): string {
+  const msg = lookup(messages, key, vars) ?? key
   if (!vars) return msg
   return msg.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) =>
     name in vars ? String(vars[name]) : whole
   )
 }
 
-// One chunk per language, fetched only when that language is chosen. English
-// is left out: it is imported above, and is the one pack every build carries.
-const PACKS = import.meta.glob<Messages>(['./locales/*.json', '!./locales/en.json'], {
-  import: 'default'
-})
-
+/** The one pack, already imported. There is nothing to fetch: a second language
+ *  would mean a second file, and that is the change that adds the `glob` back.
+ *  Kept `async` so callers do not have to change when it does. */
 export async function loadMessages(locale: Locale): Promise<Messages> {
-  if (locale === 'en') return en
-  if (locale === PSEUDO_LOCALE) {
-    return Object.fromEntries(Object.entries(en).map(([k, v]) => [k, pseudoLocalize(v)]))
-  }
-  const load = PACKS[`./locales/${locale}.json`]
-  if (!load) throw new Error(`No language pack for ${locale}`)
-  return load()
+  if (locale !== 'zh-CN') throw new Error(`No language pack for ${locale}`)
+  return sourceMessages
 }
 
 export async function loadTranslator(locale: Locale): Promise<Translate> {
-  const messages = await loadMessages(locale)
-  return (key, vars) => translate(locale, messages, key, vars)
+  // One pack means a translator and the source translator are the same
+  // function; returning `sourceT` rather than a closure over the messages keeps
+  // every route out of a module — `t()`, `useT()`, a module-level `const tr =
+  // st` — reading the same strings, which is what a second language would have
+  // needed a closure for.
+  await loadMessages(locale)
+  return sourceT
 }
 
-export const englishT: Translate = (key, vars) => translate('en', en, key, vars)
+/** The strings every key is defined in. `zh` in the app; the suite swaps in the
+ *  English fixture (tests/setup/global.ts) so its assertions keep reading
+ *  behaviour rather than one language's wording. */
+let sourceMessages: Messages = zh
+
+/** The suite's way in. Nothing under src/ may call this. */
+export function useSourceMessagesForTests(messages: Messages): void {
+  sourceMessages = messages
+}
+
+/** The translator for code that runs before a pack is loaded, and for text a
+ *  module fixes at import time. Same strings as the loaded pack — the pack IS
+ *  the source — but read synchronously from the bundled import.
+ *
+ *  Text that leaves the machine (a log line, an agent's answer, a webhook
+ *  body) uses this, not `st()`, so it does not depend on a load having
+ *  finished. */
+export const sourceT: Translate = (key, vars) => translate(sourceMessages, key, vars)
 
 // The translator shared code speaks through. A shared function runs in both
 // processes: in the renderer it is drawing a screen, in main it is answering an
-// agent, writing a log line or filling a webhook. The renderer points this at
-// the user's language; main never does, so everything main says stays English
-// without each caller having to choose. Text a renderer sends ON — to main, to a
-// host, into saved data — uses englishT explicitly instead.
-let shared: Translate = englishT
+// agent, writing a log line or filling a webhook.
+let shared: Translate = sourceT
 
 export const st: Translate = (key, vars) => shared(key, vars)
 
@@ -123,24 +112,25 @@ export function setSharedTranslator(t: Translate): void {
 
 /**
  * A lookup table whose values are read through st() each time, for a table
- * built at import, where calling st() would fix the language for good. Callers
- * keep indexing it as before (`TABLE[id]`) and get the screen's language in the
- * renderer and English in main.
+ * built at import, where calling st() would pin the strings too early. Callers
+ * keep indexing it as before (`TABLE[id]`) and get the loaded pack.
  */
 export function translatedTable<K extends string>(keys: Record<K, MessageKey>): Record<K, string> {
   return Object.defineProperties(
     {} as Record<K, string>,
-    Object.fromEntries(Object.entries<MessageKey>(keys).map(([k, key]) => [k, { get: () => st(key), enumerable: true }]))
+    Object.fromEntries(
+      Object.entries<MessageKey>(keys).map(([k, key]) => [k, { get: () => st(key), enumerable: true }])
+    )
   )
 }
 
 /**
  * A failure main can tell the user about in their own language.
  *
- * `message` is English, because that is what logs, agents and webhooks read.
- * Electron hands a renderer only the message of an error a handler threw, so
- * main's IPC wrapper (`handle` in src/main/index.ts) says it again in the
- * user's language on the way out, from the key and values carried here. Do not
+ * `message` is the source string, because that is what logs, agents and
+ * webhooks read before anything is loaded. Electron hands a renderer only the
+ * message of an error a handler threw, so main's IPC wrapper (`handle` in
+ * src/main/index.ts) rebuilds it from the key and values carried here. Do not
  * use it for text the renderer matches on; match on a code instead.
  */
 export class LocalizedError extends Error {
@@ -148,6 +138,6 @@ export class LocalizedError extends Error {
     readonly key: MessageKey,
     readonly vars?: Vars
   ) {
-    super(englishT(key, vars))
+    super(sourceT(key, vars))
   }
 }

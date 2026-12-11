@@ -12,12 +12,11 @@ import type {
   WireGuardSpec,
   DiscoveredVpnProfile
 } from '../../../shared/vpn'
-import { isVaultLockedError } from '../credentialResolver'
 import { openVpnRegistryPaths, winProgramRoots } from './binaries'
 import { toVpnResult, VpnError } from './errors'
 import { detectVpnKind, parseVpnConfig } from './parsers'
-import { deleteVpnSecrets as dropVpnSecrets, stageImportedSecrets } from './vaultBridge'
-import type { StagedVpnSecretRefs } from './vaultBridge'
+import { deleteVpnSecrets as dropVpnSecrets, stageImportedSecrets } from './secretStore'
+import type { StagedVpnSecretRefs } from './secretStore'
 
 // The import handler: the boundary a hostile file has to cross.
 //
@@ -28,7 +27,7 @@ import type { StagedVpnSecretRefs } from './vaultBridge'
 //                     full list of what was dropped or rejected, so the user
 //                     sees it BEFORE deciding to keep the profile.
 //   vpnCommitImport() re-parses the same text, puts the key material in the
-//                     vault, and returns a spec whose refs point at it.
+//                     keychain, and returns a spec whose refs point at it.
 //
 // It re-parses rather than caching the first parse, and that is on purpose.
 // Caching would mean holding a private key in a module-level map between two
@@ -86,7 +85,7 @@ export interface VpnCommitResult {
   error?: string
   errorCode?: VpnImportResult['errorCode']
   spec?: VpnSpec
-  vaultEntryId?: string
+  secretId?: string
 }
 
 /** Store the credentials and return a spec that points at them. */
@@ -109,15 +108,8 @@ export async function vpnCommitImport(
 
     const staged = await stageImportedSecrets(name, workspaceId, kind, parsed.secrets ?? {})
     const spec = applyRefs(parsed.spec, staged.refs)
-    return { ok: true, spec, vaultEntryId: staged.vaultEntryId }
+    return { ok: true, spec, secretId: staged.secretId }
   } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before importing a VPN profile — its key material is stored there.',
-        errorCode: 'vault-locked'
-      }
-    }
     const r = toVpnResult(e)
     return { ok: false, error: r.error, errorCode: r.errorCode }
   }
@@ -630,14 +622,14 @@ export async function vpnCommitImportFile(
   return res
 }
 
-/** Release the vault entry behind a deleted profile, so its key material does
+/** Release the keychain record behind a deleted profile, so its key material does
  *  not linger with nothing in the UI pointing at it. */
-export async function vpnDeleteSecrets(vaultEntryId: string): Promise<void> {
-  if (!vaultEntryId) return
-  await dropVpnSecrets(vaultEntryId)
+export async function vpnDeleteSecrets(secretId: string): Promise<void> {
+  if (!secretId) return
+  await dropVpnSecrets(secretId)
 }
 
-// Parsers cannot invent a vault id, so every ref they produce carries an empty
+// Parsers cannot invent a keychain id, so every ref they produce carries an empty
 // one. This walks the spec and fills them in from what staging actually wrote —
 // including the fallback cases, where a value did not fit its preferred slot
 // and staging recorded a named field instead.

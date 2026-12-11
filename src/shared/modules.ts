@@ -10,7 +10,7 @@ import type { MessageKey } from './i18n'
 // registry and almost nothing else, and letting (a) drift into (b) by accident
 // is the failure this file is written to prevent. OpsMaxx's whole thesis is
 // that credentials never leave it; code we did not write, running in-process
-// with access to `credentialResolver`, is a vault with no lock. (b) needs a real
+// with access to `credentialResolver`, has no lock at all. (b) needs a real
 // sandbox and a capability-scoped API. It is a product, not a refactor.
 //
 // The shape is borrowed from AI_CAPABILITIES on purpose, including the part
@@ -575,8 +575,8 @@ export function defaultModuleState(): ModuleState {
 // ---------------------------------------------------------------------------
 // The rule that must hold whatever else gets built.
 //
-// A module may not read the vault, resolve credentials, register an MCP tool
-// without a policy entry, or reach the local terminal. Those four are what the
+// A module may not resolve credentials, read the OS keychain, or reach the
+// local terminal. Those three are what the
 // security model is made of. This list is the vocabulary half of the guard;
 // tests/moduleBoundaries.test.ts walks the real import closure, the same way
 // tests/localTerminalNotExposed.test.ts does, because a convention nobody
@@ -584,42 +584,17 @@ export function defaultModuleState(): ModuleState {
 // ---------------------------------------------------------------------------
 
 export const MODULE_FORBIDDEN_IMPORTS = [
-  'services/vault',
   'services/credentialResolver',
   'services/localPty',
-  'services/secrets',
-  // The renderer's own copy, which is a different file with the same secrets in
-  // it. `store/vault` is not matched by `services/vault`, and a renderer module
-  // importing it can read `VaultEntry.password` straight out of renderer memory
-  // without ever touching main. Verified against every module's import closure
-  // before adding: none reaches it today, so this costs nothing now and closes
-  // the path before something does.
-  'store/vault'
+  'services/secrets'
 ] as const
 
 /**
  * Whether one file path is a forbidden import, matched at a PATH BOUNDARY.
  *
- * The check used to be a bare substring, and `'store/vault'` therefore also
- * matched `store/vaultPrompt.ts` — a different file, holding no secret. It
- * carries `{ open, reason, resolve }` and a `request()` that resolves to a
- * boolean; the user types into the vault's own modal, which is mounted at the
- * app root, and nothing about a credential passes back to the caller.
- *
- * That accident had a cost. The rule this list encodes is that a module may not
- * READ the vault, and the reason `store/vault` is on it is spelled out above:
- * a module importing it can read `VaultEntry.password` out of renderer memory.
- * Blocking the PROMPT as well blocked the one thing store/vaultPrompt.ts was
- * built for — its own header says it exists so a caller can ask the user to
- * unlock "rather than the operation simply failing with advice the user then
- * has to act on manually and retry by hand". Which is precisely what the
- * monitoring panels were reduced to doing: naming a locked vault and sending
- * the reader to a settings screen to go and act on it.
- *
- * So the boundary is tightened, not widened. `store/vault.ts` and anything
- * under `store/vault/` stay forbidden; a sibling whose name merely starts with
- * the same letters does not. Each of the other four entries names exactly one
- * file and is unaffected.
+ * `services/secrets` must match `services/secrets.ts` but not a sibling whose
+ * name merely starts with the same letters, so the comparison is on a path
+ * boundary rather than a raw substring.
  */
 export function isForbiddenModuleImport(path: string): boolean {
   const normalised = path.replace(/\\/g, '/')
@@ -629,18 +604,17 @@ export function isForbiddenModuleImport(path: string): boolean {
 }
 
 /**
- * The same four things, named the way the RENDERER reaches them.
+ * The same three things, named the way the RENDERER reaches them.
  *
- * Every path above lives under src/main. Three of the five modules are renderer
- * components, and a renderer file does not import the vault — it calls
- * `window.opsmaxx.vault.list()`, which returns every entry with its password
- * in it, from a file whose import closure is spotless. An import-closure guard
- * cannot see a global, so the closure walk alone was checking the modules least
- * able to violate it and saying nothing about the ones most able to.
+ * Every import path above lives under src/main. Several modules are renderer
+ * components, and a renderer file does not import the keychain — it calls
+ * `window.opsmaxx.secrets.*`, from a file whose import closure is spotless. An
+ * import-closure guard cannot see a global, so the bridge names are checked
+ * separately.
  *
- * These are `window.opsmaxx` namespaces (src/preload/index.ts): `vault` is
- * the vault, `secrets` is the OS keychain, `local` is a shell on the user's own
+ * These are `window.opsmaxx` namespaces (src/preload/index.ts): `secrets` is
+ * the OS keychain field, `local` is a shell on the user's own
  * machine. A module needing any of them is not a module — it is part (b), and
  * needs the sandbox and the capability-scoped API that part (b) means.
  */
-export const MODULE_FORBIDDEN_BRIDGE = ['vault', 'secrets', 'local'] as const
+export const MODULE_FORBIDDEN_BRIDGE = ['secrets', 'local'] as const

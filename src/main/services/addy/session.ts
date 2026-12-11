@@ -160,9 +160,6 @@ class AddySession {
   /** The user pressed Pause. Kept across a re-attach — a laptop lid closing
    *  and opening is not the user changing their mind. */
   private paused = false
-  /** Down because the vault locked, so the vault coming back is what brings
-   *  this back. Never set by a detach the user asked for. */
-  private lockedOut = false
   /** Bumped by anything that means "stay down", so a re-attach loop already
    *  waiting out its back-off gives up instead of undoing it. */
   private reattachGen = 0
@@ -224,8 +221,8 @@ class AddySession {
     this.account = account
   }
 
-  /** Stops the sidecar and forgets everything. Called when the vault locks and
-   *  at quit: nothing addyd holds is on disk, so stopping it IS the
+  /** Stops the sidecar and forgets everything. Called when the application
+   *  session locks and at quit: nothing addyd holds is on disk, so stopping it IS the
    *  remediation rather than a step towards one. */
   async detach(): Promise<void> {
     // First, and before the sidecar goes: a pass that starts against a closed
@@ -287,7 +284,7 @@ class AddySession {
    *
    * The whole path, via `reconnect`, for the reason that gives. Stops as soon
    * as something else attached it, the enrolment is gone, or anything bumped
-   * `reattachGen` — the vault locking again, or the user leaving.
+   * `reattachGen` — the session locking again, or the user leaving.
    */
   private async reattach(): Promise<void> {
     const gen = ++this.reattachGen
@@ -298,34 +295,6 @@ class AddySession {
       if ((await this.reconnect()).ok) return
       this.announce()
     }
-  }
-
-  /**
-   * The vault is locking: stop holding the account key, and SAY so.
-   *
-   * The detach is the point — the sidecar holds the account key in memory and
-   * locking is exactly when it should stop. What was missing was everything
-   * after it: no banner, and nothing that ever attached again, so closing the
-   * lid (suspend locks the vault) turned sync, received files, the clipboard
-   * hotkeys and revocation detection off until OpsMaxx was restarted, while
-   * the panel's Resume answered "not signed in yet".
-   */
-  async detachForVaultLock(): Promise<void> {
-    this.reattachGen++
-    const enrolled = this.account !== null || loadEnrolment() !== null
-    await this.detach()
-    if (!enrolled) return
-    this.lockedOut = true
-    this.lastProblem = 'Sync is paused while the vault is locked — unlock to resume.'
-    this.announce()
-  }
-
-  /** The vault is usable again — unlocked, or (on wake) there is none to wait
-   *  for. Only undoes a lock: a session the user paused or left stays so. */
-  resumeAfterVaultLock(): void {
-    if (!this.lockedOut) return
-    this.lockedOut = false
-    void this.reattach()
   }
 
   /**
@@ -345,10 +314,6 @@ class AddySession {
    * account's state.
    */
   async reconnect(): Promise<{ ok: boolean; problem?: string }> {
-    // Not past a vault lock. The panel offers Try again beside the paused
-    // banner, and pressing it would load the account key the lock is keeping
-    // out of memory; the unlock is what lifts this.
-    if (this.lockedOut) return { ok: false, problem: this.lastProblem ?? undefined }
     // Torn down first. Reconnecting on top of a half-open sidecar is how you
     // get two of them and a port that never closes.
     await this.detach()
@@ -411,8 +376,8 @@ class AddySession {
    * "I left" and "I am no longer on the account" are not the same sentence.
    *
    * WHAT IS DESTROYED IS THE KEY MATERIAL, NOT THE DATA. The servers,
-   * workspaces, tunnels and vault entries on this machine are local objects
-   * that happened to be synced; they stay exactly as they are. What goes is
+   * workspaces, tunnels and stored credentials on this machine are local
+   * objects that happened to be synced; they stay exactly as they are. What goes is
    * this device's ability to read anything further from the relay, and — if
    * this was the only device and the phrase is gone — the account's contents
    * with it, because the relay holds no key. That sentence belongs in front of
@@ -465,7 +430,7 @@ class AddySession {
     //
     // And the roster is NOT read again afterwards. A verified chain that no
     // longer lists this device is the revocation signal, and `refreshRoster`
-    // answers it with the full wipe — servers, vault, known hosts. Leaving
+    // answers it with the full wipe — servers, credentials, known hosts. Leaving
     // destroys key material, never data.
     //
     // Best effort. The relay may be down, and leaving must work offline —
@@ -478,7 +443,6 @@ class AddySession {
     // the detach below, after which there is no account for it to fire on.
     this.leaving = true
     this.reattachGen++
-    this.lockedOut = false
     this.paused = false
     this.stopSync()
     if (this.account !== null && this.addyd !== null && this.relay !== null) {
@@ -1476,7 +1440,7 @@ class AddySession {
      * `revoke.ts` implements the wipe, tests it over 180 lines, and had ZERO
      * production callers — while this very field, the one it waits on, was
      * computed here and read nowhere. So a stolen laptop was removed from the
-     * roster, told nothing, and went on syncing: full vault, known hosts,
+     * roster, told nothing, and went on syncing: stored credentials, known hosts,
      * servers and env still on disk, still current.
      *
      * Checked here because this is the only place that verifies a chain, and
@@ -2055,7 +2019,7 @@ class AddySession {
   /**
    * This device has been removed from the account. Take it apart.
    *
-   * Everything OpsMaxx stores here goes: the vault, the credentials, the
+   * Everything OpsMaxx stores here goes: the credentials, the
    * known hosts, the server list. The tombstone is written FIRST and survives
    * the wipe, which is what makes the blocking screen appear on the next
    * launch even if the machine is pulled mid-delete.
@@ -2075,7 +2039,7 @@ class AddySession {
       { accountId: account.accountId, deviceId, at: new Date().toISOString() },
       {
         closeSessions: async () => {
-          // Before a single file goes. Deleting the vault out from under a
+          // Before a single file goes. Deleting credentials out from under a
           // live SSH session does not stop the session — it makes it carry on
           // against files that are gone.
           this.stopSync()
@@ -2369,7 +2333,7 @@ class AddySession {
         // ONE ABOVE what was read. Rollback floors survive a re-key now, so a
         // device that wrote counter+1 at the old epoch just before the switch
         // would refuse a re-seal at the same number until somebody wrote the
-        // collection again — the vault, possibly for weeks.
+        // collection again — possibly for weeks.
         counter: opened.counter + 1,
         payload: opened.payload
       })
@@ -2956,13 +2920,10 @@ class AddySession {
      * against their own merge.
      */
     //
-    // AND TELL EVERY OWNER, not only the renderer's store. The vault and env
-    // keep their own decrypted copies in memory; `vaultExternalChange` is
-    // what makes the vault re-read or relock, and it hangs off this callback
-    // (index.ts). Told only for renderer-store sources, "Replace it with the
-    // other copy" on a vault conflict wrote the chosen file and left the old
-    // cache and key live -- and the next vault save sealed them back over it,
-    // for the following pass to push as the account's winner.
+    // AND TELL EVERY OWNER, not only the renderer's store. Other sources keep
+    // their own decrypted copies in memory, and they hang off this callback
+    // (index.ts). Told only for renderer-store sources, replacing a conflict
+    // could leave an old cache live and let the next save write over it.
     const source = SOURCES[collection as SyncedCollection]
     if (source) {
       source.write(Buffer.from(JSON.stringify(chosen), 'utf8'))

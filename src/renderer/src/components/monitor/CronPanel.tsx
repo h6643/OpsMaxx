@@ -19,7 +19,6 @@ import type {
 import type { Server } from '../../types'
 import { PanelShell } from './PanelShell'
 import type { OnDemandTarget } from '../../../../shared/ssh'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
 import type { MessageKey } from '../../../../shared/i18n'
@@ -265,20 +264,16 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
   const collect = async (): Promise<void> => {
     setLoading(true)
     try {
-      const res = await withVaultUnlock(
-        t('monitor.cron.unlockReason'),
-        async () =>
-          window.opsmaxx?.cron?.collect([
-            ...eligible.map((s) => ({
-              serverId: s.id,
-              serverName: s.name,
-              cfg: cfgFor(s)
-            })),
-            // Last, so the estate reads first and this machine is the tail of
-            // the list rather than the headline.
-            LOCAL_HOST
-          ])
-      )
+      const res = await window.opsmaxx?.cron?.collect([
+        ...eligible.map((s) => ({
+          serverId: s.id,
+          serverName: s.name,
+          cfg: cfgFor(s)
+        })),
+        // Last, so the estate reads first and this machine is the tail of
+        // the list rather than the headline.
+        LOCAL_HOST
+      ])
       setRows(res ?? [])
     } finally {
       // The handler catches per host today, so nothing here throws — but one

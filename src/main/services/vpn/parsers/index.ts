@@ -7,7 +7,7 @@ import { parseWgConf } from './wgConf'
 // is never handed to an engine lives in one place per protocol and the caller
 // only ever sees a typed result.
 
-export { parseWgConf, hostHasIpv6, PENDING_VAULT_ENTRY } from './wgConf'
+export { parseWgConf, hostHasIpv6, PENDING_SECRET_ID } from './wgConf'
 export type { WgParseOptions, WgRejectRule } from './wgConf'
 export { WG_REJECT_RULES } from './wgConf'
 

@@ -333,9 +333,9 @@ function isDefaultPrefix(cidr: string): boolean {
 export function validateWireGuardSpec(spec: WireGuardSpec): VpnValidation {
   const issues: VpnValidationIssue[] = []
 
-  if (!spec.privateKeyRef?.vaultEntryId) {
+  if (!spec.privateKeyRef?.secretId) {
     issues.push(
-      issue('privateKeyRef', 'private-key-missing', 'This profile has no private key stored in the vault.')
+      issue('privateKeyRef', 'private-key-missing', 'This profile has no private key stored in the OS keychain.')
     )
   }
 

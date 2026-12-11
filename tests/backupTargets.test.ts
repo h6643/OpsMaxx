@@ -222,7 +222,7 @@ function s3Dest(origin: string, over: Partial<S3BackupDestination> = {}): S3Back
     region: 'eu-west-1',
     bucket: 'estate-backups',
     prefix: 'opsmaxx',
-    vaultEntryId: 'vault-1',
+    secretId: 'cred-s3',
     pathStyle: true,
     keep: 0,
     everyHours: 0,

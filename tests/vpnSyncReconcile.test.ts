@@ -6,7 +6,7 @@ import type { VpnProfile, VpnStartResult, VpnValidation } from '../src/shared/vp
  * A profile deleted on another device leaves a live tunnel on this one.
  *
  * The local delete path stops the tunnel first and CANCELS the delete when the
- * engine will not die, because dropping the profile, its status and its vault
+ * engine will not die, because dropping the profile, its status and its stored
  * key material while the tunnel kept its routes left a live VPN under a
  * "deleted" toast with nothing on screen able to stop it — see the comment on
  * `remove` in components/vpn/useVpnProfiles.tsx.
@@ -16,8 +16,7 @@ import type { VpnProfile, VpnStartResult, VpnValidation } from '../src/shared/vp
  * and nothing told the manager. The tunnel stayed `connected`, the supervisor
  * kept it alive, its routes stayed up, and `vpnList()` stopped returning it
  * because it synthesises from `vpnProfiles()`. The row vanished and the Stop
- * button with it, and the vault entry synced away in the same pass, so it
- * could not even be restarted in order to be stopped.
+ * button with it, so it could not even be restarted in order to be stopped.
  *
  * Tested against the fake engine the rest of the manager is, for the same
  * reason: what is under test is the reconcile, not any one protocol.
@@ -37,10 +36,7 @@ vi.mock('../src/main/services/mcpDataCache', () => ({
   getCachedVpn: (id: string) => profiles.find((p) => p.id === id) ?? null
 }))
 
-class VaultLockedError extends Error {}
 vi.mock('../src/main/services/credentialResolver', () => ({
-  VaultLockedError,
-  isVaultLockedError: (e: unknown) => e instanceof VaultLockedError,
   resolveVpnSecrets: async () => ({ all: [] })
 }))
 
@@ -97,7 +93,7 @@ function wgProfile(over: Partial<VpnProfile> = {}): VpnProfile {
     spec: {
       kind: 'wireguard',
       mode: 'userspace',
-      privateKeyRef: { vaultEntryId: 'e1', field: 'privateKey' },
+      privateKeyRef: { secretId: 'e1', field: 'privateKey' },
       addresses: ['10.0.0.2/32'],
       dns: [],
       peers: [],

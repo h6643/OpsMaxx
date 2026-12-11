@@ -3,7 +3,6 @@ import { Check, Copy, Globe, Loader2, Share2 } from 'lucide-react'
 import { Modal } from '../common/Modal'
 import { useApp } from '../../store/app'
 import { toast } from '../../store/toast'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import { isVpnRunning } from '../../../../shared/vpn'
 import type { NgrokSpec, VpnProfile } from '../../../../shared/vpn'
 import { headline } from './useVpnProfiles'
@@ -126,11 +125,9 @@ export function PublicUrlWizard({
 
       const st = statuses[ngrokProfile.id]
       const running = st ? isVpnRunning(st.state) : false
-      const result = await withVaultUnlock(t('vpn.publicUrl.unlockReason', { local }), () =>
-        running
-          ? window.opsmaxx!.vpn.reload(ngrokProfile.id)
-          : window.opsmaxx!.vpn.start(ngrokProfile.id)
-      )
+      const result = running
+        ? await window.opsmaxx!.vpn.reload(ngrokProfile.id)
+        : await window.opsmaxx!.vpn.start(ngrokProfile.id)
       if (result && result.ok === false) {
         // The endpoint stays on the profile: it is valid and confirmed, and
         // what failed is the engine. The row's Start button is the shortest way

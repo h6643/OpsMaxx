@@ -3,16 +3,12 @@ import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { atomicWriteFileSync } from './atomicWrite'
 
-// Which vault entries have been written into a host's `.env`, so that the value
+// Which keychain-backed secrets have been written into a host's `.env`, so that the value
 // is redacted out of anything that host later prints.
 //
 // WHAT IS STORED IS A REFERENCE, NEVER A VALUE. The file holds a server id and
-// a vault entry id, both non-secret, and the value is resolved at redaction
-// time through the same `resolveVaultField` every other consumer uses. A locked
-// vault therefore redacts nothing -- which is correct rather than a gap: with
-// the vault locked the value could not have been written either, and holding a
-// plaintext copy on disk to improve redaction would be the vault leaking to
-// make an output filter nicer.
+// a secret record id, both non-secret, and the value is resolved at redaction
+// time through the same keychain read every other consumer uses.
 //
 // WHY THIS IS PERSISTED AT ALL. An in-memory registry would stop redacting the
 // moment the app restarted, and a secret that is scrubbed on Tuesday and
@@ -25,7 +21,7 @@ import { atomicWriteFileSync } from './atomicWrite'
 
 export interface EnvSecretRef {
   serverId: string
-  vaultEntryId: string
+  secretId: string
   slot: 'password' | 'privateKey' | 'username' | 'field'
   fieldKey?: string
 }
@@ -40,8 +36,8 @@ function valid(v: unknown): v is EnvSecretRef {
     !!r &&
     typeof r.serverId === 'string' &&
     r.serverId !== '' &&
-    typeof r.vaultEntryId === 'string' &&
-    r.vaultEntryId !== '' &&
+    typeof r.secretId === 'string' &&
+    r.secretId !== '' &&
     (r.slot === 'password' || r.slot === 'privateKey' || r.slot === 'username' || r.slot === 'field') &&
     (r.fieldKey === undefined || typeof r.fieldKey === 'string')
   )
@@ -76,7 +72,7 @@ export function registerEnvSecret(ref: EnvSecretRef): void {
   const already = all.some(
     (r) =>
       r.serverId === ref.serverId &&
-      r.vaultEntryId === ref.vaultEntryId &&
+      r.secretId === ref.secretId &&
       r.slot === ref.slot &&
       r.fieldKey === ref.fieldKey
   )

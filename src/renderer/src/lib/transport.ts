@@ -2,7 +2,6 @@ import type { SshAuth, SshCloseInfo } from '../../../shared/ssh'
 import type { LocalCloseInfo, LocalShell } from '../../../shared/local'
 import type { Server } from '../types'
 import { sshHopsFor } from './ssh'
-import { withVaultUnlock } from './withVaultUnlock'
 import { buildDockerShellCommand } from '../../../shared/docker'
 import { t } from './i18n'
 
@@ -140,27 +139,22 @@ export function sshTransport(
     endpoint: `${server.host}:${server.port}`,
     serverId: server.id,
     connect: (sessionId, cols, rows) =>
-      // A credential kept in the vault is unreadable while the vault is
-      // locked. Rather than failing with instructions to go and unlock it and
-      // start again, ask here and carry straight on.
-      withVaultUnlock(t('lib.transport.vaultReason.connect', { name: server.name }), () =>
-        Promise.resolve(
-          api()?.connect({
-            sessionId,
-            serverId: server.id,
-            host: server.host,
-            port: server.port,
-            username: server.username,
-            auth: asAuth(server.auth),
-            rev: server.rev,
-            cols,
-            rows,
-            // Jump hops need their own credentials: either the secrets stored
-            // against the saved server they point at, or a key path set
-            // directly on the hop.
-            hops: sshHopsFor(server)
-          })
-        )
+      Promise.resolve(
+        api()?.connect({
+          sessionId,
+          serverId: server.id,
+          host: server.host,
+          port: server.port,
+          username: server.username,
+          auth: asAuth(server.auth),
+          rev: server.rev,
+          cols,
+          rows,
+          // Jump hops need their own credentials: either the secrets stored
+          // against the saved server they point at, or a key path set
+          // directly on the hop.
+          hops: sshHopsFor(server)
+        })
       ),
     write: (id, d) => api()?.write(id, d),
     resize: (id, c, r) => api()?.resize(id, c, r),
@@ -285,22 +279,20 @@ export function containerTransport(
       window.opsmaxx?.ssh?.onClose(id, (info) => cb(containerCloseReason(info, containerRef))) ??
       ((): void => {}),
     connect: (sessionId, cols, rows) =>
-      withVaultUnlock(t('lib.transport.vaultReason.containerShell', { container: containerRef }), () =>
-        Promise.resolve(
-          window.opsmaxx?.ssh?.connect({
-            sessionId,
-            serverId: server.id,
-            host: server.host,
-            port: server.port,
-            username: server.username,
-            auth: asAuth(server.auth),
-            rev: server.rev,
-            cols,
-            rows,
-            hops: sshHopsFor(server),
-            initialCommand: buildDockerShellCommand(containerRef, { sudo })
-          })
-        )
+      Promise.resolve(
+        window.opsmaxx?.ssh?.connect({
+          sessionId,
+          serverId: server.id,
+          host: server.host,
+          port: server.port,
+          username: server.username,
+          auth: asAuth(server.auth),
+          rev: server.rev,
+          cols,
+          rows,
+          hops: sshHopsFor(server),
+          initialCommand: buildDockerShellCommand(containerRef, { sudo })
+        })
       )
   }
 }

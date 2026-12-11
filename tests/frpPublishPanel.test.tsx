@@ -34,7 +34,7 @@ const HOST_PROFILE = (): VpnProfile => ({
     kind: 'frp',
     serverAddr: 'frp.example.com',
     serverPort: 7000,
-    auth: { method: 'token', tokenRef: { vaultEntryId: 'v1', field: 'token' } },
+    auth: { method: 'token', tokenRef: { secretId: 'v1', field: 'token' } },
     transport: { protocol: 'tcp', tlsEnable: true },
     proxies: [],
     visitors: [],
@@ -71,8 +71,8 @@ beforeEach(() => {
         tokens.push(req)
         return Promise.resolve({
           ok: true,
-          tokenRef: { vaultEntryId: 'v-new', field: 'token' },
-          vaultEntryId: 'v-new'
+          tokenRef: { secretId: 'v-new', field: 'token' },
+          secretId: 'v-new'
         })
       }
     }

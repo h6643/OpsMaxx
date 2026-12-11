@@ -25,7 +25,6 @@ const connection = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   name: 'Build',
   provider: 'github',
   baseUrl: 'https://github.com',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true,
   ...over

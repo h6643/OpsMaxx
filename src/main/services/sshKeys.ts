@@ -223,12 +223,12 @@ export function listDefaultKeys(): DetectedKey[] {
 }
 
 /**
- * The PEM body of a private key, for putting the MATERIAL in the vault instead
+ * The PEM body of a private key, for putting the MATERIAL in the keychain instead
  * of a path to it.
  *
- * `shared/vault.ts` states the problem this closes: a key stored as a `keyPath`
+ * A key stored as a `keyPath`
  * is "the one credential OpsMaxx never actually held — not in the OS keychain,
- * not in the encrypted vault, just a filename pointing at plaintext on disk,
+ * not in the keychain, just a filename pointing at plaintext on disk,
  * which also does not travel with an encrypted backup."
  *
  * ---------------------------------------------------------------------------

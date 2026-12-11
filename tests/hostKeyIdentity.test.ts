@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const src = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
 const SSH = src('../src/main/services/ssh.ts')
 const KNOWN = src('../src/main/services/knownhosts.ts')
-const EN = JSON.parse(src('../src/shared/locales/en.json')) as Record<string, string>
+const EN = JSON.parse(src('./fixtures/locales/en.json')) as Record<string, string>
 
 /**
  * A host key belongs to the server, not to the port it was reached on.

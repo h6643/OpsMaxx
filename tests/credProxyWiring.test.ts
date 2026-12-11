@@ -105,14 +105,14 @@ describe('what crosses the bridge, and what does not', () => {
     expect(preload).toContain("ipcRenderer.invoke('credproxy:token')")
   })
 
-  // A rule carries a vault entry ID. The value behind it is read in main at
+  // A rule carries a stored-secret ID. The value behind it is read in main at
   // request time and put on the wire; there is no channel that hands it back.
   it('has no channel that returns a resolved API credential', () => {
     for (const forbidden of [
       'credproxy:reveal',
       'credproxy:credential',
       'credproxy:secret',
-      'resolveVaultField',
+      'resolveStoredSecretField',
       'resolveCredential'
     ]) {
       expect(preload, forbidden).not.toContain(forbidden)
@@ -120,32 +120,28 @@ describe('what crosses the bridge, and what does not', () => {
   })
 
   it('resolves the credential through credentialResolver, in main, at request time', () => {
-    expect(main).toContain('resolveVaultField')
+    expect(main).toContain('resolveStoredSecretField')
     expect(main).toContain("from './services/credentialResolver'")
   })
 
-  // The two failures are different states with different fixes, and a proxy
-  // that collapsed them would tell someone to check a vault entry that is
-  // fine, or to unlock a vault that already is.
-  it('maps a locked vault and an empty entry onto different reasons', () => {
-    expect(main).toContain("reason: 'vault-locked'")
+  // A missing keychain record is a local configuration problem, not an
+  // authentication decision the proxy makes.
+  it('maps an empty stored credential onto credential-missing', () => {
     expect(main).toContain("reason: 'credential-missing'")
-    expect(main).toContain('isVaultLockedError')
   })
 })
 
 describe('the service holds no key material of its own', () => {
   // The RuleEngine discipline: this is the one module in the app that talks to
-  // third-party hosts, so the OS keychain and the vault master key must not be
-  // inside its reach. Everything arrives through deps.
-  it('imports neither the vault nor the keychain', () => {
+  // third-party hosts, so the OS keychain must not be inside its reach.
+  // Everything arrives through deps.
+  it('imports neither the secret store nor the keychain', () => {
     for (const forbidden of [
-      "from './vault'",
       "from './secrets'",
       "from 'electron'",
       'safeStorage',
-      'vaultList',
-      'vaultStatus'
+      'readSecretField',
+      'readSecretRecord'
     ]) {
       expect(service, forbidden).not.toContain(forbidden)
     }

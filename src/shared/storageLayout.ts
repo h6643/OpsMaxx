@@ -34,7 +34,7 @@
 // `/boot` that fills is the classic way an apt upgrade half-installs a kernel.
 // A read that only knows about `/` cannot see it coming.
 
-import { englishT, st, type MessageKey } from './i18n'
+import { sourceT, st, type MessageKey } from './i18n'
 
 export const STORAGE_MARKERS = {
   df: '===SP-STORE-DF===',
@@ -303,12 +303,12 @@ const LVM_DETAIL = {
  */
 export function parseLvm(vgsText: string, lvsText: string): LvmRead {
   const raw = vgsText.trim()
-  if (raw === '') return { state: 'unknown', detail: englishT(LVM_DETAIL.empty), groups: [] }
+  if (raw === '') return { state: 'unknown', detail: sourceT(LVM_DETAIL.empty), groups: [] }
   if (raw === 'NOTOOL') {
-    return { state: 'no-tool', detail: englishT(LVM_DETAIL.noTool), groups: [] }
+    return { state: 'no-tool', detail: sourceT(LVM_DETAIL.noTool), groups: [] }
   }
   if (raw === 'FAILED') {
-    return { state: 'failed', detail: englishT(LVM_DETAIL.refused), groups: [] }
+    return { state: 'failed', detail: sourceT(LVM_DETAIL.refused), groups: [] }
   }
   let groups: string[]
   try {
@@ -316,20 +316,20 @@ export function parseLvm(vgsText: string, lvsText: string): LvmRead {
     const vgs = parsed.report?.flatMap((r) => r.vg ?? []) ?? []
     groups = vgs.map((v) => v.vg_name ?? '').filter((n) => n !== '')
   } catch {
-    return { state: 'unknown', detail: englishT(LVM_DETAIL.unparsed), groups: [] }
+    return { state: 'unknown', detail: sourceT(LVM_DETAIL.unparsed), groups: [] }
   }
   if (groups.length === 0) {
     return {
       state: 'none',
       // The measured case: tools present, `{"report":[{"vg":[]}]}`, exit 0.
-      detail: englishT(LVM_DETAIL.none),
+      detail: sourceT(LVM_DETAIL.none),
       groups: []
     }
   }
   void lvsText
   return {
     state: 'present',
-    detail: englishT('shared.storageLayout.lvm.present', { count: groups.length, groups: groups.join(', ') }),
+    detail: sourceT('shared.storageLayout.lvm.present', { count: groups.length, groups: groups.join(', ') }),
     groups
   }
 }
@@ -423,7 +423,7 @@ export function storageHeadline(s: StorageLayout): string {
     const how = s.df.excluded.map((e) => `${e.count} ${e.fstype}`).join(', ')
     parts.push(st('shared.storageLayout.headline.excluded', { dropped, how }))
   }
-  const lvmKey = Object.values(LVM_DETAIL).find((k) => englishT(k) === s.lvm.detail)
+  const lvmKey = Object.values(LVM_DETAIL).find((k) => sourceT(k) === s.lvm.detail)
   const lvm = lvmKey ? st(lvmKey) : s.lvm.detail
   parts.push(s.lvm.state === 'present' ? st('shared.storageLayout.headline.lvmInUse') : lvm.replace(/[.。]$/, ''))
   if (s.raidArrays.length > 0) parts.push(st('shared.storageLayout.headline.raid', { arrays: s.raidArrays.join(', ') }))

@@ -21,7 +21,7 @@ export interface Row {
   description?: string
 }
 
-/** `value` is a literal, `{{other}}`, or `vault:<entryId>#password|username`. */
+/** `value` is a literal or `{{other}}`. */
 export interface Variable {
   id: Id
   key: string
@@ -223,8 +223,6 @@ export type TransportErrorClass =
   | 'reset'
   | 'aborted'
   | 'route-missing'
-  | 'vault-locked'
-  | 'vault-entry-gone'
   | 'unresolved-variable'
   | 'socket-cap'
   | 'bridge-stale'
@@ -336,17 +334,16 @@ export function isSensitiveName(name: string): boolean {
 // ---------------------------------------------------------------------------
 
 const TEMPLATE_TOKEN = /\{\{[^{}]*\}\}/g
-const VAULT_TOKEN = /vault:[A-Za-z0-9_-]{1,64}#(?:password|username)/g
 const SCHEME_WORD = /^\s*(bearer|basic|token)\b/i
 const CREDENTIAL_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie'])
 
 /**
- * Whether a credential slot holds only references. `{{token}}`, a `vault:` ref
+ * Whether a credential slot holds only references. `{{token}}`
  * and `Bearer {{t}}` are kept; `Bearer eyJ…{{x}}` has a literal left over and
  * is not.
  */
 export function isReferenceOnly(value: string): boolean {
-  return value.replace(TEMPLATE_TOKEN, '').replace(VAULT_TOKEN, '').replace(SCHEME_WORD, '').trim() === ''
+  return value.replace(TEMPLATE_TOKEN, '').replace(SCHEME_WORD, '').trim() === ''
 }
 
 /** The URL with any literal userinfo removed. See `maskUserinfo`. */

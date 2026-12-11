@@ -21,7 +21,7 @@ const FIELD_LABEL: Record<VpnPrompt['kind'], MessageKey> = {
 
 /**
  * "Save to this profile", run after the answer has gone to the engine so the
- * connection is never held up by a vault write.
+ * connection is never held up by a credential-store write.
  *
  * Chained, because a profile can ask twice in a row (password, then key
  * passphrase) and each save reads the profile the previous one wrote. Run side
@@ -30,13 +30,13 @@ const FIELD_LABEL: Record<VpnPrompt['kind'], MessageKey> = {
  */
 let saving: Promise<void> = Promise.resolve()
 
-function saveAnswer(profileId: string, typed: TypedOpenVpnSecrets, reason: (name: string) => string): void {
+function saveAnswer(profileId: string, typed: TypedOpenVpnSecrets): void {
   saving = saving.then(async () => {
     const profile = useApp.getState().vpns.find((v) => v.id === profileId)
     if (!profile || profile.spec.kind !== 'openvpn') return
-    const res = await storeOpenVpnSecrets(profile.name, profile.workspaceId, profile.spec, typed, reason(profile.name))
+    const res = await storeOpenVpnSecrets(profile.name, profile.workspaceId, profile.spec, typed)
     if (!res.ok) {
-      toast(res.error ?? 'The credentials could not be saved to the vault.', 'error')
+      toast(res.error ?? 'The credentials could not be saved.', 'error')
       return
     }
     useApp.getState().upsertVpnProfile({ ...profile, spec: res.spec })
@@ -122,7 +122,7 @@ export function VpnPromptModal(): React.JSX.Element | null {
             : request.kind === 'passphrase'
               ? { keyPassphrase: value }
               : { password: value }
-      saveAnswer(request.profileId, typed, (name) => t('vpn.profileForm.credentialsUnlockReason', { name }))
+      saveAnswer(request.profileId, typed)
     }
     advance()
   }

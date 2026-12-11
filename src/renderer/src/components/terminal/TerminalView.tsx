@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil, RotateCw, Terminal as TerminalIcon, X } from 'lucide-react'
 import { RECOVERY_BUDGET_MS, type RecoveryState } from '../../hooks/useSessionRecovery'
 import { credentialNote, type CredentialShape } from '../../../../shared/credentialShape'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import { TerminalSearch } from './TerminalSearch'
 import { ImagePasteConfirm, PasteConfirm, useTerminalPasteRequest } from './PasteConfirm'
 import { EmptyState } from '../common/EmptyState'
@@ -33,7 +32,7 @@ const MOCK: Record<string, string> = {
 function useDemoSession(server: Server, hostRef: React.RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
     if (!hostRef.current) return
-    const { term, fit } = createTerm(
+    const { term, fit, attachWebgl } = createTerm(
       hostRef.current,
       useApp.getState().settings.terminalFontSize,
       useApp.getState().settings.terminalScheme,
@@ -99,7 +98,10 @@ function useDemoSession(server: Server, hostRef: React.RefObject<HTMLDivElement 
     })
 
     const host = hostRef.current
-    const disposeSize = observeSize(fit, host)
+    // `attachWebgl` is the size observer's callback, not this line's job: it
+    // only fires once the host has a real box, which is the condition the GPU
+    // renderer needs. See the note in useTerminalSession's createTerm.
+    const disposeSize = observeSize(fit, host, attachWebgl)
 
     return () => {
       onInput.dispose()
@@ -292,22 +294,6 @@ function DeadSession({
         {advice.hint && <div className="td-hint">{advice.hint}</div>}
         {/* What we offered, which the server's own message cannot tell them. */}
         {note && <div className="td-hint td-credential">{note}</div>}
-        {/* And where the answer is "unlock the vault", the unlock is here.
-            This note used to end with "Unlock it and try again" and offer no
-            way to — the exact dead end this sweep is about. Reconnect is
-            offered with it, because unlocking is only useful if the thing you
-            were trying to do can then happen. */}
-        {credential?.kind === 'vault' && credential.vaultLocked === true && (
-          <div className="td-actions">
-            <UnlockVaultButton
-              className="btn primary"
-              reason={t('terminal.dead.vaultReason', { name: transport.subtitle })}
-              onUnlocked={onReconnect}
-              label={t('terminal.dead.unlockAndReconnect')}
-            />
-          </div>
-        )}
-
         <div className="td-actions">
           {/* Offered only when it can work. A Reconnect on a rejected
               credential re-runs the same rejected credential, forever. */}
@@ -587,7 +573,7 @@ function RealTerminal({
            one, and Enter on it would `preventDefault()` the button's own
            activation and silently reconnect instead — offering the action the
            advice table exists to say is known not to work. Same theft for the
-           Close button, the vault-unlock button, and Enter in the find bar,
+           Close button, the restore button, and Enter in the find bar,
            which is reachable while dead precisely because the card advertises
            that the scrollback is kept. */
         if (dead && e.key === 'Enter' && !recovery.active && fromTerminalItself(e.target)) {

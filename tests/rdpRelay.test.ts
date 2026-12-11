@@ -309,13 +309,13 @@ describe('minting a ticket', () => {
     expect(result.code).toBe('no-credentials')
   })
 
-  it('surfaces a locked vault instead of connecting without a credential', async () => {
+  it('surfaces a missing credential instead of connecting without one', async () => {
     defineServer('srv-5', fake.port)
-    credentialError = new Error('OPSMAXX_VAULT_LOCKED: the vault is locked.')
+    credentialError = new Error('OPSMAXX_CREDENTIAL_MISSING: the stored credential is missing.')
     const result = await rdpMintTicket('srv-5')
     expect(result.ok).toBe(false)
     expect(result.code).toBe('no-credentials')
-    expect(result.error).toMatch(/VAULT_LOCKED/)
+    expect(result.error).toMatch(/CREDENTIAL_MISSING/)
   })
 
   it('brackets an IPv6 host so the port is not read as part of the address', async () => {

@@ -30,7 +30,6 @@ const connection = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   provider: 'jenkins',
   baseUrl: 'https://ci.internal/jenkins',
   username: 'svc',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true,
   ...over

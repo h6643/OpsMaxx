@@ -33,8 +33,8 @@ export function TitleBar(): React.JSX.Element {
   }
 
   return (
-    <div className="titlebar" style={isMac ? { paddingLeft: 78 } : undefined}>
-      <div className="brand">
+    <div className="titlebar" data-tauri-drag-region style={isMac ? { paddingLeft: 78 } : undefined}>
+      <div className="brand" data-tauri-drag-region="deep">
         <span className="brand-name">
           Ops<b>Maxx</b>
         </span>

@@ -10,13 +10,13 @@ import type { SshHop } from '../src/shared/ssh'
  * `credentialReady` was asked about the TARGET's id alone. That is the whole
  * question for a direct connection and half of it for a chained one: every hop
  * authenticates independently with its own stored credential, so a bastion
- * whose password lives in the vault makes everything behind it unsampleable
- * while the vault is shut — whatever the targets' own credentials are.
+ * whose stored credential is unavailable makes everything behind it
+ * unsampleable — whatever the target's own credential is.
  *
  * Unasked, such a server was not skipped, it was ATTEMPTED: resolveChainSecrets
- * threw VaultLockedError on the hop, the sweep caught it and recorded the
- * server unreachable, once per interval, for as long as the vault stayed
- * closed. In the monitor that is a healthy machine showing as down — and since
+ * threw on the hop, the sweep caught it and recorded the server unreachable,
+ * once per interval, for as long as the credential stayed missing. In the
+ * monitor that is a healthy machine showing as down — and since
  * the posture, access, inventory and drift panels are pure reads of this
  * sampler's cache, all of them go empty for the same server at the same time.
  *
@@ -46,7 +46,7 @@ interface Harness {
   sampler: FleetSampler
   events: FleetSampleEvent[]
   calls: string[]
-  /** Make one id's credential unreadable, as a locked vault does. */
+  /** Make one id's stored credential unavailable. */
   block: (id: string) => void
 }
 
@@ -93,7 +93,7 @@ describe('a target behind a jump host whose credential cannot be read', () => {
     // Skipped and never attempted: no failure event, so nothing paints the
     // host red and nothing writes an audit entry per interval.
     expect(h.events.some((e) => e.error)).toBe(false)
-    expect(h.sampler.status()).toMatchObject({ running: true, vaultBlockedCount: 1 })
+    expect(h.sampler.status()).toMatchObject({ running: true, credentialBlockedCount: 1 })
     h.sampler.dispose()
   })
 
@@ -110,7 +110,7 @@ describe('a target behind a jump host whose credential cannot be read', () => {
     expect(h.calls).toEqual([])
     // Every target blocked, so this is the whole-estate park and it says so
     // rather than claiming to be running.
-    expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'vault-locked' })
+    expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'credential-unavailable' })
     h.sampler.dispose()
   })
 
@@ -124,13 +124,13 @@ describe('a target behind a jump host whose credential cannot be read', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(h.calls).toEqual(['fleet:behind'])
-    expect(h.sampler.status()).toMatchObject({ running: true, vaultBlockedCount: 0 })
+    expect(h.sampler.status()).toMatchObject({ running: true, credentialBlockedCount: 0 })
     h.sampler.dispose()
   })
 
   it('does not block on a hop that carries its credential inline', async () => {
-    // A hop that names no saved server has nothing to resolve from the vault,
-    // so it can never be the reason a target is skipped. Blocking every id in
+    // A hop that names no saved server has no stored credential to resolve, so
+    // it can never be the reason a target is skipped. Blocking every id in
     // sight must not reach it.
     const h = harness()
     h.block('')

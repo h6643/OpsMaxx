@@ -3,7 +3,6 @@ import { Field, Modal } from '../common/Modal'
 import { useApp } from '../../store/app'
 import { toast } from '../../store/toast'
 import { bridgeHas } from '../../lib/bridge'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import {
   buildPublishedProxy,
   describeExposure,
@@ -91,11 +90,9 @@ export function FrpPublishDialog({
         return
       }
 
-      const result = await withVaultUnlock(t('vpn.frp.publish.unlockReason', { local: exposure.local }), () =>
-        running
-          ? window.opsmaxx!.vpn.reload(target.profile.id)
-          : window.opsmaxx!.vpn.start(target.profile.id)
-      )
+      const result = running
+        ? await window.opsmaxx!.vpn.reload(target.profile.id)
+        : await window.opsmaxx!.vpn.start(target.profile.id)
       if (result && result.ok === false) {
         // The proxy stays on the profile. It is valid and confirmed; what
         // failed is the engine, and the row's own Start button is now the

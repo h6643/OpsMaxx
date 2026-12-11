@@ -88,7 +88,7 @@ export const ngrokDriver: VpnDriver<NgrokSpec> = {
         path: 'authtokenRef',
         severity: 'error',
         code: 'authtoken-missing',
-        message: 'ngrok needs an account authtoken. Add it to the vault and select it here.'
+        message: 'ngrok needs an account authtoken. Save one in the profile form.'
       })
     }
     // A warning, not an error: a profile that is only an agent and its
@@ -236,8 +236,8 @@ export const ngrokDriver: VpnDriver<NgrokSpec> = {
     if (!authtoken) {
       return {
         ok: false,
-        error: 'The ngrok authtoken could not be read from the vault.',
-        errorCode: 'vault-locked'
+        error: 'The ngrok authtoken could not be read from this machine.',
+        errorCode: 'secret-missing'
       }
     }
 
@@ -257,7 +257,7 @@ export const ngrokDriver: VpnDriver<NgrokSpec> = {
         'ngrok.up',
         {
           tunnelId: profile.id,
-          // Per call, from the vault. It is never written to a config file and
+          // Per call, from the keychain. It is never written to a config file and
           // never placed on a command line.
           authtoken,
           endpoints: spec.tunnels.map((t) => ({

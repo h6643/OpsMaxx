@@ -1092,10 +1092,10 @@ describe('a server that cannot detach', () => {
 })
 
 // =========================================================================
-// The vault
+// Missing credentials
 // =========================================================================
 
-describe('when the vault is locked', () => {
+describe('when a stored credential is unavailable', () => {
   it('parks rather than erroring, and does not touch the server', async () => {
     // fleetSampler's rule. The difference is the consequence: a parked SAMPLE
     // loses a data point, and a parked POLL loses nothing, because the byte
@@ -1115,9 +1115,9 @@ describe('when the vault is locked', () => {
     const before = host.commands.length
     await h.tick()
     await h.tick()
-    expect(host.commands.length, 'a locked vault must not open a connection').toBe(before)
+    expect(host.commands.length, 'a missing credential must not open a connection').toBe(before)
     expect(h.waited.slice(-1)).toEqual([10_000])
-    expect(states.some((s) => /vault is locked/i.test(s.error ?? ''))).toBe(true)
+    expect(states.some((s) => /stored credential cannot be read/i.test(s.error ?? ''))).toBe(true)
 
     unlocked = true
     host.write(dir, 'kept going the whole time\n')

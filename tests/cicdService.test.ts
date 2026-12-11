@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import type { VaultEntry } from '../src/shared/vault'
 import type { CicdConnection, CicdHttp } from '../src/shared/cicd'
 import type { HttpRequestSpec, HttpResult } from '../src/shared/httpClient'
 
@@ -10,25 +9,16 @@ import type { HttpRequestSpec, HttpResult } from '../src/shared/httpClient'
  * Every assertion here is about a boundary rather than about behaviour an
  * adapter could have tested for itself: the credential goes into the right
  * header and never anywhere else, a route becomes the transport's `via`, and a
- * locked vault says so in its own words instead of arriving as "the CI server
- * is unreachable".
+ * missing credential says so in its own words instead of arriving as "the CI
+ * server is unreachable".
  */
 
-let vaultEntries: VaultEntry[] = []
-let vaultUnlocked = true
+let secrets = new Map<string, string>()
 
 vi.mock('../src/main/services/secrets', () => ({
-  getSecret: () => null,
-  setSecret: () => undefined
-}))
-
-vi.mock('../src/main/services/vault', () => ({
-  vaultStatus: () => ({ exists: true, unlocked: vaultUnlocked, stage: vaultUnlocked ? 'open' : 'locked', entryCount: vaultEntries.length }),
-  // The resolve path reads through `vaultEntriesForResolve`, which does not
-  // reset the human-idle timer and keeps working while the vault is secured.
-  // `null` is how the service says there is no key at all.
-  vaultEntriesForResolve: () => (vaultUnlocked ? vaultEntries : null),
-  vaultList: () => ({ ok: true, entries: vaultEntries })
+  getSecret: (id: string) => secrets.get(id) ?? null,
+  setSecret: (id: string, value: string) => void secrets.set(id, value),
+  deleteSecret: (id: string) => void secrets.delete(id)
 }))
 
 // Same seam as tests/cicdTransport.test.ts: nothing in this file may reach the
@@ -42,7 +32,6 @@ vi.mock('../src/main/services/ssh', () => ({
 const { makeCicdHttp, resolveSecret, authHeaders, viaForConnection, apiRootFor, createCicdAdapter } =
   await import('../src/main/services/cicd/service')
 const { createGithubAdapter } = await import('../src/main/services/cicd/github')
-const { VAULT_LOCKED } = await import('../src/main/services/credentialResolver')
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -56,7 +45,6 @@ const connection = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   name: 'Build',
   provider: 'gitlab',
   baseUrl: 'https://gitlab.example.com',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true,
   ...over
@@ -99,22 +87,7 @@ function wire(conn: CicdConnection, body = '{}', status = 200) {
 }
 
 beforeEach(() => {
-  vaultUnlocked = true
-  vaultEntries = [
-    {
-      id: 'v1',
-      name: 'CI token',
-      kind: 'key',
-      url: '',
-      username: '',
-      password: SECRET,
-      notes: '',
-      tags: [],
-      fields: [],
-      createdAt: '',
-      updatedAt: ''
-    }
-  ]
+  secrets = new Map([['cicd:c1:token', SECRET]])
 })
 
 // ---------------------------------------------------------------------------
@@ -186,21 +159,12 @@ describe('the credential lands in the right header', () => {
 })
 
 describe('resolving the secret', () => {
-  it('reads the vault entry the connection points at', () => {
+  it('reads the keychain record derived from the connection', () => {
     expect(resolveSecret(connection())).toBe(SECRET)
   })
 
-  it('propagates a locked vault as its own failure, not as an unreachable server', () => {
-    vaultUnlocked = false
-    // The distinction is the point: `VAULT_LOCKED` is the token the renderer
-    // matches on to offer an unlock, and it survives Electron flattening the
-    // error across IPC. A generic "could not read" would send the user to check
-    // whether Jenkins is up.
-    expect(() => resolveSecret(connection())).toThrow(VAULT_LOCKED)
-  })
-
-  it('says the entry is empty rather than pretending the vault is locked', () => {
-    vaultEntries = []
+  it('says the credential is missing rather than reporting an unreachable server', () => {
+    secrets.clear()
     const err = (() => {
       try {
         resolveSecret(connection())
@@ -209,8 +173,7 @@ describe('resolving the secret', () => {
         return e as Error
       }
     })()
-    expect(err?.message).toContain('no longer holds a credential')
-    expect(err?.message).not.toContain(VAULT_LOCKED)
+    expect(err?.message).toContain('has no stored credential')
   })
 })
 

@@ -130,15 +130,14 @@ describe('the refusal a person actually sees', () => {
 
 describe('every loopback server runs the check', () => {
   it('and none of them forgot', async () => {
-    // A guard applied to two of three servers is a guard with a hole, and the
+    // A guard applied to one of two servers is a guard with a hole, and the
     // hole is invisible: each server's own tests still pass.
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
     for (const [file, needle] of [
       ['src/main/services/credProxy.ts', 'refuseNonLoopback(req, res)'],
-      ['src/main/services/mcpServer.ts', 'refuseNonLoopback(req, res)'],
       // With its renderer's origins, not bare: the relay is the one of the
-      // three that a browser dials, so a bare call refuses our own window.
+      // two that a browser dials, so a bare call refuses our own window.
       ['src/main/services/rdpRelay.ts', 'loopbackUpgradeAllowed(req, rendererOrigins())']
     ] as const) {
       const src = readFileSync(resolve(__dirname, '..', file), 'utf8')

@@ -47,7 +47,7 @@ function openingTags(src: string, tag: string): string[] {
 describe('every settings control writes somewhere', () => {
   const src = readFileSync(SETTINGS, 'utf8')
   const en = JSON.parse(
-    readFileSync(join(process.cwd(), 'src/shared/locales/en.json'), 'utf8')
+    readFileSync(join(process.cwd(), 'tests/fixtures/locales/en.json'), 'utf8')
   ) as Record<string, string>
   // The English title of every search-index entry, through its key.
   const indexed = [...src.matchAll(/titleKey: '([^']+)'/g)].map((m) => en[m[1]])

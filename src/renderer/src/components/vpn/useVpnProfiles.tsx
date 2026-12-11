@@ -5,7 +5,6 @@ import { useApp, useWorkspaceVpns } from '../../store/app'
 import { toast, type ToastAction } from '../../store/toast'
 import { bytes, clsx } from '../../lib/format'
 import { bridgeHas } from '../../lib/bridge'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import { flushSave } from '../../store/persist'
 import { isVpnRunning } from '../../../../shared/vpn'
 import { engineForKindIsBundled, engineForKindIsUserSupplied } from '../../../../shared/vpnEngines'
@@ -35,7 +34,7 @@ import { VpnProfileForm, type VpnFormFocus } from './VpnProfileForm'
 import { NgrokSetup } from './NgrokSetup'
 import { VpnLogDrawer } from './VpnLogDrawer'
 import { t as tr, useT } from '../../lib/i18n'
-import { englishT, type MessageKey } from '../../../../shared/i18n'
+import { sourceT, type MessageKey } from '../../../../shared/i18n'
 
 const KIND_LABEL: Record<VpnKind, string> = {
   wireguard: 'WireGuard',
@@ -104,10 +103,10 @@ function subtitle(profile: VpnProfile): string {
   return `frp · ${frpSummary(spec)}`
 }
 
-/** What the vault loses along with the profile. Naming it is the point: "its
+/** What the credential store loses along with the profile. Naming it is the point: "its
  *  secrets are deleted" does not tell a WireGuard user that the private key
  *  they never wrote down anywhere else is about to stop existing. */
-function vaultLoss(profile: VpnProfile): MessageKey {
+function credentialLoss(profile: VpnProfile): MessageKey {
   const kind = profile.spec.kind
   if (kind === 'wireguard') return 'vpn.profiles.deleteWarnWireguard'
   if (kind === 'openvpn') return 'vpn.profiles.deleteWarnOpenvpn'
@@ -218,13 +217,13 @@ const opening = (code: VpnErrorCode): MessageKey => `main.vpn.error.${code}`
 export function headline(text: string, code?: VpnErrorCode): string {
   const trimmed = text.trim()
   for (const promoted of DETAIL_IS_HEADLINE) {
-    for (const said of [englishT(opening(promoted), NO_DETAIL), tr(opening(promoted), NO_DETAIL)]) {
+    for (const said of [sourceT(opening(promoted), NO_DETAIL), tr(opening(promoted), NO_DETAIL)]) {
       if (!trimmed.startsWith(said)) continue
       const rest = trimmed.slice(said.length).trim()
       return rest !== '' ? headline(rest) : tr(opening(promoted), NO_DETAIL)
     }
   }
-  if (code && trimmed.startsWith(englishT(opening(code), NO_DETAIL))) {
+  if (code && trimmed.startsWith(sourceT(opening(code), NO_DETAIL))) {
     return tr(opening(code), NO_DETAIL)
   }
   const end = trimmed.indexOf('. ')
@@ -236,10 +235,8 @@ interface Remedies {
   /** Open this profile's form, optionally standing on the field at fault. */
   profile: (focus?: VpnFormFocus) => void
   log: () => void
-  /** Start it again. Also the vault route: `start` prompts for an unlock and
-   *  retries on its own, so "unlock" and "try again" are the same call. */
+  /** Start it again. */
   start: () => void
-  vault: () => void
 }
 
 /** The one control that ends this failure, or undefined when no control would.
@@ -257,11 +254,6 @@ function remedyFor(
   r: Remedies
 ): ToastAction | undefined {
   switch (code) {
-    // Not "go and unlock the vault, then come back": `start` asks for the
-    // unlock and retries by itself, so this button finishes the job the user
-    // originally pressed.
-    case 'vault-locked':
-      return { label: tr('ui.unlockVault.label'), run: r.start }
     // frp is always the user's install, and OpenVPN is on Windows: there the
     // answer is the download. WireGuard always ships inside OpsMaxx, and
     // OpenVPN does on macOS and Linux — so a missing engine there is a damaged
@@ -291,11 +283,11 @@ function remedyFor(
     case 'proxy-required':
     case 'server-rejected':
       return { label: tr('vpn.profiles.openProfile'), run: () => r.profile() }
-    // Credentials are never in the profile — they are in the vault, handed to
-    // the engine over its management socket — so the profile form is the wrong
-    // room to send someone whose password was rejected.
+    // Credentials are never in the profile — they are in the OS credential
+    // store, handed to the engine over its management socket — so the profile
+    // form is where a saved credential is replaced.
     case 'auth-failed':
-      return { label: tr('vpn.profiles.openVault'), run: r.vault }
+      return { label: tr('vpn.profiles.openProfile'), run: () => r.profile() }
     case 'elevation-declined':
     case 'permission-denied':
       return { label: tr('vpn.profiles.tryAgain'), run: r.start }
@@ -347,7 +339,7 @@ export interface VpnProfiles {
  * reporting, and the dialogs all of that opens.
  *
  * VPN and frp are two destinations in the UI but one subsystem underneath —
- * same IPC surface, same vault interaction, same failure vocabulary — so the
+ * same IPC surface, same credential handling, same failure vocabulary — so the
  * behaviour lives here once and `VpnManager` and `FrpManager` only decide which
  * profiles to show and what to call them. Duplicating any of it would mean two
  * places to fix the next time a start can fail in a new way.
@@ -358,7 +350,6 @@ export function useVpnProfiles(): VpnProfiles {
   const vpnStatuses = useApp((s) => s.vpnStatuses)
   const setVpnStatus = useApp((s) => s.setVpnStatus)
   const removeVpnProfile = useApp((s) => s.removeVpnProfile)
-  const setActivity = useApp((s) => s.setActivity)
 
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -483,23 +474,13 @@ export function useVpnProfiles(): VpnProfiles {
 
   const start = useCallback(async (p: VpnProfile): Promise<void> => {
     setBusy((b) => ({ ...b, [p.id]: true }))
-    // docs/VPN.md promises that starting against a locked vault asks to unlock
-    // it. The vault reports that as a code on a *resolved* result rather than as
-    // a rejection, which withVaultUnlock now recognises too — so this is the
-    // same one-shot prompt-and-retry every other surface in the app gets, from
-    // one definition of what "locked" looks like. Declining hands back the
-    // failed result rather than throwing, which is what the tail below expects.
-    //
-    // withVaultUnlock rethrows anything that is not a lock error, and the IPC
-    // itself can reject. Without the finally, setBusy(false) was skipped: the
+    // The IPC itself can reject. Without the finally, setBusy(false) was skipped: the
     // row kept its spinner forever, and because status.state was never
     // 'starting' the Cancel button was not offered either — leaving a profile
     // that could be neither started nor stopped until the component unmounted.
     let r: VpnStartResult | undefined
     try {
-      r = await withVaultUnlock(tr('vpn.profiles.unlockReason', { name: p.name }), () =>
-        Promise.resolve(window.opsmaxx?.vpn.start(p.id))
-      )
+      r = await window.opsmaxx?.vpn.start(p.id)
     } catch (err) {
       // Same suppression the resolved-failure tail below applies: Cancel and
       // the status stream have each already said what happened.
@@ -542,8 +523,7 @@ export function useVpnProfiles(): VpnProfiles {
       ? remedyFor(code, p.spec.kind, platform, {
           profile: (focus) => setEditing({ profile: p, focus }),
           log: () => setLogsFor(p),
-          start: () => void start(p),
-          vault: () => setActivity('vault')
+          start: () => void start(p)
         })
       : undefined
     toast(
@@ -630,7 +610,7 @@ export function useVpnProfiles(): VpnProfiles {
     [vpnStatuses, requestStop, start]
   )
 
-  // Deleting a profile deletes its key material from the vault, closes whatever
+  // Deleting a profile deletes its key material from the keychain, closes whatever
   // is riding on it and rewrites every saved connection that named it. All
   // three used to happen on one click of a trash icon, and the only account of
   // any of it was a toast after the fact. Everything the dialog needs is
@@ -649,7 +629,7 @@ export function useVpnProfiles(): VpnProfiles {
     async (p: VpnProfile): Promise<void> => {
       // The stop result was discarded, and it does report {ok: false} when the
       // engine will not die. Deleting anyway dropped the profile, its status and
-      // its vault key material while the tunnel kept its routes — under a
+      // its key material while the tunnel kept its routes — under a
       // "deleted" toast, with nothing left on screen able to stop it. So a
       // failed stop cancels the delete instead: the profile is still there, and
       // so is the Stop button.
@@ -981,7 +961,7 @@ export function useVpnProfiles(): VpnProfiles {
             <div className="row" style={{ gap: 8, color: 'var(--danger)' }}>
               <AlertTriangle size={16} />
               <span style={{ fontSize: 13 }}>
-                {t(vaultLoss(confirmDelete.profile), { name: confirmDelete.profile.name })}
+                {t(credentialLoss(confirmDelete.profile), { name: confirmDelete.profile.name })}
               </span>
             </div>
 

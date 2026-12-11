@@ -15,7 +15,7 @@ import {
   confirmationFor,
   verifyApproval
 } from './broadcast'
-import { englishT, st, type MessageKey } from './i18n'
+import { sourceT, st, type MessageKey } from './i18n'
 
 // The vocabulary of a job — roadmap item B1.
 //
@@ -1230,7 +1230,7 @@ export const JOB_INSTANCE_NOTE =
  * worse than the fact it was hiding.
  */
 // English. A screen shows the key through t() instead, in the reader's language.
-export const JOB_DETACHED_SETTING_NOTE = englishT('shared.jobs.detachedSettingNote')
+export const JOB_DETACHED_SETTING_NOTE = sourceT('shared.jobs.detachedSettingNote')
 
 /**
  * Why the remote `out` file has no size cap, when everything else here does.

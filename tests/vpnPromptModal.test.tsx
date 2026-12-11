@@ -25,7 +25,7 @@ const profile: VpnProfile = {
   workspaceId: 'w1',
   name: 'Office',
   autoStart: false,
-  spec: { kind: 'openvpn', authMode: 'userpass', redirectGateway: false, configRef: { vaultEntryId: 'cfg', field: 'configBody' } }
+  spec: { kind: 'openvpn', authMode: 'userpass', redirectGateway: false, configRef: { secretId: 'cfg', field: 'configBody' } }
 }
 
 const prompt = (kind: VpnPrompt['kind']): VpnPrompt => ({
@@ -42,9 +42,9 @@ beforeEach(() => {
   useApp.setState({ vpns: [profile] })
   openvpnCredentials.mockResolvedValue({
     ok: true,
-    usernameRef: { vaultEntryId: 'n1', field: 'username' },
-    passwordRef: { vaultEntryId: 'n1', field: 'password' },
-    vaultEntryId: 'n1'
+    usernameRef: { secretId: 'n1', field: 'username' },
+    passwordRef: { secretId: 'n1', field: 'password' },
+    secretId: 'n1'
   })
   stubBridge({
     vpn: {
@@ -86,7 +86,7 @@ describe('the sign-in prompt', () => {
     expect(openvpnCredentials.mock.calls[0][0]).toMatchObject({ username: 'alice', password: 's3cret' })
     await waitFor(() => {
       const spec = useApp.getState().vpns[0].spec
-      expect(spec.kind === 'openvpn' && spec.passwordRef?.vaultEntryId).toBe('n1')
+      expect(spec.kind === 'openvpn' && spec.passwordRef?.secretId).toBe('n1')
     })
   })
 

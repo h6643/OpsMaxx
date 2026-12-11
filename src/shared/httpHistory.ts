@@ -83,11 +83,10 @@ export const MASKED = '•••'
 // variable is resolved at send time from wherever it lives. Same rule as
 // `stripLiteralSecrets` (§3.5), so the two cannot disagree about what counts.
 const TEMPLATE = /\{\{[^{}]*\}\}/g
-const VAULT_REF = /vault:[A-Za-z0-9_-]{1,64}#(?:password|username)/g
 const SCHEME_WORD = /^\s*(?:bearer|basic|token)\b/i
 
 export function referenceOnly(value: string): boolean {
-  return value.replace(TEMPLATE, '').replace(VAULT_REF, '').replace(SCHEME_WORD, '').trim() === ''
+  return value.replace(TEMPLATE, '').replace(SCHEME_WORD, '').trim() === ''
 }
 
 /** `user:password`, each half empty or a reference. The first `:` splits them. */
@@ -511,7 +510,7 @@ function routeOf(v: unknown): Route {
 
 const ERROR_CLASSES: ReadonlySet<string> = new Set<TransportErrorClass>([
   'dns', 'refused', 'timeout', 'tls-not-tls', 'tls', 'reset', 'aborted', 'route-missing',
-  'vault-locked', 'vault-entry-gone', 'unresolved-variable', 'socket-cap', 'bridge-stale',
+  'unresolved-variable', 'socket-cap', 'bridge-stale',
   'prod-declined', 'other'
 ])
 const OMITTED: ReadonlySet<string> = new Set(['unparseable', 'too-large', 'not-stored'])

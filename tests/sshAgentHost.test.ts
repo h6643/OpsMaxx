@@ -3,17 +3,16 @@ import { generateKeyPairSync } from 'node:crypto'
 import { utils as sshUtils } from 'ssh2'
 import { AGENT, EXTENSION, SIGN_FLAGS, DEFAULT_SSH_AGENT_SETTINGS } from '../src/shared/sshAgentHost'
 import { MessageStream, ProtocolError, Reader, Writer, frame } from '../src/main/services/sshAgent/protocol'
-import { fingerprintOf, handleMessage, loadKeys } from '../src/main/services/sshAgent/agent'
+import { fingerprintOf, handleMessage, loadKeys, type StoredKey } from '../src/main/services/sshAgent/agent'
 import { DefaultSigningPolicy, REFUSE_ALL } from '../src/main/services/sshAgent/policy'
-import type { VaultEntry } from '../src/shared/vault'
 
 /**
  * The agent OpsMaxx serves.
  *
- * A key in the vault that no other tool can reach is a key people keep a
- * second copy of in ~/.ssh, and then the vault protects nothing. These tests
- * are about the two halves that make the agent safe to run: it never signs
- * without the policy saying so, and it never becomes a second key store.
+ * A key in the OS keychain that no other tool can reach is a key people keep
+ * a second copy of in ~/.ssh, and then the keychain protects nothing. These
+ * tests are about the two halves that make the agent safe to run: it never
+ * signs without the policy saying so, and it never becomes a second key store.
  */
 
 /**
@@ -41,22 +40,18 @@ function rsaKey(name: string): string {
   return privateKey
 }
 
-function keyEntry(name = 'Production key'): VaultEntry {
+function keyEntry(name = 'Production key'): StoredKey {
   return {
     id: 'v-' + name.replace(/\W/g, ''),
     name,
-    kind: 'sshkey',
-    url: '',
-    username: 'root',
-    password: '',
     privateKey: rsaKey(name)
-  } as VaultEntry
+  }
 }
 
-function entries(): VaultEntry[] {
+function entries(): StoredKey[] {
   return [
     keyEntry('Production key'),
-    { id: 'v-login', name: 'A login', kind: 'login', url: '', username: 'u', password: 'p' } as VaultEntry
+    { id: 'v-broken', name: 'A broken key', privateKey: '' }
   ]
 }
 
@@ -77,18 +72,18 @@ const request = (type: number, body?: Buffer): Buffer =>
 const replyBody = (reply: Buffer): Buffer => reply.subarray(4)
 
 describe('what the agent offers', () => {
-  it('lists SSH keys and nothing else from the vault', async () => {
+  it('lists usable SSH keys and nothing else', async () => {
     const reply = await handleMessage(request(AGENT.REQUEST_IDENTITIES), {}, deps())
     const r = new Reader(replyBody(reply))
     expect(r.byte()).toBe(AGENT.IDENTITIES_ANSWER)
-    // The login entry is in the vault and is not an SSH key.
+    // The keyless entry is not offered.
     expect(r.uint32()).toBe(1)
     r.blob() // key blob
     expect(r.str()).toBe('Production key')
   })
 
   it('offers an unparseable key to the UI with its reason, but not on the wire', async () => {
-    const broken = { ...keyEntry('Broken key'), privateKey: 'not a key at all' } as VaultEntry
+    const broken = { ...keyEntry('Broken key'), privateKey: 'not a key at all' }
     const loaded = loadKeys([broken])
     // A key that silently vanishes from `ssh-add -l` is a support ticket; one
     // that appears with "the passphrase does not open this key" is fixed in
@@ -267,7 +262,7 @@ describe('session-bind', () => {
 })
 
 describe('the policy', () => {
-  const identity = { entryId: 'v-1', name: 'Production key', publicKeyBase64: '', keyType: 'ssh-rsa', fingerprint: '' }
+  const identity = { keyId: 'v-1', name: 'Production key', publicKeyBase64: '', keyType: 'ssh-rsa', fingerprint: '' }
 
   it('asks every time by default', async () => {
     const ask = vi.fn(async () => ({ allow: true as const, scope: 'once' as const }))
@@ -331,7 +326,7 @@ describe('the policy', () => {
     expect(ask).toHaveBeenCalledTimes(2)
   })
 
-  it('forgets everything when the vault locks', async () => {
+  it('forgets everything when the keys are revoked', async () => {
     const ask = vi.fn(async () => ({ allow: true as const, scope: 'session' as const }))
     const p = new DefaultSigningPolicy({ ask }, () => DEFAULT_SSH_AGENT_SETTINGS)
     await p.allow({ identity })

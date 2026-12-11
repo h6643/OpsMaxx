@@ -129,37 +129,17 @@ function mss(s: number | null): string {
  *
  * Joining used to replace this machine's servers with the account's and set
  * its own aside as one whole copy in a chooser; nothing on this screen said
- * so. Lists now merge by id on the first sync, but the vault cannot — it is
- * ciphertext under this machine's master password — and a person deciding to
- * join should know which of their things will merge and which will be set
- * aside for them.
+ * so. Lists now merge by id on the first sync, so a person deciding to join
+ * should know that their existing connections will remain.
  */
 function JoinKeeps(): React.JSX.Element | null {
   const t = useT()
   const servers = useApp((s) => s.servers.length)
-  const [vault, setVault] = useState(false)
-  useEffect(() => {
-    let live = true
-    void window.opsmaxx?.vault
-      ?.status()
-      .then((v) => live && setVault(v.exists))
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [])
-  if (servers === 0 && !vault) return null
-  const has =
-    servers === 0
-      ? t('addy.pairing.keeps.vault')
-      : vault
-        ? t('addy.pairing.keeps.serversAndVault', { count: servers })
-        : t('addy.pairing.keeps.servers', { count: servers })
+  if (servers === 0) return null
   return (
     <div className="setting-desc pair-keeps" role="note">
-      <p>{has}</p>
-      {servers > 0 && <p>{t('addy.pairing.keeps.serversMerge')}</p>}
-      {vault && <p>{t('addy.pairing.keeps.vaultAside')}</p>}
+      <p>{t('addy.pairing.keeps.servers', { count: servers })}</p>
+      <p>{t('addy.pairing.keeps.serversMerge')}</p>
     </div>
   )
 }

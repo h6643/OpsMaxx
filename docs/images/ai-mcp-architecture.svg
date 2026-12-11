@@ -68,6 +68,6 @@
   <text x="430" y="944" text-anchor="middle" fill="#8b98a5" font-size="13">Production, staging, bastions, databases</text>
 
   <!-- caption -->
-  <text x="430" y="1000" text-anchor="middle" fill="#f85149" font-size="13" font-weight="600">Never crosses back up to the AI agent: SSH passwords, private keys, database credentials, Vault secrets</text>
+  <text x="430" y="1000" text-anchor="middle" fill="#f85149" font-size="13" font-weight="600">Never crosses back up to the AI agent: SSH passwords, private keys, database credentials, stored secrets</text>
   <text x="430" y="1022" text-anchor="middle" fill="#8b98a5" font-size="12">The agent only ever sees a friendly server name and the final text result</text>
 </svg>

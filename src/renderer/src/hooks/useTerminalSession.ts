@@ -21,7 +21,7 @@ import { toast } from '../store/toast'
 import { t } from '../lib/i18n'
 // `dead` is read by classifyConnectionError, which matches English, and sits beside main's
 // own English messages; it stays English and the card shows the translated classification.
-import { englishT } from '../../../shared/i18n'
+import { sourceT } from '../../../shared/i18n'
 
 // The xterm primitives live here rather than in TerminalView because the hook
 // is their only real consumer; TerminalView imports them back for the demo
@@ -185,7 +185,7 @@ export function createTerm(
   custom?: TerminalScheme[],
   fontFamily?: string,
   cursorBlink?: boolean
-): { term: Terminal; fit: FitAddon; search: SearchAddon } {
+): { term: Terminal; fit: FitAddon; search: SearchAddon; attachWebgl: () => void } {
   const term = new Terminal({
     // The setting, or the app's stack when it is empty. This read the CSS
     // token unconditionally until issue #35: the Settings dropdown offering
@@ -224,21 +224,52 @@ export function createTerm(
 
   // xterm's default renderer builds DOM nodes for every cell, which is what
   // makes typing feel delayed on a busy screen. The GPU renderer draws to a
-  // canvas instead. Loaded after open() because it needs a live element, and
-  // guarded so a machine without working WebGL simply keeps the DOM renderer.
-  void import('@xterm/addon-webgl')
-    .then(({ WebglAddon }) => {
-      const webgl = new WebglAddon()
-      // A lost context (driver reset, GPU switch) must not leave a dead canvas.
-      webgl.onContextLoss(() => webgl.dispose())
-      term.loadAddon(webgl)
-    })
-    .catch(() => {
-      /* no WebGL here — the DOM renderer still works */
-    })
+  // canvas instead.
+  //
+  // NOT attached here. `WebglRenderer` measures the canvas as it is built, and a
+  // terminal in a hidden tab — or any container that has not been laid out yet —
+  // measures 0x0. When that construction throws, xterm's RenderService is left
+  // holding an unusable renderer, and the NEXT thing to touch it (a resize, a
+  // fit, xterm's own observer) dies on `get dimensions()` with
+  // `Cannot read properties of undefined`. Nothing above that catches it,
+  // because the throw is inside xterm and often inside a callback.
+  //
+  // So the attach is deferred until the host has a real box. `attachWebgl` is
+  // returned to the caller, which calls it from its size observer — see
+  // TerminalView and the session effect below. A terminal that stays hidden
+  // simply keeps the DOM renderer, which is correct, just slower.
 
   safeFit(fit, host)
-  return { term, fit, search }
+
+  let webglAttached = false
+  const attachWebgl = (): void => {
+    if (webglAttached) return
+    if (host.clientWidth === 0 || host.clientHeight === 0) return
+    webglAttached = true
+    void import('@xterm/addon-webgl')
+      .then(({ WebglAddon }) => {
+        // The import is async, and a terminal that failed to connect is torn
+        // down almost immediately — so by the time this resolves the term may
+        // already be disposed. Attaching a renderer to it leaves xterm holding
+        // an unusable one, and the next resize dies on `get dimensions()`.
+        // `element` is set by open() and cleared by dispose(); it is the only
+        // public signal for "this terminal is still alive".
+        if (!term.element) return
+        const webgl = new WebglAddon()
+        // A lost context (driver reset, GPU switch) must not leave a dead canvas.
+        webgl.onContextLoss(() => webgl.dispose())
+        try {
+          term.loadAddon(webgl)
+        } catch {
+          /* the DOM renderer is still installed; leave it alone */
+        }
+      })
+      .catch(() => {
+        /* no WebGL here — the DOM renderer still works */
+      })
+  }
+
+  return { term, fit, search, attachWebgl }
 }
 
 // Clipboard (copy-on-select + paste) and terminal-aware shortcut routing.
@@ -472,7 +503,7 @@ export function useTerminalSession(
   // throw away the scrollback, so it deliberately outlives the session.
   useEffect(() => {
     if (!hostRef.current) return
-    const { term, fit, search } = createTerm(
+    const { term, fit, search, attachWebgl } = createTerm(
       hostRef.current,
       initialFontSize.current,
       schemeRef.current,
@@ -603,6 +634,8 @@ export function useTerminalSession(
     // Resizes reach whichever session is current, or nothing at all while the
     // terminal is sitting dead between sessions.
     const disposeSize = observeSize(fit, host, () => {
+      // First callback with a non-zero box: safe to build the GPU renderer.
+      attachWebgl()
       const id = sessionRef.current
       if (id) transport.resize(id, term.cols, term.rows)
     })
@@ -673,7 +706,7 @@ export function useTerminalSession(
         )
         transport.onLifecycle?.('offline')
         setOnline(false)
-        setDead(s.message ?? englishT('hooks.terminalSession.connectionFailed'))
+        setDead(s.message ?? sourceT('hooks.terminalSession.connectionFailed'))
       }
     })
     const offClose = transport.onClose(sessionId, (why) => {
@@ -686,7 +719,7 @@ export function useTerminalSession(
       term.writeln(`\x1b[90m${t('hooks.terminalSession.pressEnter')}\x1b[0m`)
       transport.onLifecycle?.('offline')
       setOnline(false)
-      setDead(why ? englishT('hooks.terminalSession.closedWhy', { why }) : englishT('hooks.terminalSession.closed'))
+      setDead(why ? sourceT('hooks.terminalSession.closedWhy', { why }) : sourceT('hooks.terminalSession.closed'))
       // A closed session is not one anything should write to — the Files
       // pane's cd button reads this to know whether a shell is there.
       if (tabId) setTabSession(tabId, null)
@@ -696,7 +729,7 @@ export function useTerminalSession(
     void transport.connect(sessionId, term.cols, term.rows).catch((err) => {
       transport.onLifecycle?.('offline')
       setOnline(false)
-      setDead(englishT('hooks.terminalSession.closedWhy', { why: err instanceof Error ? err.message : String(err) }))
+      setDead(sourceT('hooks.terminalSession.closedWhy', { why: err instanceof Error ? err.message : String(err) }))
     })
 
     const onInput = term.onData((d) => transport.write(sessionId, d))

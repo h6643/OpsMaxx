@@ -20,9 +20,8 @@
 // is one channel that has to be reasoned about for all of them.
 
 import type { FrpTokenResult } from '../../../shared/vpn'
-import { isVaultLockedError } from '../credentialResolver'
 import { toVpnResult } from './errors'
-import { deleteVpnSecrets, stageImportedSecrets } from './vaultBridge'
+import { deleteVpnSecrets, stageImportedSecrets } from './secretStore'
 
 export interface StoreFrpTokenRequest {
   /** Names the vault entry, so the credential stays recognisable from the
@@ -36,6 +35,13 @@ export interface StoreFrpTokenRequest {
   replaces?: string
 }
 
+export interface StoreNgrokTokenRequest {
+  profileName: string
+  workspaceId: string
+  token: string
+  replaces?: string
+}
+
 /**
  * Put an frp server token in the vault and hand back the ref the profile
  * carries.
@@ -45,30 +51,39 @@ export interface StoreFrpTokenRequest {
  * renderer can fix and retry rather than an error to report.
  */
 export async function storeFrpToken(req: StoreFrpTokenRequest): Promise<FrpTokenResult> {
+  return storeVpnToken('frp', req)
+}
+
+export async function storeNgrokToken(req: StoreNgrokTokenRequest): Promise<FrpTokenResult> {
+  return storeVpnToken('ngrok', req)
+}
+
+async function storeVpnToken(
+  kind: 'frp' | 'ngrok',
+  req: {
+    profileName: string
+    workspaceId: string
+    token: string
+    replaces?: string
+  }
+): Promise<FrpTokenResult> {
   try {
     const token = req.token.trim()
     if (!token) {
       return { ok: false, error: 'No token was supplied.', errorCode: 'internal' }
     }
     const name = req.profileName.trim() || 'frp'
-    const staged = await stageImportedSecrets(name, req.workspaceId, 'frp', { token })
+    const staged = await stageImportedSecrets(name, req.workspaceId, kind, { token })
     if (!staged.refs.token) {
       return { ok: false, error: 'The token was not stored.', errorCode: 'internal' }
     }
     // Only once the replacement is safely written. Releasing first would lose
     // the old token to a vault write that then failed.
-    if (req.replaces && req.replaces !== staged.vaultEntryId) {
+    if (req.replaces && req.replaces !== staged.secretId) {
       await deleteVpnSecrets(req.replaces).catch(() => undefined)
     }
-    return { ok: true, tokenRef: staged.refs.token, vaultEntryId: staged.vaultEntryId }
+    return { ok: true, tokenRef: staged.refs.token, secretId: staged.secretId }
   } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before saving this token — this is where it will be stored.',
-        errorCode: 'vault-locked'
-      }
-    }
     return toVpnResult(e)
   }
 }

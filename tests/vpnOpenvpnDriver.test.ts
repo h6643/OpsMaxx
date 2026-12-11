@@ -214,7 +214,7 @@ function makeHarness(o: HarnessOptions = {}): Harness {
     autoStart: false,
     spec: {
       kind: 'openvpn',
-      configRef: { vaultEntryId: 'v1', field: 'configBody' },
+      configRef: { secretId: 'v1', field: 'configBody' },
       authMode: 'userpass',
       redirectGateway: false,
       ...o.spec

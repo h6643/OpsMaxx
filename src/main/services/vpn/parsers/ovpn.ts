@@ -9,7 +9,7 @@ import type {
 import { decodeBase64 } from '../../../../shared/access'
 import { certificateNotAfter } from '../../../../shared/posture'
 import { VpnError } from '../errors'
-import { hostHasIpv6, PENDING_VAULT_ENTRY } from './wgConf'
+import { hostHasIpv6, PENDING_SECRET_ID } from './wgConf'
 
 // The OpenVPN config sanitizer.
 //
@@ -1158,7 +1158,7 @@ function finish(ctx: Ctx, opts: OvpnParseOptions): VpnImportResultInternal {
 
   const spec: OpenVpnSpec = {
     kind: 'openvpn',
-    configRef: { vaultEntryId: PENDING_VAULT_ENTRY, field: 'configBody' },
+    configRef: { secretId: PENDING_SECRET_ID, field: 'configBody' },
     authMode,
     ...(keyEncrypted ? { keyEncrypted: true } : {}),
     // E13. Never true at import: a downloaded file does not get to decide that

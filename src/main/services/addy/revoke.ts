@@ -101,7 +101,7 @@ export interface RevocationDeps {
    * Close everything holding a live connection, and wait for it.
    *
    * Called BEFORE the wipe, and the wipe does not start until it resolves.
-   * Deleting the vault and the server list out from under a running SSH
+   * Deleting stored credentials and the server list out from under a running SSH
    * session does not make the session stop -- it makes it carry on against
    * files that are gone, which is how a "delete everything" ends with a shell
    * still open on a production host and a credential proxy still forwarding

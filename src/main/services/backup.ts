@@ -27,7 +27,6 @@ import { clearHistory as clearHttpHistory } from './httpHistory'
 import { CRED_PROXY_AUDIT_FILE } from './credProxy'
 import { RULES_FILE } from '../../shared/rules'
 import { openTarget, sha256, type BackupTarget, type TargetDeps } from './backupTargets'
-import { vaultEntriesForResolve, vaultStatus } from './vault'
 import {
   backupObjectName,
   backupObjectTime,
@@ -148,8 +147,7 @@ function summarise(payload: BackupPayload): BackupSummary {
     servers: data?.servers?.length ?? 0,
     databases: data?.databases?.length ?? 0,
     workspaces: data?.workspaces?.length ?? 0,
-    secrets: Object.keys(payload.secrets ?? {}).length,
-    hasVault: payload.vault !== null
+    secrets: Object.keys(payload.secrets ?? {}).length
   }
 }
 
@@ -188,7 +186,6 @@ export async function buildBundle(
     app: app.getVersion(),
     data: loadData(),
     secrets: exportSecrets(),
-    vault: readJson('opsmaxx-vault.json'),
     workspaceLocks: readJson('opsmaxx-wslocks.json'),
     knownHosts: readJson('opsmaxx-known-hosts.json')
   }
@@ -318,7 +315,6 @@ export async function backupImport(
     // whichever machine is being restored onto. writeJson would land the
     // estate on disk in the clear and nothing afterwards would notice.
     if (payload.data !== null) saveData(payload.data)
-    if (payload.vault !== null) writeJson('opsmaxx-vault.json', payload.vault)
     if (payload.workspaceLocks !== null) writeJson('opsmaxx-wslocks.json', payload.workspaceLocks)
     if (payload.knownHosts !== null) writeJson('opsmaxx-known-hosts.json', payload.knownHosts)
     // THE MARKS STAY. They hold synced values nobody here confirmed, compared
@@ -443,6 +439,8 @@ export const ALL_DATA_FILES = [
   // is keychain-sealed and `exportSecrets` walks the shape — but it is a
   // record of what this person authorised, so "delete everything" removes it.
   'opsmaxx-secret-grants.json',
+  // Removed feature: these files are never read or written any more. They are
+  // listed only so "delete everything" cleans them from an older install.
   'opsmaxx-vault.json',
   'opsmaxx-wslocks.json',
   // Nothing writes these two any more; older versions left them behind. The
@@ -503,9 +501,8 @@ export const ALL_DATA_FILES = [
   // Which environment variables were registered as secret-bearing, and what
   // they point at.
   'opsmaxx-env-secrets.json',
-  // The vault's derived key, wrapped by safeStorage, for biometric unlock. The
-  // single worst omission on this list: deleting opsmaxx-vault.json and leaving
-  // this behind leaves an on-disk key for a vault the user was told was gone.
+  // Removed biometric-unlock key wrap. Never read or written now; listed only
+  // so "delete everything" does not leave it beside a removed vault file.
   'opsmaxx-vault-bio.json',
   // Trusted RDP host certificates — hostnames and fingerprints, the same kind
   // of thing as opsmaxx-known-hosts.json two lines up.
@@ -1355,7 +1352,7 @@ export async function dumpToDestination(
 // ---------------------------------------------------------------------------
 
 /**
- * The passphrase a scheduled run encrypts with, out of the vault.
+ * The passphrase a scheduled run encrypts with, out of the OS keychain.
  *
  * Every failure here is a REASON, not a false. A scheduled backup that stops
  * happening and says nothing is the exact failure mode this whole item is
@@ -1369,56 +1366,17 @@ export const machinePassphraseId = (destinationId: string): string =>
 export function scheduledPassphrase(
   dest: BackupDestination
 ): { password?: string; skipped?: string; code?: BackupSkipCode } {
-  /**
-   * The machine's own keychain, for a destination that asked for it.
-   *
-   * Checked first and returning early, because the vault path below is not a
-   * fallback for it: a destination set to `machine` whose secret has gone
-   * missing must say so, not quietly start using a vault entry the user
-   * detached from it months ago and encrypt a generation nobody can open.
-   */
-  if (dest.passphraseSource === 'machine') {
-    const stored = getSecret(machinePassphraseId(dest.id))
-    if (!stored) {
-      return {
-        skipped: 'This destination keeps its passphrase on this machine, and none is stored.',
-        code: 'no-passphrase'
-      }
-    }
-    if (stored.length < MIN_PASSPHRASE) {
-      return { skipped: `The stored passphrase is shorter than ${MIN_PASSPHRASE} characters.` }
-    }
-    return { password: stored }
-  }
-
-  if (!dest.passphraseVaultEntryId) {
+  const stored = getSecret(machinePassphraseId(dest.id))
+  if (!stored) {
     return {
-      skipped: 'No vault entry is set to hold the passphrase for unattended runs.',
+      skipped: 'This destination keeps its passphrase on this machine, and none is stored.',
       code: 'no-passphrase'
     }
   }
-  const status = vaultStatus()
-  if (!status.exists) return { skipped: 'The passphrase lives in the vault, and there is no vault on this machine.' }
-  // `vaultEntriesForResolve`, so a scheduled run keeps working while the vault
-  // is merely secured. An unattended backup is the clearest case there is for
-  // the stage existing: the timeout that used to stop it fires precisely
-  // because nobody is at the keyboard, which is when a schedule runs.
-  const entries = vaultEntriesForResolve()
-  // The one skip with a single obvious remedy, and one the user can perform
-  // from wherever they happen to be standing. See the status bar.
-  if (!entries) {
-    return {
-      skipped: 'The passphrase lives in the vault, and the vault is locked.',
-      code: 'vault-locked'
-    }
+  if (stored.length < MIN_PASSPHRASE) {
+    return { skipped: `The stored passphrase is shorter than ${MIN_PASSPHRASE} characters.` }
   }
-  const entry = entries.find((e) => e.id === dest.passphraseVaultEntryId)
-  if (!entry) return { skipped: 'The vault entry holding the passphrase no longer exists.' }
-  if (!entry.password) return { skipped: `Vault entry “${entry.name}” has no secret to use as a passphrase.` }
-  if (entry.password.length < MIN_PASSPHRASE) {
-    return { skipped: `Vault entry “${entry.name}” holds a passphrase shorter than ${MIN_PASSPHRASE} characters.` }
-  }
-  return { password: entry.password }
+  return { password: stored }
 }
 
 export interface TickResult {
@@ -1473,10 +1431,9 @@ export async function backupTick(now = Date.now(), opts: RunOptions = {}): Promi
           reason
         })
       }
-      // NOT marked as attempted: a locked vault is a condition that clears on
-      // its own, and pushing the next attempt a full period into the future
-      // because the user happened to be locked at the tick would turn an
-      // hourly backup into a daily one.
+      // NOT marked as attempted: a missing passphrase may be supplied before
+      // the next tick, and pushing the next attempt a full period into the
+      // future would turn an hourly backup into a daily one.
       continue
     }
     const wasFailing = readTargets().lastReport[dest.id]?.ok === false
@@ -1534,28 +1491,6 @@ function tickAndReport(): void {
     .catch((err: unknown) => {
       console.error('[backup] scheduled run failed:', err)
     })
-}
-
-/**
- * Run the due check now, because the vault just opened.
- *
- * The fifth member of the family `resumeChecksAfterUnlock` holds. A
- * destination whose passphrase lives in the vault is SKIPPED while the vault
- * is shut — deliberately, an unattended run must not raise a dialog — and
- * without this it then waits up to TICK_MS for the next interval. Five minutes
- * of "Backups paused" after the user has already done the one thing that fixes
- * it reads as the unlock not having worked.
- *
- * Nothing is forced: this is the same due check the timer runs, so a
- * destination that is not due still does not run. A skipped destination was
- * never marked as attempted (see `backupTick`), so its schedule is intact and
- * it is simply due now.
- *
- * Safe before `startBackupSchedule`: the handlers default to empty and a tick
- * with nobody listening still performs the backup.
- */
-export function backupResumeAfterUnlock(): void {
-  tickAndReport()
 }
 
 export function startBackupSchedule(handlers: ScheduleHandlers = {}): void {

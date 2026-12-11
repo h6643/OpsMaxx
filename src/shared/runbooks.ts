@@ -46,7 +46,7 @@
 //  * SEARCH, TAGS, LINKS BETWEEN NOTES, ATTACHMENTS, HISTORY OF EDITS. Each is
 //    the first feature of the wiki this is not.
 
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 import { STORE_ALERT_KINDS, type StoreAlertKind } from './webhook'
 
 /**
@@ -56,7 +56,7 @@ import { STORE_ALERT_KINDS, type StoreAlertKind } from './webhook'
  * person reading the commands. A refusal that lives only in a source comment is
  * invisible to the only reader who could be tempted.
  */
-export const RUNBOOK_NO_RUN_NOTE = englishT('shared.runbooks.noRunNote')
+export const RUNBOOK_NO_RUN_NOTE = sourceT('shared.runbooks.noRunNote')
 
 /**
  * The provenance marker for text a HOST reported about itself.
@@ -70,7 +70,7 @@ export const RUNBOOK_NO_RUN_NOTE = englishT('shared.runbooks.noRunNote')
  * whether a line is an instruction, and this one addresses an operator at 3am
  * deciding whether a line is advice. Same distinction, same words.
  */
-export const RUNBOOK_HOST_REPORTED_NOTE = englishT('shared.runbooks.hostReportedNote')
+export const RUNBOOK_HOST_REPORTED_NOTE = sourceT('shared.runbooks.hostReportedNote')
 
 /** The most a note may hold. Long enough for the three paragraphs an incident
  *  deserves, short enough that this is not a document store. */
@@ -229,15 +229,15 @@ export type RunbookRecall =
 /** The three sentences, as keys, so the panel cannot paraphrase one into
  *  another and a test can assert which was said. The constants are their
  *  English; the panel says them in the user's language from the same keys. */
-export const RUNBOOK_NEVER_FIRED = englishT('shared.runbooks.neverFired', { days: RUNBOOK_LOOKBACK_DAYS })
+export const RUNBOOK_NEVER_FIRED = sourceT('shared.runbooks.neverFired', { days: RUNBOOK_LOOKBACK_DAYS })
 
-export const RUNBOOK_NOTHING_RUN = englishT('shared.runbooks.nothingRun')
+export const RUNBOOK_NOTHING_RUN = sourceT('shared.runbooks.nothingRun')
 
-export const RUNBOOK_STORE_DISABLED = englishT('shared.runbooks.storeDisabled')
+export const RUNBOOK_STORE_DISABLED = sourceT('shared.runbooks.storeDisabled')
 
-export const RUNBOOK_STORE_UNREADABLE = englishT('shared.runbooks.storeUnreadable')
+export const RUNBOOK_STORE_UNREADABLE = sourceT('shared.runbooks.storeUnreadable')
 
-export const RUNBOOK_NO_HOST = englishT('shared.runbooks.noHost')
+export const RUNBOOK_NO_HOST = sourceT('shared.runbooks.noHost')
 
 export function runbookUnavailableSentence(reason: RunbookUnavailableReason): string {
   return reason === 'store-disabled' ? st('shared.runbooks.storeDisabled') : st('shared.runbooks.storeUnreadable')

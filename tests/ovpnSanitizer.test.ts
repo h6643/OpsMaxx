@@ -210,7 +210,7 @@ describe('a benign profile passes through cleanly', () => {
     expect(r.name).toBe('vpn.example.com')
     // The config body is a secret, not part of the persisted profile.
     expect(JSON.stringify(r.spec)).not.toContain('BEGIN CERTIFICATE')
-    expect(ovpn(r).configRef).toEqual({ vaultEntryId: '', field: 'configBody' })
+    expect(ovpn(r).configRef).toEqual({ secretId: '', field: 'configBody' })
   })
 
   it('handles CRLF, trailing whitespace and both comment characters', () => {
@@ -358,7 +358,7 @@ describe('files that are not hostile, just unusable', () => {
 
 const specFor = (redirectGateway: boolean): OpenVpnSpec => ({
   kind: 'openvpn',
-  configRef: { vaultEntryId: 'v1', field: 'configBody' },
+  configRef: { secretId: 'v1', field: 'configBody' },
   authMode: 'none',
   redirectGateway
 })

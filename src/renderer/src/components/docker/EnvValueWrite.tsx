@@ -2,43 +2,22 @@ import { useState } from 'react'
 import { AlertTriangle, Check, KeyRound, Loader2 } from 'lucide-react'
 
 import type { ComposeEnvWriteResult } from '../../../../shared/compose'
-import type { VaultEntryDescriptor, VaultIndexResult } from '../../../../shared/vaultIndex'
 import { bridgeHas } from '../../lib/bridge'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
-import type { MessageKey } from '../../../../shared/i18n'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 
-// Setting one `.env` variable from the vault.
+// Setting one `.env` variable from the OS credential store.
 //
-// WHAT THIS COMPONENT NEVER TOUCHES IS THE POINT. It sends a vault entry id and
-// which slot on it to use; main resolves the value, writes it, and answers with
-// a line number. There is no state here that holds a value, no input that
-// accepts one, and no field on the result that could carry one back --
-// `writeEnvValue` on the preload has no `value` parameter at all, which is
-// enforced by `ComposePreloadBridge` rather than by this file remembering.
-//
-// IT READS THE VAULT BY NAME AND CANNOT READ IT ANY OTHER WAY. `store/vault`
-// and `opsmaxx.vault` are both forbidden to a module, and correctly so:
-// `vault.list()` returns every entry with its password in it, so importing the
-// store here would have put the whole plaintext vault inside the docker
-// module's renderer half. `tests/moduleBoundaries.test.ts` caught exactly that
-// on the first version of this file. What it uses instead is
-// `opsmaxx.vaultIndex`, whose descriptors have no field that could hold a
-// value.
+// The value is typed here, written straight to the OS keychain, and referred
+// to by id. `writeEnvValue` on the preload has no `value` parameter at all,
+// which is enforced by `ComposePreloadBridge` rather than by this file
+// remembering.
 //
 // AND IT CANNOT TELL YOU WHETHER THE VALUE IS ALREADY THE SAME. Knowing that
 // would mean reading the existing one to compare, which is the read the whole
 // compose module is arranged to avoid. `ENV_WRITE_DISCLOSURE` says so on
 // screen, because an operator who expects a no-op and gets a write should have
 // been told, and because a limitation nobody states reads as a bug.
-
-const SLOTS: { slot: 'password' | 'privateKey' | 'username' | 'field'; labelKey: MessageKey }[] = [
-  { slot: 'password', labelKey: 'docker.envWrite.slotPassword' },
-  { slot: 'privateKey', labelKey: 'docker.envWrite.slotPrivateKey' },
-  { slot: 'username', labelKey: 'docker.envWrite.slotUsername' },
-  { slot: 'field', labelKey: 'docker.envWrite.slotField' }
-]
 
 export interface EnvValueWriteProps {
   cfg: unknown
@@ -59,12 +38,8 @@ export function EnvValueWrite({
   onWritten
 }: EnvValueWriteProps): React.JSX.Element | null {
   const t = useT()
-  const [entries, setEntries] = useState<VaultEntryDescriptor[] | null>(null)
-  const [locked, setLocked] = useState(false)
   const [open, setOpen] = useState(false)
-  const [entryId, setEntryId] = useState('')
-  const [slot, setSlot] = useState<'password' | 'privateKey' | 'username' | 'field'>('password')
-  const [fieldKey, setFieldKey] = useState('')
+  const [secretValue, setSecretValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ComposeEnvWriteResult | null>(null)
 
@@ -73,20 +48,8 @@ export function EnvValueWrite({
   // is worse than no button.
   if (!bridgeHas(bridge, 'writeEnvValue')) return null
 
-  // Read when the form is opened rather than on mount: a panel listing thirty
-  // variables would otherwise ask thirty times for the same list.
-  const openForm = async (): Promise<void> => {
+  const openForm = (): void => {
     setOpen(true)
-    const r = (await (
-      window.opsmaxx?.vaultIndex as unknown as { list: () => Promise<VaultIndexResult> }
-    ).list()) as VaultIndexResult
-    if (r.ok) {
-      setEntries(r.entries)
-      setLocked(false)
-    } else {
-      setEntries(null)
-      setLocked(true)
-    }
   }
 
   if (!open) {
@@ -94,7 +57,7 @@ export function EnvValueWrite({
       <button
         className="btn quiet"
         style={{ fontSize: 11 }}
-        onClick={() => void openForm()}
+        onClick={openForm}
         aria-label={t('docker.envWrite.openLabel', { name })}
       >
         <KeyRound size={11} /> {t('docker.envWrite.open')}
@@ -102,43 +65,31 @@ export function EnvValueWrite({
     )
   }
 
-  // The vault is where the value comes from. Offering the form while it is
-  // locked would collect a choice and then refuse it.
-  if (locked || entries === null) {
-    return (
-      <div className="faint" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span>
-          <Trans
-            i18nKey="docker.envWrite.lockedPrompt"
-            values={{ name }}
-            components={{ mono: <span className="mono" /> }}
-          />
-        </span>
-        <UnlockVaultButton className="btn sm" reason={t('docker.envWrite.unlockReason', { name })} />
-      </div>
-    )
-  }
-
-  const chosen = entries.find((e) => e.id === entryId)
-  const ready = entryId !== '' && (slot !== 'field' || fieldKey !== '')
+  const ready = secretValue.trim() !== ''
 
   const run = async (): Promise<void> => {
     setBusy(true)
     setResult(null)
     try {
+      const secretId = `env-secret:${crypto.randomUUID()}`
+      const stored = await window.opsmaxx?.secrets.set(secretId, secretValue)
+      if (stored === false) {
+        setResult({ ok: false, reason: t('docker.envWrite.couldNotStore') })
+        return
+      }
       const r = (await (
         window.opsmaxx?.compose as unknown as {
           writeEnvValue: (
             c: unknown,
             req: { path: string; name: string; serverId: string },
-            ref: { vaultEntryId: string; slot: string; fieldKey?: string },
+            ref: { secretId: string; slot: string; fieldKey?: string },
             opts?: { sudo?: boolean }
           ) => Promise<ComposeEnvWriteResult>
         }
       ).writeEnvValue(
         cfg,
         { path, name, serverId },
-        { vaultEntryId: entryId, slot, ...(slot === 'field' ? { fieldKey } : {}) },
+        { secretId, slot: 'password' },
         { sudo }
       )) as ComposeEnvWriteResult
       setResult(r)
@@ -156,54 +107,16 @@ export function EnvValueWrite({
         <span className="mono" style={{ fontSize: 11 }}>
           {name}
         </span>
-        <select
+        <input
           className="input"
           style={{ fontSize: 11 }}
-          aria-label={t('docker.envWrite.entryLabel')}
-          value={entryId}
-          onChange={(e) => setEntryId(e.target.value)}
+          type="password"
+          aria-label={t('docker.envWrite.secretLabel')}
+          placeholder={t('docker.envWrite.secretPlaceholder')}
+          value={secretValue}
+          onChange={(e) => setSecretValue(e.target.value)}
           disabled={busy}
-        >
-          <option value="">{t('docker.envWrite.chooseEntry')}</option>
-          {entries.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          style={{ fontSize: 11 }}
-          aria-label={t('docker.envWrite.slotLabel')}
-          value={slot}
-          onChange={(e) => setSlot(e.target.value as typeof slot)}
-          disabled={busy}
-        >
-          {SLOTS.map((s) => (
-            <option key={s.slot} value={s.slot}>
-              {t(s.labelKey)}
-            </option>
-          ))}
-        </select>
-        {slot === 'field' && (
-          <select
-            className="input"
-            style={{ fontSize: 11 }}
-            aria-label={t('docker.envWrite.fieldLabel')}
-            value={fieldKey}
-            onChange={(e) => setFieldKey(e.target.value)}
-            disabled={busy}
-          >
-            <option value="">{t('docker.envWrite.chooseField')}</option>
-            {/* The KEYS of the entry's custom fields. A key is a label the
-                operator typed; the value beside it never reaches here. */}
-            {(chosen?.fieldKeys ?? []).map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-        )}
+        />
         <button className="btn" style={{ fontSize: 11 }} onClick={() => void run()} disabled={busy || !ready}>
           {busy ? <Loader2 size={11} className="spin" /> : null}
           {busy ? t('docker.envWrite.writing') : t('docker.envWrite.write')}

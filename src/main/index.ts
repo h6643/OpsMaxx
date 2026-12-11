@@ -2,7 +2,7 @@
 // service module resolves its file paths.
 import { isDemo } from './portable'
 // STATIC, and second, on purpose. A dynamic import() made Rollup split every
-// module the demo shares with this file (store, vault, policy, audit) into a
+// module the demo shares with this file (store, policy, audit) into a
 // chunk that this file imports -- and an imported chunk evaluates before this
 // file's own body, which is where portable.ts's redirect is inlined. Those
 // services then resolved their paths against the REAL profile. Imported here,
@@ -105,7 +105,6 @@ import {
 } from './services/debugLog'
 import { buildDebugBundle, saveDebugBundle } from './services/debugBundle'
 import { mayOpenExternally } from '../shared/externalUrl'
-import { approvalTarget } from '../shared/approvalRisk'
 import type { DiagnosticsCrash } from '../shared/diagnostics'
 import { AUDIT_LOG_PATH, refreshAuditFloor } from './services/auditLog'
 import { LOCAL_SESSION_LOG_PATH } from './services/localSessionLog'
@@ -184,7 +183,6 @@ import { DockerReader } from './services/docker'
 import { ComposeReader } from './services/compose'
 import { buildDockerLogsCommand } from '../shared/docker'
 import type { DockerAction, DockerLogsOptions, DockerReclaimItem } from '../shared/docker'
-import { toVaultDescriptor, type VaultIndexResult } from '../shared/vaultIndex'
 import type {
   ComposeEnvWriteResult,
   ComposeImageWriteRequest,
@@ -227,32 +225,14 @@ import type { PackageManager } from '../shared/hostFacts'
 import type { DbConnectConfig } from '../shared/db'
 import { notableDbEvents } from '../shared/dbOps'
 import { setSecret, getSecret, deleteSecret, secretsAvailable, listMachineGrants } from './services/secrets'
-import {
-  vaultStatus,
-  vaultCreate,
-  vaultUnlock,
-  vaultLock,
-  vaultSecure,
-  vaultList,
-  vaultEntriesForResolve,
-  vaultSave,
-  vaultMergeFrom,
-  vaultChangePassword,
-  vaultDestroy,
-  vaultDispose,
-  vaultExternalChange
-} from './services/vault'
-import type { VaultEntry, VaultResult } from '../shared/vault'
-import { VAULT_LOCKED } from '../shared/vault'
 import { wsLockIds, wsLockSet, wsLockVerify, wsLockRemove, wsLockDelete } from './services/wslock'
 import { tunnelStart, tunnelStop, tunnelList, tunnelDisposeAll } from './services/tunnel'
 import { rdpAdvisory, rdpLastError, rdpMintTicket, stopRdpRelay } from './services/rdpRelay'
 import type { RdpDesktopSize } from '../shared/rdp'
 import type { TunnelConfig, TunnelSshConfig } from '../shared/tunnel'
 import { knownHostList, knownHostForget } from './services/knownhosts'
-import { askToUseDatabase, askToUseRecord, confirmRecord, confirmSecretOwner, heldRecords, pendingWorkspace, seedLinkMarks } from './services/syncTrust'
-import { keychainOnly, moveCredentialsToVault } from './services/credentialMove'
-import { credentialToStore, vaultLinkOf } from './services/credentialLink'
+import { askToUseDatabase, askToUseRecord, confirmRecord, confirmSecretOwner, heldRecords, pendingWorkspace } from './services/syncTrust'
+import { credentialToStore } from './services/credentialLink'
 import {
   setVpnPrompter,
   vpnAttachRenderer,
@@ -268,7 +248,6 @@ import {
   vpnProfiles,
   vpnProfilesExternalChange,
   vpnReload,
-  vpnRetryVaultBlockedAutostarts,
   vpnSetCadence,
   vpnStart,
   vpnStop,
@@ -307,7 +286,7 @@ import {
   stopInspect
 } from './services/inspect'
 import type { InspectStartOptions } from '../shared/inspect'
-import { storeFrpToken } from './services/vpn/frpSetup'
+import { storeFrpToken, storeNgrokToken } from './services/vpn/frpSetup'
 import { storeOpenVpnCredentials } from './services/vpn/openvpnCredentials'
 import { toVpnResult } from './services/vpn/errors'
 import { preparedSshTarget, withVpnTransportDb } from './services/vpn/transport'
@@ -399,21 +378,22 @@ import {
   MIN_PASSPHRASE as BACKUP_MIN_PASSPHRASE,
   startBackupSchedule,
   stopBackupSchedule,
-  backupResumeAfterUnlock
 } from './services/backup'
-import { vaultWaiting } from './services/vaultWaiting'
 import { clearRevocation, revocationState } from './services/addy/revoke'
 import { sshAgent } from './services/sshAgent/service'
 import { addySession } from './services/addy/session'
 import { holdSyncedKeys, rendererReloaded } from './services/addy/collections'
 import { discardTransfer, pendingFiles } from './services/addy/transfer'
 import type { PairingConfirmation } from './services/addy/pairing'
-import { previewBitwardenImport } from './services/import/bitwarden'
 import { apply as applyProvision, preview as previewProvision } from './services/provision'
 import type { ApplyOptions as ProvisionApplyOptions } from './services/provision'
-import type { BitwardenSource } from './services/import/bitwarden'
 import type { AgentDecision, SshAgentSettings } from '../shared/sshAgentHost'
-import { databaseDumpTarget, dumpableDatabases, registerAddyTarget } from './services/backupTargets'
+import {
+  databaseDumpTarget,
+  dumpableDatabases,
+  registerAddyTarget,
+  storeS3Credentials
+} from './services/backupTargets'
 import { BACKUP_STAGE_KEY } from '../shared/backup'
 import type { BackupDestination, BackupRunReport, DumpRunReport } from '../shared/backup'
 import {
@@ -437,12 +417,11 @@ import type { RuleDraftWire } from '../shared/rules'
 import { loadData, saveData } from './services/store'
 import type { SshConnectConfig } from '../shared/ssh'
 import {
-  isVaultLockedError,
   resolveDbSecrets,
   credentialResolvable,
   credentialShapeForServer,
   forgetKbAnswer,
-  resolveVaultField,
+  resolveStoredSecretField,
   type SecretBlob
 } from './services/credentialResolver'
 import { registerEnvSecret, envSecretsExternalChange } from './services/envSecretRegistry'
@@ -479,99 +458,20 @@ import { DEFAULT_CRED_PROXY_PORT } from '../shared/credproxy'
 import type { CredProxyCall, CredProxyStatus, CredProxyToken } from '../shared/credproxy'
 import {
   refreshMcpDataCache,
-  listCachedWorkspaces,
   listCachedServers,
   listCachedDatabases,
   getCachedServer,
   serverToSshConfig
 } from './services/mcpDataCache'
-import {
-  listGroups,
-  createGroup,
-  saveGroup,
-  deleteGroup,
-  getGroup,
-  listAssignments,
-  setAssignment,
-  removeAssignment,
-  listServerMeta,
-  setServerAliases,
-  listProtected,
-  setProtected
-} from './services/policyStore'
+import { getGroup, listAssignments } from './services/policyStore'
 // The same resolution the MCP bridge uses for a server: the assignment on the
 // server wins over the one on its workspace. Imported for the firewall rule
 // gate below — see groupForServer.
 import { resolveGroupId } from './services/policyEngine'
-import type { AccessGroup, ApprovalRequest, McpGlobalConfig, PolicyAssignment, PolicyScope, SessionMode } from '../shared/mcp'
-import {
-  getMcpConfig,
-  setMcpConfig,
-  createSession,
-  listSessions,
-  revokeSession,
-  deleteSession,
-  killAllSessions,
-  setSessionGroup,
-  setSessionMode,
-  setSessionWorkspaces,
-  getSession,
-  type CreateSessionInput
-} from './services/mcpAuth'
-import {
-  listPendingApprovals,
-  listRecentApprovals,
-  respondToApproval,
-  extendApproval,
-  onApprovalEvent,
-  denyAllPending,
-  denyPendingForSession,
-  armApproval,
-  armAllPendingApprovals
-} from './services/approvals'
-import { onCliPairingEvent, cancelCliPairing } from './services/cliPairing'
-import {
-  claudeCodeCommand,
-  claudeDesktopRunning,
-  writeClaudeCodeConfig,
-  writeClaudeDesktopConfig,
-  writeCodexConfig
-} from './services/clientConfig'
-import {
-  setAgentServerCreator,
-  setAgentConfigWriter,
-  type AgentServerRequest,
-  type AgentServerResult,
-  type AgentConfigRequest,
-  type AgentConfigResult
-} from './services/agentConfigWrite'
+import type { AccessGroup } from '../shared/mcp'
 import { keyMaterialFor, listDefaultKeys, readKeyMaterialAt, sshDir } from './services/sshKeys'
-import { setVaultAutoLock } from './services/vault'
-import {
-  biometricSupport,
-  biometricEnabled,
-  biometricScope,
-  enableBiometricUnlock,
-  disableBiometricUnlock,
-  forgetSessionKey,
-  biometricUnlock
-} from './services/biometrics'
-import { listAudit, auditAppendFailure, verifyAuditLog } from './services/auditLog'
 import { recordJobApproval } from './services/approvalLog'
 import { planCronEditOnHost, writeCronEdit } from './services/cronEdit'
-import {
-  startMcpServer,
-  stopMcpServer,
-  mcpServerStatus,
-  explainSessionAccess,
-  setCapacityReader,
-  setFleetReader,
-  setBackupReader,
-  setAlertReader,
-  clearSessionElevations,
-  clearAllSessionElevations
-} from './services/mcpServer'
-import { forgetSession as forgetOAuthSession, listPendingConsents, approveConsent, denyConsent } from './services/mcpOAuth'
 
 // FIRST, before anything in this file registers a handler.
 //
@@ -899,10 +799,6 @@ function createWindow(): void {
   // by the time the user has looked at them.
   const active = (): void => {
     vpnSetCadence('active')
-    // Anything that was waiting unseen — created while the window was closed,
-    // hidden, or on a machine with no OS notifications — starts its fuse now
-    // that there is somewhere for it to be answered.
-    armAllPendingApprovals()
   }
   const idle = (): void => vpnSetCadence('idle')
   mainWindow.on('focus', active)
@@ -1084,9 +980,9 @@ ipcMain.handle('dialog:openKey', async (_e, title?: unknown) => {
 /**
  * The same picker, returning the key's MATERIAL as well as its path.
  *
- * So a key can go into the vault as a record rather than as a filename. A
+ * So a key can go into the OS keychain as material rather than as a filename. A
  * `keyPath` is the one credential this app never actually held — see the
- * comment on `VaultEntry.privateKey` — and it is the one thing an encrypted
+ * stored credential shape — and it is the one thing an encrypted
  * backup could not carry to another machine.
  *
  * The read happens HERE, against the path the OS dialog just returned, and
@@ -1510,7 +1406,7 @@ ipcMain.handle('mounts:unmount', (_e, serverId: unknown, mountpoint: unknown) =>
 // A shell on this machine, with this user's privileges. Deliberately NOT
 // reachable from the MCP bridge or the CLI: there is no capability for it, no
 // ASK path and no tool, because an agent that can run local commands can read
-// the vault file, the policy store and the audit log that are supposed to
+// the data file, the policy store and the audit log that are supposed to
 // constrain it. tests/localTerminalNotExposed.test.ts is what keeps that true.
 //
 // Every handler checks isLocalTerminalEnabled() in main rather than trusting the
@@ -1723,13 +1619,13 @@ ipcMain.handle('serviceChecks:set', (_e, checks: HttpCheck[]) => {
 // Main holds no connection list of its own: the renderer owns the records and
 // hands them over here, exactly as it does for service checks. What main adds
 // is the half the renderer must never have — the token, which is merged from
-// the vault at request time and never crosses back.
+// the OS keychain at request time and never crosses back.
 //
 // Poll results go to EVERY window, not the one that asked. A pipeline that
 // started failing is a fact about the estate, not about whichever window
 // happened to open the panel.
 // A SIGNAL, not a payload: it says the saved connections changed, and main
-// re-reads the file. The renderer does not get to name a vault entry or a
+// re-reads the file. The renderer does not get to name a stored credential or a
 // destination — see the header of services/cicd/wiring.ts.
 ipcMain.handle('cicd:configure', () => {
   cicd.configure((event) => {
@@ -1754,9 +1650,10 @@ ipcMain.handle(
     cicd.getRun(connectionId, pipelineRef, runId, attempt)
 )
 
-// The token crosses to main exactly once, here, and what goes back is an id.
-ipcMain.handle('cicd:createSecret', (_e, label: string, token: string) =>
-  cicd.createSecret(label, token)
+// The token crosses to main exactly once, here. It is sealed in this machine's
+// OS keychain under an id derived from the connection.
+ipcMain.handle('cicd:setToken', (_e, connectionId: string, token: string) =>
+  cicd.setToken(connectionId, token)
 )
 
 ipcMain.handle(
@@ -1799,7 +1696,7 @@ ipcMain.handle('cicd:cancel', (_e, connectionId: string, pipelineRef: string, ru
 )
 
 // Dials a connection the user has typed but not saved. The secret arrives as a
-// parameter because there is no vault entry yet, and nothing is written by
+// parameter because nothing is stored yet, and nothing is written by
 // this call — that is the Verify button's whole contract.
 ipcMain.handle('cicd:verify', (_e, connection: CicdConnection, secret: string) =>
   cicd.verify(connection, secret)
@@ -1817,9 +1714,8 @@ ipcMain.handle(
   ) => cicd.getLog(connectionId, pipelineRef, runId, stepName, cursor)
 )
 
-// Called when a connection or its workspace is deleted. Without it the vault
-// keeps an entry nothing references, forever.
-ipcMain.handle('cicd:deleteSecrets', (_e, vaultEntryId: string) => cicd.deleteSecrets(vaultEntryId))
+// Called when a connection or its workspace is deleted.
+ipcMain.handle('cicd:deleteSecrets', (_e, connectionId: string) => cicd.deleteSecrets(connectionId))
 
 // What a panel that has just mounted needs in order to draw a chart rather
 // than an empty row while it waits for the next interval.
@@ -2169,7 +2065,7 @@ function closeHistoryNow(): void {
  *
  * Two callers, and they are the same operation with different reasons: the
  * user asking to delete everything, and a roster entry saying this device is
- * revoked. Both used to be able to unlink the vault, the server list and the
+ * revoked. Both used to be able to unlink the keychain, the server list and the
  * host-key pins while an SSH session, a database connection and the credential
  * proxy were all still live. That does not make any of them stop -- it makes
  * them carry on against files that are gone, which is how a "delete
@@ -2201,7 +2097,6 @@ async function closeLiveSessions(): Promise<void> {
   void stopRdpRelay()
   await sshAgent.stop()
   await addySession.detach()
-  await stopMcpServer().catch(() => undefined)
 
   // The transports themselves.
   sshDisposeAll()
@@ -2212,10 +2107,6 @@ async function closeLiveSessions(): Promise<void> {
   dbDisposeAll()
   externalEditDisposeAll()
 
-  // Last, and deliberately: the vault is what several of the above were using
-  // to authenticate, so it is the one thing that must still be there while
-  // they close.
-  vaultDispose()
 }
 
 // ---- Fleet sampling ----
@@ -2424,10 +2315,10 @@ function groupForServer(serverId: string): AccessGroup | null {
 // beyond the exec function, and every probe is a single round trip.
 //
 // It gets the SAME exec as the other three and nothing else. In particular it
-// does not get the vault, the credential resolver or anything that could hand a
+// does not get the keychain, the credential resolver or anything that could hand a
 // known secret value to `redactOutput`: the pattern rules are what stand between
 // a watched file and the panel, and adding a credential reach here to improve
-// them would put the vault inside a background sweep to make a display nicer.
+// them would put the keychain inside a background sweep to make a display nicer.
 const driftReader = new DriftReader({
   exec: targetExecQuiet,
   // A FUNCTION, not the array. The list changes when the operator saves
@@ -2439,7 +2330,7 @@ const driftReader = new DriftReader({
 
 const fleetSampler = new FleetSampler({
   // Secrets are resolved HERE, per sweep, not when targets are configured.
-  // A config resolved at configure time would be stale the moment the vault
+  // A config resolved at configure time would be stale the moment the keychain
   // is unlocked or a credential is edited, and the sampler would go on using
   // it until something happened to reconfigure.
   // allowPrompt: false — this is the unattended caller. A never-connected
@@ -2529,9 +2420,8 @@ const fleetSampler = new FleetSampler({
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('fleet:progress', p)
   },
   // Per SERVER, not per app. `credentialResolvable` carries the reasoning: a
-  // vault that does not exist is not a locked one, `unlocked` stays true while
-  // the vault is merely secured, and a server whose password is in the OS
-  // keychain is sampleable whatever the vault is doing.
+  // every credential is machine-local in the OS keychain, with no app-level
+  // lock state to consult.
   credentialReady: (serverId) => credentialResolvable(serverId),
   // Resolved per sweep, not captured: this sampler is constructed at module
   // scope and the store opens asynchronously after it. Until then — and
@@ -2557,7 +2447,7 @@ ipcMain.handle('fleet:status', () => fleetSampler.status())
  * because what it costs is different in kind: a metrics sweep is an SSH exec
  * channel and this takes a CONNECTION on somebody's database server. It is
  * handed resolved configs, exactly as the fleet sampler is handed targets, so
- * the vault-shaped decisions stay in one place.
+ * the credential decisions stay in one place.
  *
  * The probe reuses `dbOps` and `reportSizeSample` -- the same read and the same
  * refusals the panel uses. A second path to a size number would be a second
@@ -2575,7 +2465,7 @@ const dbSampler = new DbSampler({
   },
   // The same reading the fleet sampler takes, and for the same reason -- per
   // record, so a database whose password is in the OS keychain is not stopped
-  // by some other record referencing a shut vault.
+  // by some other record's stored credential being unavailable.
   credentialReady: (id) => credentialResolvable(id)
 })
 
@@ -3912,9 +3802,9 @@ ipcMain.handle(
 )
 
 /**
- * Write one `.env` variable from the vault.
+ * Write one `.env` variable from a keychain credential.
  *
- * THIS HANDLER IS THE PLACE THE VALUE EXISTS. It arrives here as a vault
+ * THIS HANDLER IS THE PLACE THE VALUE EXISTS. It arrives here as a secret
  * reference, is resolved here, is handed to the reader, and is never returned,
  * logged, or put in an error. The renderer sends an id and gets back a line
  * number.
@@ -3924,56 +3814,23 @@ ipcMain.handle(
  * the host and unredacted in that host's output, which is the worse of the two
  * orderings -- registering first can at worst redact a value that never landed.
  */
-/**
- * The vault as a list of NAMES, for a picker that hands main a reference.
- *
- * Deliberately not a flag on `vault:list`: that channel returns entries with
- * their passwords, and the modules that need to offer a choice are exactly the
- * ones forbidden to call it. The projection happens HERE, in main, so nothing
- * downstream can decide to include a little more.
- */
-ipcMain.handle('vault-index:list', (): VaultIndexResult => {
-  /**
-   * `vaultEntriesForResolve`, so a credential PICKER keeps working while the
-   * vault is secured.
-   *
-   * That is what stops the Add Server modal quietly collapsing to the keychain
-   * path fifteen minutes after the last vault click — which was a direct cause
-   * of credentials not ending up in the vault in the first place. Safe by
-   * construction rather than by care: this handler only ever emits
-   * `toVaultDescriptor`, and shared/vaultIndex.ts explains why its explicit
-   * return type makes adding a secret to that projection a compile error.
-   *
-   * It also does not reset the idle timer, which is right: picking from a list
-   * of names is not reading the vault.
-   */
-  const entries = vaultEntriesForResolve()
-  if (!entries) return { ok: false, error: `${VAULT_LOCKED}: the vault is locked.` }
-  return { ok: true, entries: entries.map(toVaultDescriptor) }
-})
-
 ipcMain.handle(
   'compose:write-env-value',
   async (
     _e,
     cfg: unknown,
     req: { path: string; name: string; serverId: string },
-    ref: { vaultEntryId: string; slot: 'password' | 'privateKey' | 'username' | 'field'; fieldKey?: string },
+    ref: { secretId: string; slot: 'password' | 'privateKey' | 'username' | 'field'; fieldKey?: string },
     opts?: { sudo?: boolean }
   ): Promise<ComposeEnvWriteResult> => {
-    let value: string | null
-    try {
-      value = resolveVaultField(ref)
-    } catch {
-      return { ok: false, reason: 'Unlock the vault before writing a value from it.' }
-    }
+    const value = resolveStoredSecretField(ref)
     if (value === null) {
-      return { ok: false, reason: 'that vault entry has nothing in the field you picked' }
+      return { ok: false, reason: 'that stored secret has nothing in the field you picked' }
     }
     if (typeof req?.serverId === 'string' && req.serverId !== '') {
       registerEnvSecret({
         serverId: req.serverId,
-        vaultEntryId: ref.vaultEntryId,
+        secretId: ref.secretId,
         slot: ref.slot,
         fieldKey: ref.fieldKey
       })
@@ -4189,23 +4046,7 @@ ipcMain.handle('webhook:delivery', () => webhookDeliveryStatus())
 ipcMain.handle('webhook:configure', (_e, cfg: { enabled: boolean; notifyOnResolved: boolean }) =>
   webhookConfigure(cfg)
 )
-ipcMain.handle('webhook:set-url', (_e, url: string) => {
-  // Refuse our own MCP port. Loopback http is allowed (a self-hosted receiver
-  // on the same machine is a real setup), but /pair/start is unauthenticated —
-  // so a webhook aimed there would raise an agent-pairing prompt in lockstep
-  // with every alert, which is a tidy way to get someone to approve one.
-  const port = getMcpConfig().port
-  try {
-    const u = new URL(String(url).trim())
-    const loopback = ['localhost', '127.0.0.1', '::1'].includes(u.hostname)
-    if (loopback && Number(u.port) === port) {
-      return { ok: false, error: `That is OpsMaxx's own MCP port (${port}). Pick another endpoint.` }
-    }
-  } catch {
-    // Not a URL — webhookSetUrl reports that properly.
-  }
-  return webhookSetUrl(url)
-})
+ipcMain.handle('webhook:set-url', (_e, url: string) => webhookSetUrl(url))
 ipcMain.handle('webhook:test', () => webhookTest())
 ipcMain.handle('webhook:notify', (_e, payload: AlertPayload) => {
   webhookNotify(payload)
@@ -4215,7 +4056,7 @@ ipcMain.handle('webhook:notify', (_e, payload: AlertPayload) => {
 //
 // Roadmap item 7. A local process makes an authenticated call to a third-party
 // API without ever holding the key: it points its base URL at the loopback
-// listener, and the credential is injected at the boundary from the vault.
+// listener, and the credential is injected at the boundary from the OS keychain.
 //
 // The design argument — a base-URL rewrite rather than TLS interception,
 // because a tool whose pitch is "your secrets never leave" should not ship a
@@ -4270,20 +4111,10 @@ const credProxy = ((): CredProxy => {
       newId: () => randomUUID(),
       read: () => readCredProxyFile(rulesPath),
       write: (file) => writeCredProxyFile(rulesPath, file),
-      // Resolved through credentialResolver at request time, never cached, so
-      // nothing holds a copy of an API key after the vault re-locks. The two
-      // failures are kept apart on purpose: a locked vault is a state the user
-      // can fix, and an empty entry is a rule pointing at nothing.
+      // Resolved at request time, never cached.
       resolveCredential: (ref) => {
-        try {
-          const value = resolveVaultField(ref)
-          return value === null
-            ? { ok: false, reason: 'credential-missing' }
-            : { ok: true, value }
-        } catch (err) {
-          if (isVaultLockedError(err)) return { ok: false, reason: 'vault-locked' }
-          return { ok: false, reason: 'credential-missing' }
-        }
+        const value = resolveStoredSecretField(ref)
+        return value === null ? { ok: false, reason: 'credential-missing' } : { ok: true, value }
       },
       tokens: () => credProxyTokenList(),
       tokenSecret: (id) => getSecret(credProxyTokenSecretId(id)),
@@ -4403,10 +4234,10 @@ ipcMain.handle('credproxy:token-value', (_e, id: unknown): string | null =>
 // ITS OWN FILE, not `opsmaxx-data.json`. That blob is renderer-owned and is
 // also the backup/export payload, and a command line that will be executed on
 // this machine does not belong in a file that gets mailed around. Written
-// temp-then-rename at 0600 like the vault and the rule file.
+// temp-then-rename at 0600 like the rule file.
 //
 // DELIBERATELY NOT REACHABLE FROM THE MCP BRIDGE. An agent that could write a
-// row here would be writing a program to run on the machine the vault is on,
+// row here would be writing a program to invoke with stored credentials,
 // and an agent that could start one would be choosing the moment. Neither is
 // covered by `denyAllPending()`: a supervised process has nothing pending, is
 // not finished, and has a restart policy that will start it again when it
@@ -4419,19 +4250,10 @@ const processService = ((): ProcessService => {
     newId: () => randomUUID(),
     read: () => readProcessFile(path),
     write: (file) => writeProcessFile(path, file),
-    // Resolved through credentialResolver at START time, never cached, so
-    // nothing holds a copy of a value after the vault re-locks. The two
-    // failures are kept apart for the reason the credential proxy keeps them
-    // apart: a locked vault is a state the user can fix, and a missing entry
-    // is a process pointing at nothing.
+    // Resolved at START time, never cached.
     resolveSecret: (ref) => {
-      try {
-        const value = resolveVaultField(ref)
-        return value === null ? { ok: false, reason: 'credential-missing' } : { ok: true, value }
-      } catch (err) {
-        if (isVaultLockedError(err)) return { ok: false, reason: 'vault-locked' }
-        return { ok: false, reason: 'credential-missing' }
-      }
+      const value = resolveStoredSecretField(ref)
+      return value === null ? { ok: false, reason: 'credential-missing' } : { ok: true, value }
     },
     supervisor: new Supervisor({ runRoot: join(app.getPath('userData'), 'process-run') })
   })
@@ -4720,63 +4542,6 @@ ipcMain.handle(
   }
 )
 
-// The agent's half of the same answer. Wired the way the fleet sampler is,
-// rather than by mcpServer importing the history store: main owns the store's
-// lifetime, and a module that reached in would be holding a handle that is null
-// for the first second of every launch and forever on a machine with history
-// switched off.
-setCapacityReader(capacityReportFor)
-// Read-only view of what the sampler has already collected. The sampler's own
-// on-demand sweep is deliberately not passed: an agent that could trigger one
-// would be starting work on every server in the workspace from a single call.
-setFleetReader({
-  factsFor: (id) => fleetSampler.factsFor(id),
-  // One server at a time. There is no whole-fleet drift accessor on this
-  // interface, so no tool can be written against it that sorts the estate into
-  // the hosts that are behind and the hosts that are not.
-  driftFor: (id) => fleetSampler.driftFor(id)
-})
-// Health only. There is no run and no restore on the interface this satisfies,
-// so a later edit cannot reach one without widening the interface first.
-// Alerts already recorded. A read of history, filtered by the caller to the
-// servers a session can see — the store itself is machine-wide.
-setAlertReader((limit) => {
-  if (!historyStore) return []
-  const from = Date.now() - ALERT_HYDRATION_WINDOW_MS
-  const rows = historyStore.readEvents({ kind: ALERT_HISTORY_KIND, limit, from })
-  return rows.flatMap((row) => {
-    const p = row.payload as
-      | { serverId?: string; serverName?: string; event?: string; kind?: string; subject?: string }
-      | undefined
-    if (!p?.serverId || !p.serverName || !p.event || !p.kind) return []
-    return [
-      {
-        at: row.ts,
-        serverId: p.serverId,
-        serverName: p.serverName,
-        kind: String(p.kind),
-        event: String(p.event),
-        detail: p.subject ? String(p.subject) : undefined
-      }
-    ]
-  })
-})
-setBackupReader(() => {
-  try {
-    const f = readTargets()
-    return {
-      destinations: f.destinations.map((d) => ({ id: d.id, name: d.name, kind: d.kind })),
-      alarms: assessBackups(f.destinations, f.lastReport ?? {}, Date.now()).map((a) => ({
-        destinationId: a.destinationId,
-        level: a.level,
-        detail: a.detail
-      }))
-    }
-  } catch {
-    return { destinations: [], alarms: [] }
-  }
-})
-
 // ---- The change log — roadmap item 14 ----
 //
 // A READ of four records that already exist, merged into one timeline. It
@@ -4984,40 +4749,6 @@ ipcMain.handle('sshconfig:read', () => {
   }
 })
 
-// An approval blocks an AI agent until the user answers it, and the dialog it
-// renders lives inside the window. If OpsMaxx is not in front, nothing tells
-// the user anything is waiting — the agent simply appears to hang for the
-// whole timeout, which is exactly how it was reported.
-/** True when this actually put the question in front of somebody — which is
- *  what decides whether its fuse may start. See armApproval. */
-function notifyApprovalPending(request: ApprovalRequest): boolean {
-  let surfaced = false
-  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-    // Bounces the dock icon on macOS, flashes the taskbar on Windows. Left as
-    // 'informational' rather than 'critical': the request expires on its own,
-    // so it does not warrant a bouncing icon that will not stop.
-    app.dock?.bounce('informational')
-    mainWindow.flashFrame(true)
-    // The dialog lives in the window, and the window is on screen.
-    surfaced = true
-  }
-  if (!Notification.isSupported()) return surfaced
-  const n = new Notification({
-    title: mt('main.approval.notifyTitle', { agent: request.agentName }),
-    body: mt('main.approval.notifyBody', { action: request.action, target: approvalTarget(request, mt) }),
-    icon: appIcon()
-  })
-  n.on('click', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
-    }
-  })
-  n.show()
-  return true
-}
-
 // ---- Notifications ----
 // Native OS notifications: they render outside the window, so they can never
 // cover the terminal, and the OS handles stacking and dismissal.
@@ -5063,7 +4794,7 @@ ipcMain.handle('backup:relaunch', () => relaunchApp())
 //
 // Read before the first frame: the revocation screen is a block, not a notice,
 // so it has to be resolved before anything that could show a server name or a
-// vault entry mounts.
+// stored credential mounts.
 // ---- the SSH agent this app serves ----
 //
 // Not to be confused with the `ssh:*` handlers, which are about talking TO an
@@ -5101,22 +4832,6 @@ ipcMain.handle('addy:resolveConflict', (_e, id: number, collection: string, chos
   addySession.resolveConflict(id, collection, chosen)
 )
 ipcMain.handle('addy:discardConflict', (_e, id: number) => addySession.discardConflict(id))
-// A vault set aside on first sync — this machine's own, most often — folded
-// into the one in use. Sync never opens a vault; this needs the master password
-// the other copy was made with, which only the person has.
-ipcMain.handle('addy:mergeVaultCopy', async (_e, id: number, password: string) => {
-  const copy = (await addySession.conflicts()).find((c) => c.id === id && c.collection === 'vault')
-  if (!copy || copy.losing === undefined) {
-    return { ok: false, error: copy?.problem ?? 'That copy is no longer on the relay.' }
-  }
-  const r = await vaultMergeFrom(JSON.stringify(copy.losing), String(password))
-  if (r.ok) {
-    await addySession.discardConflict(id)
-    void addySession.syncNow().catch(() => undefined)
-  }
-  return r
-})
-
 // Pairing. Three calls rather than one, because the user has to be able to
 // read the code aloud while the other device is still being found -- a single
 // call that resolved only on completion would have nothing to show them.
@@ -5224,42 +4939,15 @@ addySession.onApplied((collections) => {
     mainWindow.webContents.send('data:external-change', collections)
   }
   /**
-   * AND THE THREE THAT ARE NOT THE RENDERER'S.
-   *
-   * `vault`, `env` and `knownHosts` live in their own files, which was read as
-   * "so there is no in-memory copy to go stale" — true of `knownHosts`, which
-   * reads its file on every call, and false of the other two.
-   *
-   * The vault is the one that cost something. It reads its file once, at
-   * unlock, and serves the decrypted copy for the rest of the session: a
-   * pulled vault was invisible until the app restarted, so a second device
-   * imported a whole estate it could log in to nothing on and whose monitoring
-   * stayed empty, because the sampler skips a target whose credential it
-   * cannot resolve. And the next vault save would have sealed the copy it was
-   * still holding back over the file, for the following pass to push as the
-   * account's winner.
-   */
-  /**
    * AND THE ONE THAT IS RUNNING SOMETHING.
    *
    * `vpns` is in the renderer's store, so the line above redraws the list —
    * and a profile deleted on another device is now a tunnel this process is
    * still supervising, with its routes up, that no longer appears in that
-   * list and has no Stop button anywhere. Told before `vault`, which may
-   * relock: stopping needs no secret, and a tunnel whose profile has gone
-   * should not wait on one.
+   * list and has no Stop button anywhere.
    */
   if (collections.includes('vpns')) vpnProfilesExternalChange()
   if (collections.includes('env')) envSecretsExternalChange()
-  if (collections.includes('vault')) {
-    const { relocked } = vaultExternalChange()
-    if (relocked) {
-      // It unwraps a key that no longer opens this file, so a biometric unlock
-      // would now fail in a way that looks like the sensor's fault.
-      forgetSessionKey()
-      notifyRenderer('vault:replaced')
-    }
-  }
 })
 // And pushed on change, so the panel does not poll a sidecar on a timer to
 // learn that nothing happened. Registered once at startup rather than per
@@ -5445,7 +5133,7 @@ export function refreshClipboardShortcuts(): void {
 
 // The renderer owns the preference — it travels with the rest of the user's
 // settings, including into a backup — and pushes it here at startup and on
-// every change, exactly like the jobs and vault timers above.
+// every change, exactly like the jobs timer above.
 ipcMain.handle('addy:setClipboardShortcuts', (_e, wanted: boolean) => {
   clipboardShortcutsWanted = wanted === true
   refreshClipboardShortcuts()
@@ -5497,22 +5185,9 @@ registerAddyTarget((_dest, passphraseLength) => {
 // comparison.
 addySession.watch(() => refreshClipboardShortcuts())
 
-// ---- importing another password manager ----
-//
-// A PREVIEW, not an import. The user is about to merge somebody else's data
-// model into their vault and should see it first -- and the step that can fail
-// for six different reasons should fail before anything is written rather than
-// halfway through. The write itself goes through the ordinary `vault:save`,
-// so an import cannot reach the vault by a path nothing else uses.
-ipcMain.handle('import:bitwardenPreview', (_e, source: BitwardenSource) =>
-  previewBitwardenImport(source).catch((err: unknown) => ({
-    error: err instanceof Error ? err.message : String(err)
-  }))
-)
-
 // Destinations. The renderer never sees a credential for any of them: an SFTP
 // destination names a server whose secret credentialResolver reads in main, and
-// an S3 destination names a vault entry that backupTargets reads in main. What
+// an S3 destination names a keychain record that backupTargets reads in main. What
 // crosses this boundary is an id.
 /**
  * A backup was made. Say so, wherever it came from.
@@ -5563,6 +5238,12 @@ ipcMain.handle('backup:hasMachinePassphrase', (_e, id: string): boolean =>
 ipcMain.handle('backup:destinations', () => readTargets())
 ipcMain.handle('backup:saveDestinations', (_e, destinations: BackupDestination[]) =>
   saveDestinations(destinations)
+)
+ipcMain.handle(
+  'backup:setS3Credentials',
+  (_e, id: string, accessKeyId: string, secretAccessKey: string) => ({
+    ok: storeS3Credentials(id, accessKeyId, secretAccessKey)
+  })
 )
 ipcMain.handle('backup:runDestination', async (_e, id: string, password: string) => {
   const dest = readTargets().destinations.find((d) => d.id === id)
@@ -5767,7 +5448,7 @@ ipcMain.handle(
   (_e, name: string, workspaceId: string, kind: VpnKind, sourcePath: string) =>
     vpnCommitImportFile(name, workspaceId, kind, sourcePath)
 )
-ipcMain.handle('vpn:deleteSecrets', (_e, vaultEntryId: string) => vpnDeleteSecrets(vaultEntryId))
+ipcMain.handle('vpn:deleteSecrets', (_e, secretId: string) => vpnDeleteSecrets(secretId))
 // Editing a stored .ovpn. Three channels, because an edit is a session: the
 // certificates and keys never leave main, so they have to be held between the
 // read and the commit, and cancel exists so they are not held for the TTL after
@@ -5779,7 +5460,7 @@ ipcMain.handle(
     vpnEditCommit(editId, name, workspaceId, edited)
 )
 ipcMain.handle('vpn:editCancel', (_e, editId: string) => vpnEditCancel(editId))
-// Two channels, because they do two different things to the vault.
+// Two channels, because they do two different things to the keychain.
 //
 // `wireguardKeygen` writes; `wireguardMint` does not. The profile form
 // generates through the mint channel and holds the pair, then stores through
@@ -5795,7 +5476,7 @@ ipcMain.handle(
     req: { profileName: string; workspaceId: string; privateKey: string; replaces?: string }
   ): Promise<VpnKeygenResult> => storeKeypair(req)
 )
-// `wg pubkey`, and nothing else: no vault write, no side effect, safe to call
+// `wg pubkey`, and nothing else: no keychain write, no side effect, safe to call
 // while the user is still typing. It exists because a private key is useless
 // until you can tell your server which public key to authorise.
 ipcMain.handle(
@@ -5811,7 +5492,7 @@ ipcMain.handle(
 )
 // The guided tunnel setup's one credential. Same road as `wireguardKeygen`:
 // the renderer holds the token only while its form is open, this writes it to
-// the vault, and a ref goes back. It exists because a setup that ends by
+// the keychain, and a ref goes back. It exists because a setup that ends by
 // telling the user to add the token somewhere else has not happened once.
 //
 // Nothing here publishes anything. Creating and starting an frp proxy is the
@@ -5824,9 +5505,16 @@ ipcMain.handle(
     req: { profileName: string; workspaceId: string; token: string; replaces?: string }
   ): Promise<FrpTokenResult> => storeFrpToken(req)
 )
+ipcMain.handle(
+  'vpn:ngrokToken',
+  (
+    _e,
+    req: { profileName: string; workspaceId: string; token: string; replaces?: string }
+  ): Promise<FrpTokenResult> => storeNgrokToken(req)
+)
 // The OpenVPN username and password the profile form collects, so a profile
 // whose `.ovpn` says `auth-user-pass` stops asking on every connect. Same road
-// as `frpToken`: written to the vault, refs go back.
+// as `frpToken`: written to the keychain, refs go back.
 ipcMain.handle(
   'vpn:openvpnCredentials',
   (
@@ -5876,144 +5564,17 @@ setVpnPrompter((req) => {
   })
 })
 
-// ---- Vault ----
-ipcMain.handle('vault:status', () => vaultStatus())
-// What is configured that cannot run while the vault is shut, one phrase per
-// surface. For the launch prompt in docs/plans/vault-ux.md §5.1 — the point of
-// which is that nothing ever ASKED, so four subsystems sat dead from launch.
-ipcMain.handle('vault:waiting', () => vaultWaiting())
-ipcMain.handle('vault:create', (_e, password: string) => vaultCreate(password))
-// Every unlock path re-arms background checking.
-//
-// The sampler stops when the vault locks — correctly, it cannot resolve a
-// credential — but nothing was telling it the vault had come back, so it stayed
-// stopped and the settings pane told the user to turn the feature off and on
-// again. That is a workaround for a missing wire, not a remedy, and shipping it
-// as instructions was worse than the bug.
-//
-// `resume()` is idempotent, so each path calls it without coordinating.
-const resumeChecksAfterUnlock = (r: { ok: boolean }): { ok: boolean } => {
-  if (r.ok) {
-    fleetSampler.resume()
-    // The db sampler has had a `resume()` since it was written and nothing has
-    // ever called it — the one line above was doing the work for both. Same
-    // idempotence, so no coordination.
-    dbSampler.resume()
-    // And the third one with the same shape: a VPN profile set to auto-start
-    // whose key is in the vault failed at launch, because the vault is
-    // routinely shut at launch, and nothing ever retried it. Only the ones a
-    // locked vault stopped — a broken config is not something unlocking fixes.
-    vpnRetryVaultBlockedAutostarts()
-    // The fourth with the same shape, and the one the user actually hit. A CI
-    // account whose FIRST discovery died on a locked vault holds no pipelines,
-    // so it has no poll targets and discovery has no timer — it stays dark for
-    // the life of the process. Unlocking from the CI/CD panel's own button now
-    // re-reads that account, but an unlock from anywhere else — the sidebar,
-    // Settings, another window — reaches only this hub.
-    cicd.resumeAfterVaultUnlock()
-    // And the fifth. A destination whose passphrase is in the vault is skipped
-    // while the vault is shut, and without this it waits up to five minutes
-    // for the next tick — so "Backups paused" stays on the status bar after
-    // the user has already done the one thing that clears it, which reads as
-    // the unlock not having worked.
-    backupResumeAfterUnlock()
-    // And sync, which the lock took down on purpose and nothing brought back:
-    // closing the lid turned it off until OpsMaxx was restarted.
-    addySession.resumeAfterVaultLock()
-  }
-  return r
-}
-
-ipcMain.handle('vault:unlock', async (_e, password: string) =>
-  resumeChecksAfterUnlock(await vaultUnlock(password))
-)
-
 const notifyRenderer = (channel: string, payload?: unknown): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
 }
 
-/**
- * Stage 2, from every path that reaches it.
- *
- * Three things have to happen together and the auto path used to do two of
- * them: the session-scoped biometric key must not outlive the key it reopens,
- * and neither may a half-finished VPN edit, which is holding certificates and
- * keys out of a profile in memory and was readable only because the vault was
- * open. `forgetVpnEdits()` was on the manual handler and not on the automatic
- * one, so an idle timeout left that material behind.
- */
-const lockVaultFully = (): VaultResult => {
-  forgetSessionKey()
+/** Drop in-memory VPN edit material and remembered SSH-agent approvals when
+ *  the screen locks or the machine suspends. */
+const lockSensitiveSessionState = (): void => {
   forgetVpnEdits()
-  // Every remembered SSH-agent approval, and every prompt still on screen.
-  // Carrying an approval across a lock would leave a key usable by any local
-  // process after the user deliberately shut the thing holding it -- which is
-  // the one thing locking is for. On the same line as forgetVpnEdits, and for
-  // the same reason its comment gives: the automatic path and the manual one
-  // must not diverge.
-  sshAgent.onVaultLocked()
-  // The addy sidecar holds the account key in memory; the vault locking is
-  // exactly the moment it should stop holding it. The panel says why sync
-  // stopped, and the unlock path above brings it back.
-  void addySession.detachForVaultLock()
-  // A global shortcut outliving the process would be a key combination nothing
-  // answers, held until the OS notices we are gone.
+  sshAgent.onSessionLocked()
   globalShortcut.unregisterAll()
-  const r = vaultLock()
-  notifyRenderer('vault:auto-locked')
-  return r
 }
-
-/**
- * Stage 1, on the idle timer.
- *
- * The renderer has to be told, or it goes on holding decrypted entries — which
- * is the only thing this stage removes, so an unheard message makes it
- * ceremonial.
- *
- * The biometric session key is deliberately KEPT. It unwraps a key that is
- * still in memory, so forgetting it protects nothing and turns a one-press
- * re-auth back into typing the master password. It goes on the full lock above,
- * where the key it reopens is actually gone.
- */
-setVaultAutoLock(15, () => {
-  vaultSecure()
-  notifyRenderer('vault:secured')
-})
-
-ipcMain.handle('vault:lock', () => lockVaultFully())
-ipcMain.handle('vault:list', () => vaultList())
-ipcMain.handle('vault:save', (_e, entries: VaultEntry[]) => vaultSave(entries))
-// The stored biometric key was derived from the old password and cannot open
-// the re-encrypted vault, so it is cleared here rather than left to fail on
-// the next unlock. The renderer re-reads bio-enabled after this and tells the
-// user to set it up again.
-ipcMain.handle('vault:change-password', async (_e, current: string, next: string) => {
-  const result = await vaultChangePassword(current, next)
-  if (result.ok) disableBiometricUnlock()
-  return result
-})
-ipcMain.handle('vault:destroy', () => {
-  // A stored biometric key opens a vault that no longer exists; leaving it
-  // behind is dead material on disk.
-  disableBiometricUnlock()
-  const r = vaultDestroy()
-  // Sync paused for this vault would otherwise wait for an unlock that can no
-  // longer happen, until the next launch.
-  if (r.ok) addySession.resumeAfterVaultLock()
-  return r
-})
-
-// ---- Vault: biometric unlock ----
-ipcMain.handle('vault:bio-support', () => biometricSupport())
-ipcMain.handle('vault:bio-enabled', () => biometricEnabled())
-ipcMain.handle('vault:bio-enable', (_e, scope: 'session' | 'persistent' = 'session') =>
-  enableBiometricUnlock(scope)
-)
-ipcMain.handle('vault:bio-scope', () => biometricScope())
-ipcMain.handle('vault:set-auto-lock', (_e, minutes: number) => setVaultAutoLock(minutes))
-ipcMain.handle('vault:bio-disable', () => disableBiometricUnlock())
-ipcMain.handle('vault:bio-unlock', async () => resumeChecksAfterUnlock(await biometricUnlock()))
 
 // ---- Workspace locks ----
 ipcMain.handle('wslock:ids', () => wsLockIds())
@@ -6038,48 +5599,12 @@ ipcMain.handle('wslock:delete', (_e, id: string) => wsLockDelete(id))
 
 ipcMain.handle('secrets:available', () => secretsAvailable())
 ipcMain.handle('secrets:set', (_e, id: string, value: string) => {
-  /**
-   * RE-SAVING THE SYNCED LINK IS NOT A CHOICE MADE HERE.
-   *
-   * On a device with no credential of its own, the editor shows the entry the
-   * synced record links to, and any save writes it straight back -- which
-   * stored it as this device's own and confirmed the record, so opening Edit
-   * to rename a held server released a link and an address nobody here had
-   * looked at. Such a blob is stored without the entry id (it stays the
-   * record's, and stays judged) and confirms nothing. Choosing a different
-   * entry, or typing a password, is still a decision, and still counts.
-   */
   const { store, confirms } = credentialToStore(id, value)
   const ok = store === null ? true : setSecret(id, store)
-  // A credential typed in on this device for a record is the person saying
-  // where it goes, so the record is confirmed as it stands. See syncTrust.ts.
   if (ok && confirms) confirmSecretOwner(id)
-  // A credential that names a vault entry is told to the renderer, which puts
-  // the entry's id on the synced record -- how the user's other devices learn
-  // which entry this server logs in with. Every screen that saves one comes
-  // through here, so none of them has to remember. See credentialLink.ts.
-  const link = ok ? vaultLinkOf(value) : null
-  if (link && !id.endsWith(':rdp')) mainWindow?.webContents.send('secrets:vaultLinked', id, link)
   return ok
 })
-const stringIds = (ids: unknown): string[] =>
-  Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : []
-ipcMain.handle('secrets:keychainOnly', (_e, ids: unknown) => keychainOnly(stringIds(ids)))
-ipcMain.handle('secrets:moveToVault', (_e, ids: unknown) => moveCredentialsToVault(stringIds(ids)))
-ipcMain.handle('secrets:vaultLinks', (_e, ids: unknown) => {
-  const out: Record<string, string> = {}
-  if (!Array.isArray(ids)) return out
-  for (const id of ids) {
-    if (typeof id !== 'string' || id === '') continue
-    const link = vaultLinkOf(getSecret(id))
-    if (link) out[id] = link
-  }
-  return out
-})
 ipcMain.handle('secrets:delete', (_e, id: string) => deleteSecret(id))
-// Ids and dates, never values — see shared/machineGrants.ts. A standing
-// authorisation that nothing enumerates cannot be withdrawn, which is
-// credProxy.ts's own objection applied to the vault.
 ipcMain.handle('secrets:machineGrants', () => listMachineGrants())
 
 // ---- Diagnostics ----
@@ -6096,7 +5621,7 @@ ipcMain.handle('secrets:machineGrants', () => listMachineGrants())
 // or mcpServer.ts. tests/diagnosticsImports.test.ts walks that closure.
 ipcMain.handle('diagnostics:text', (_e, crash?: DiagnosticsCrash | null) =>
   diagnosticsText(
-    { webhook: webhookStatus(), aiBridgeRunning: mcpServerStatus().running },
+    { webhook: webhookStatus(), aiBridgeRunning: false },
     crash ?? null
   )
 )
@@ -6114,7 +5639,7 @@ ipcMain.handle('diagnostics:text', (_e, crash?: DiagnosticsCrash | null) =>
 // data:save like every other one, and `syncDebugLog` owns the transition.
 ipcMain.handle('debug:status', () => debugStatus())
 ipcMain.handle('debug:build', () =>
-  buildDebugBundle({ webhook: webhookStatus(), aiBridgeRunning: mcpServerStatus().running })
+  buildDebugBundle({ webhook: webhookStatus(), aiBridgeRunning: false })
 )
 ipcMain.handle('debug:save', (_e, text: unknown) =>
   typeof text === 'string'
@@ -6143,7 +5668,7 @@ ipcMain.on('debug:event', (_e, kind: unknown, message: unknown, stack: unknown) 
 // the same list main uses.
 ipcMain.handle('i18n:boot', () => {
   const system = app.getPreferredSystemLanguages()
-  return { locale: currentLocale(system), system }
+  return { locale: currentLocale(), system }
 })
 
 // ---- Data persistence ----
@@ -6164,7 +5689,7 @@ ipcMain.handle('data:save', (_e, incoming: unknown) => {
   // local.connect() directly and never read it. So main keeps its own copy,
   // refreshed from the same blob, and every local:* handler consults that.
   syncLocalTerminalEnabled(data)
-  syncLanguage(data, app.getPreferredSystemLanguages(), installMenu)
+  syncLanguage(data, installMenu)
   // Turning the switch off has to end what it already allowed. A local Files
   // session is keyed at connect and every later call carries only that key, so
   // an open session would otherwise keep answering reads and writes for as long
@@ -6201,251 +5726,6 @@ ipcMain.handle('data:save', (_e, incoming: unknown) => {
   // with no poll targets -- never read, no error, empty panel until a restart.
   cicd.reloadAndReschedule(data)
 })
-
-// ---- AI & MCP: access groups ----
-ipcMain.handle('aiPolicy:listGroups', () => listGroups())
-ipcMain.handle('aiPolicy:createGroup', (_e, name: string) => createGroup(name))
-ipcMain.handle('aiPolicy:saveGroup', (_e, group: AccessGroup) => saveGroup(group))
-ipcMain.handle('aiPolicy:deleteGroup', (_e, id: string) => deleteGroup(id))
-ipcMain.handle('aiPolicy:listAssignments', () => listAssignments())
-ipcMain.handle('aiPolicy:setAssignment', (_e, scope: PolicyAssignment['scope'], groupId: string | null) =>
-  setAssignment(scope, groupId)
-)
-ipcMain.handle('aiPolicy:removeAssignment', (_e, id: string) => removeAssignment(id))
-ipcMain.handle('aiPolicy:listServerMeta', () => listServerMeta())
-ipcMain.handle('aiPolicy:setServerAliases', (_e, serverId: string, aliases: string[]) =>
-  setServerAliases(serverId, aliases)
-)
-// Protected targets cap every session at Ask. Written here and nowhere else:
-// the MCP bridge can read the flag but has no path to set it.
-ipcMain.handle('aiPolicy:listProtected', () => listProtected())
-ipcMain.handle('aiPolicy:setProtected', (_e, scope: PolicyScope, on: boolean) => {
-  const valid =
-    (scope?.level === 'workspace' && typeof scope.workspaceId === 'string' && scope.workspaceId !== '') ||
-    (scope?.level === 'server' && typeof scope.serverId === 'string' && scope.serverId !== '')
-  if (!valid) throw new Error('Invalid scope')
-  return setProtected(scope, on === true)
-})
-
-// ---- AI & MCP: server/workspace directory (read-only view for the UI) ----
-ipcMain.handle('aiPolicy:listWorkspaces', () => listCachedWorkspaces())
-ipcMain.handle('aiPolicy:listServers', (_e, workspaceId?: string) => listCachedServers(workspaceId))
-
-// ---- AI & MCP: global config + server lifecycle ----
-ipcMain.handle('aiMcp:getConfig', () => getMcpConfig())
-ipcMain.handle('aiMcp:setConfig', async (_e, patch: Partial<McpGlobalConfig>) => {
-  const next = setMcpConfig(patch)
-  if (next.enabled && mcpServerStatus().running === false) {
-    const result = await startMcpServer()
-    if (!result.ok) return { config: next, error: result.error }
-  } else if (!next.enabled) {
-    await stopMcpServer()
-  }
-  return { config: next }
-})
-ipcMain.handle('aiMcp:status', () => mcpServerStatus())
-
-// ---- AI & MCP: agent sessions ----
-ipcMain.handle('aiMcp:createSession', (_e, input: CreateSessionInput) => createSession(input))
-ipcMain.handle('aiMcp:listSessions', () => listSessions())
-// Approvals carried within a session die with it. A revoked session cannot
-// authenticate, so a stale entry could never be consulted -- this is hygiene
-// rather than a guard, and it keeps the set from growing for the life of the
-// process.
-ipcMain.handle('aiMcp:revokeSession', (_e, id: string) => {
-  clearSessionElevations(id)
-  // A refresh token outlives its access token by design, so revoking without
-  // this would leave a client able to mint a fresh one straight afterwards --
-  // a revoke that does not revoke.
-  forgetOAuthSession(id)
-  return revokeSession(id)
-})
-ipcMain.handle('aiMcp:deleteSession', (_e, id: string) => {
-  clearSessionElevations(id)
-  forgetOAuthSession(id)
-  return deleteSession(id)
-})
-ipcMain.handle('aiMcp:setSessionGroup', (_e, id: string, groupId: string | null, groupName: string) =>
-  setSessionGroup(id, groupId, groupName)
-)
-// The human's switch, and the only one: no MCP tool reaches setSessionMode.
-// Read only takes effect on what is already queued too, not only on later
-// calls: every pending request is a change, and Read only refuses changes.
-ipcMain.handle('aiMcp:setSessionMode', (_e, id: string, mode: SessionMode) => {
-  const session = setSessionMode(id, mode)
-  if (session && mode === 'readOnly') denyPendingForSession(id)
-  return session
-})
-// The human's switch too, and likewise the only one: no MCP tool reaches
-// setSessionWorkspaces. Ids are checked against the saved workspace list, not
-// trusted from the window, and a protected workspace nobody has unlocked since
-// launch cannot be added.
-//
-// Not written to the AI audit log: that file is the bridge's record and every
-// row in it is an agent's (see approvalLog.ts). This is the person's change.
-ipcMain.handle('aiMcp:setSessionWorkspaces', (_e, id: string, workspaceIds: string[]) => {
-  const before = getSession(id)?.workspaces.map((w) => w.id) ?? []
-  const locked = wsLockIds().filter((w) => !wsUnlockedThisRun.has(w))
-  const session = setSessionWorkspaces(id, workspaceIds, listCachedWorkspaces(), locked)
-  // "Approve for this session" answers are keyed on the session, not on the
-  // workspace. Left in place, unticking a workspace and ticking it again later
-  // would quietly bring back every approval given while it was granted before.
-  if (session && before.some((w) => !session.workspaces.some((x) => x.id === w))) clearSessionElevations(id)
-  return session
-})
-ipcMain.handle('aiMcp:explainAccess', (_e, sessionId: string, serverId: string | null) =>
-  explainSessionAccess(sessionId, serverId)
-)
-ipcMain.handle('aiMcp:killAllSessions', () => {
-  const count = killAllSessions()
-  clearAllSessionElevations()
-  for (const session of listSessions()) forgetOAuthSession(session.id)
-  // An authorization still waiting on a human is an access grant in flight.
-  // "Stop all AI access" has to mean that one never lands either.
-  for (const consent of listPendingConsents()) denyConsent(consent.id)
-  const denied = denyAllPending()
-  return { revoked: count, denied }
-})
-
-// ---- AI & MCP: OAuth consent ----
-ipcMain.handle('aiMcp:listAuthorizations', () => listPendingConsents())
-ipcMain.handle(
-  'aiMcp:approveAuthorization',
-  (_e, consentId: string, grant: { groupId: string | null; groupName: string; workspaces: { id: string; name: string }[]; mode?: SessionMode }) =>
-    approveConsent(consentId, grant)
-)
-ipcMain.handle('aiMcp:denyAuthorization', (_e, consentId: string) => {
-  denyConsent(consentId)
-  return { ok: true }
-})
-
-// ---- AI & MCP: approvals ----
-ipcMain.handle('aiMcp:listApprovals', () => listPendingApprovals())
-ipcMain.handle('aiMcp:recentApprovals', () => listRecentApprovals())
-// `scope` is passed through as `unknown` on purpose: respondToApproval is the
-// one place that decides what it means, and it reads anything but exactly
-// 'session' as 'once'.
-ipcMain.handle('aiMcp:respondApproval', (_e, id: string, decision: 'approved' | 'denied', scope?: unknown) =>
-  respondToApproval(id, decision, scope)
-)
-// "Give me more time". Reaches the ONE timer, in approvals.ts, rather than
-// letting the renderer keep a clock of its own: a countdown the renderer could
-// reset locally would go on ticking against a deadline main had never heard of.
-// False here means the fuse did not move -- already answered, already timed
-// out, or the extension ceiling is spent -- and the renderer must not pretend
-// otherwise; the new deadline arrives as an `extended` event, not as a guess.
-ipcMain.handle('aiMcp:extendApproval', (_e, id: string, seconds: number) => extendApproval(id, seconds))
-onApprovalEvent((e) => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ai:approval-event', e)
-  // THE FUSE STARTS HERE, NOT AT CREATION, and only if this reached somebody:
-  // a window that is closed or was never shown, with OS notifications
-  // unavailable, used to auto-deny an agent 120 seconds after a question no
-  // human was ever shown. Anything left unarmed is armed the moment the window
-  // appears, below.
-  if (e.type === 'created' && notifyApprovalPending(e.request)) armApproval(e.request.id)
-  // Stop the taskbar flashing once the thing it was flashing about is answered.
-  if (e.type === 'resolved' && mainWindow && !mainWindow.isDestroyed()) mainWindow.flashFrame(false)
-})
-
-// ---- AI & MCP: agent-initiated server creation (the add_server tool) ----
-// Same request/reply shape as ssh:prompt above: the renderer owns the
-// connection list, so main hands it the work and waits for the answer.
-let createSeq = 0
-const pendingServerCreates = new Map<string, (result: AgentServerResult) => void>()
-
-ipcMain.on('aiMcp:create-server-reply', (_e, id: string, result: AgentServerResult) => {
-  const resolve = pendingServerCreates.get(id)
-  if (!resolve) return
-  pendingServerCreates.delete(id)
-  resolve(result)
-})
-
-setAgentServerCreator((req: AgentServerRequest) => {
-  const target = mainWindow
-  if (!target || target.isDestroyed()) {
-    return Promise.resolve({ ok: false, error: 'The OpsMaxx window is closed.' })
-  }
-  const id = `mkserver-${createSeq++}`
-  return new Promise<AgentServerResult>((resolve) => {
-    pendingServerCreates.set(id, resolve)
-    target.webContents.send('aiMcp:create-server', { id, request: req })
-    // The agent is blocked on this call; never leave it hanging on a renderer
-    // that failed to answer.
-    setTimeout(() => {
-      if (pendingServerCreates.delete(id)) resolve({ ok: false, error: 'Timed out adding the server.' })
-    }, 30000)
-  })
-})
-
-// ---- AI & MCP: agent-initiated config edits (update/remove server, tunnels) ----
-// The same round trip as above and for the same reason. A second channel rather
-// than a second meaning for the first: the add path carries a credential and the
-// renderer does real work for it (vault vs keychain, and a rollback when the
-// keychain refuses), while everything here is one store call and an answer.
-let configWriteSeq = 0
-const pendingConfigWrites = new Map<string, (result: AgentConfigResult) => void>()
-
-ipcMain.on('aiMcp:config-write-reply', (_e, id: string, result: AgentConfigResult) => {
-  const resolve = pendingConfigWrites.get(id)
-  if (!resolve) return
-  pendingConfigWrites.delete(id)
-  resolve(result)
-})
-
-setAgentConfigWriter((req: AgentConfigRequest) => {
-  const target = mainWindow
-  if (!target || target.isDestroyed()) {
-    return Promise.resolve({ ok: false, error: 'The OpsMaxx window is closed.' })
-  }
-  const id = `cfgwrite-${configWriteSeq++}`
-  return new Promise<AgentConfigResult>((resolve) => {
-    pendingConfigWrites.set(id, resolve)
-    target.webContents.send('aiMcp:config-write', { id, request: req })
-    setTimeout(() => {
-      if (pendingConfigWrites.delete(id))
-        resolve({ ok: false, error: 'Timed out changing the OpsMaxx configuration.' })
-    }, 30000)
-  })
-})
-
-// ---- AI & MCP: one-click client wiring (AI & MCP -> Overview -> Connect) ----
-ipcMain.handle('aiMcp:claudeCodeCommand', (_e, token: string, port: number) => claudeCodeCommand(token, port))
-ipcMain.handle('aiMcp:writeClaudeDesktopConfig', (_e, token: string, port: number) =>
-  writeClaudeDesktopConfig(token, port)
-)
-ipcMain.handle('aiMcp:writeClaudeCodeConfig', (_e, token: string, port: number) =>
-  writeClaudeCodeConfig(token, port)
-)
-// Asked before a session is minted, so a refusal leaves no orphan behind.
-ipcMain.handle('aiMcp:claudeDesktopRunning', () => claudeDesktopRunning())
-ipcMain.handle('aiMcp:writeCodexConfig', (_e, token: string, port: number) => writeCodexConfig(token, port))
-
-// ---- AI & MCP: CLI pairing (the `opsmaxx claude|codex|run` launcher) ----
-ipcMain.handle('aiMcp:cancelPairing', (_e, id: string) => cancelCliPairing(id))
-onCliPairingEvent((e) => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ai:pairing-event', e)
-})
-
-// ---- AI & MCP: audit log ----
-ipcMain.handle('aiMcp:listAudit', (_e, limit?: number) => listAudit(limit))
-/**
- * Why audit appends are failing, if they are.
- *
- * `appendLogLine` refuses a symlink at the audit path, and a file owned by
- * another uid. Both refusals are right and both are silent: an install in
- * either state writes zero rows from then on while `listAudit` keeps returning
- * the rows from before, so the audit view does not look broken, it looks quiet.
- * That is the wrong failure mode for the one file SECURITY.md offers as the
- * record of what an AI agent did on somebody's servers.
- *
- * Its own channel rather than a second field on `aiMcp:listAudit`, because the
- * other caller of that one is ApprovalDialog, which counts rows inside a window
- * and has no use for this. The audit view asks for both in the same poll, so a
- * reason that clears between the two calls is gone from the screen five seconds
- * later either way.
- */
-ipcMain.handle('aiMcp:auditFailure', () => auditAppendFailure())
-ipcMain.handle('aiMcp:auditIntegrity', () => verifyAuditLog())
 
 // Teardown became asynchronous when VPN engines arrived: they are separate
 // processes and killing them is not instantaneous. The order below is the
@@ -6538,8 +5818,6 @@ function quitTeardown(): void {
   // Nothing addyd holds is on disk, so stopping it IS the remediation.
   void addySession.detach()
   externalEditDisposeAll()
-  vaultDispose()
-  void stopMcpServer()
 
   // Dependents are down; now the transports. Hard-capped, because a wedged
   // child must never be able to hold the app open — an orphan is reaped on the
@@ -6771,9 +6049,6 @@ app.whenReady().then(() => {
   // Primed once at launch so the MCP bridge can resolve server/workspace
   // names even before the renderer's first data:save call.
   refreshMcpDataCache(boot)
-  // Before the renderer exists, so its load-time link backfill (persist.ts)
-  // cannot be mistaken for links that arrived by sync. See seedLinkMarks.
-  seedLinkMarks(boot)
   // And the CI connections, for the same reason one line up: an agent can call
   // a ci_* tool before any window has opened the CI tab, and an empty list
   // there reads to the agent as "this user has no CI connections" rather than
@@ -6784,8 +6059,8 @@ app.whenReady().then(() => {
   // rather than starting from a default it would later have to correct.
   syncLocalTerminalEnabled(boot)
   // The menu was just built in English; this rebuilds it once the pack loads.
-  syncLanguage(boot, app.getPreferredSystemLanguages(), installMenu)
-  // The Files view's local half reads and writes arbitrary paths, and the vault,
+  syncLanguage(boot, installMenu)
+  // The Files view's local half reads and writes arbitrary paths, and the keychain,
   // the access policy and the audit log are all files under this directory —
   // every constraint this app advertises is enforced by one of them. Told once
   // at boot, before any window exists to ask.
@@ -6842,41 +6117,15 @@ app.whenReady().then(() => {
    *
    * 'resume' only, not 'unlock-screen'. That one fires for every screensaver,
    * and sweeping an estate over SSH because somebody came back from coffee is
-   * load nobody asked for. Note the vault is fully locked on suspend just
-   * below, so most targets will be credential-blocked until the user unlocks;
-   * the sampler skips those per-target and the unlock path resumes them.
+   * load nobody asked for.
    */
   powerMonitor.on('resume', () => {
     historyStore?.recordEvent(SAMPLING_RESUMED, null, { reason: 'wake' })
     void fleetSampler.sampleNow()
-    // Suspend detached sync with the vault lock. With no vault there is
-    // nothing to unlock, so nothing else would ever bring it back; with one,
-    // the unlock does, and waking alone must not undo the lock.
-    const vault = vaultStatus()
-    if (!vault.exists || vault.unlocked) addySession.resumeAfterVaultLock()
   })
 
-  /**
-   * The two vault stages, mapped onto what the machine is actually doing.
-   *
-   * A locked SCREEN means the person stepped away, so the entries come off the
-   * screen and nothing else changes — monitoring, CI polling and scheduled
-   * backups carry on, which is the whole reason stage 1 exists. Hard-locking
-   * here would be worse than the idle timeout it replaces: macOS fires
-   * `lock-screen` for the screensaver, so a two-minute coffee would stop the
-   * estate being checked.
-   *
-   * SUSPEND is different in kind. The machine is off, nothing is being polled
-   * anyway, and a key sitting in the memory of a laptop that is about to be
-   * carried out of the building is the case a hard lock is actually for.
-   */
-  powerMonitor.on('lock-screen', () => {
-    vaultSecure()
-    notifyRenderer('vault:secured')
-  })
-  powerMonitor.on('suspend', () => {
-    lockVaultFully()
-  })
+  powerMonitor.on('lock-screen', () => lockSensitiveSessionState())
+  powerMonitor.on('suspend', () => lockSensitiveSessionState())
 
   // Children a previous run left behind. Identity — exe path AND start time —
   // is verified before anything is signalled, because a pid on its own says
@@ -6906,30 +6155,16 @@ app.whenReady().then(() => {
   // Not awaited. It starts a sidecar and makes a network round trip, and a
   // relay that is down must not hold up the window.
   //
-  // Not while the vault is locked, which it routinely is at launch. Suspend
-  // takes sync down with the vault so the account key is not held in memory
-  // while the vault is shut; launching straight into that state must not hand
-  // the key back. Same pause as a lock, so the panel says why and the unlock
-  // brings it up.
-  const launchVault = vaultStatus()
-  if (launchVault.exists && !launchVault.unlocked) void addySession.detachForVaultLock()
-  else
-    void addySession
-      .resume((line) => console.log('[addy]', line))
-      .then((r) => {
-        if (r.problem) console.error('[addy] resume:', r.problem)
-        else if (r.resumed) console.log(`[addy] resumed on ${r.baseURL}`)
-      })
-      .catch((e) => console.error('[addy] resume failed:', e))
+  void addySession
+    .resume((line) => console.log('[addy]', line))
+    .then((r) => {
+      if (r.problem) console.error('[addy] resume:', r.problem)
+      else if (r.resumed) console.log(`[addy] resumed on ${r.baseURL}`)
+    })
+    .catch((e) => console.error('[addy] resume failed:', e))
 
   void vpnInit()
     .catch((e) => console.error('[vpn] init failed:', e))
-    .finally(() => {
-      if (!getMcpConfig().enabled) return
-      void startMcpServer().then((r) => {
-        if (!r.ok) console.error('[mcp] failed to start on launch:', r.error)
-      })
-    })
   // Quiet by design: this only ever pushes a status event the renderer can
   // choose to surface (or not) — it never interrupts anything on its own.
   // The launch check and the recurring one are the same decision, made from
@@ -6942,7 +6177,7 @@ app.whenReady().then(() => {
   // uploading generations into the same bucket would fight over retention.
   //
   // The tick only looks at the clock. Nothing runs until a destination has an
-  // interval AND a vault entry holding its passphrase, and a tick that cannot
+  // interval AND a stored passphrase, and a tick that cannot
   // find one records why rather than doing nothing.
   startBackupSchedule({
     onRun: (line, report) => {
@@ -6976,10 +6211,10 @@ app.whenReady().then(() => {
      * A schedule that was due and could not be attempted.
      *
      * Told differently from a failure, because the action is different: nothing
-     * is broken and there is nothing to debug, the vault is shut. Raised on the
+     * is broken and there is nothing to debug, the stored secret is missing. Raised on the
      * transition only, and the standing condition is in the targets file for
      * the status bar and the panel — so this says it once rather than every
-     * five minutes for as long as the vault stays locked.
+     * five minutes for as long as the credential stays unavailable.
      */
     onNewSkip: (info) => {
       notifyRenderer('backup:skipped', info)

@@ -44,7 +44,7 @@ import { mt } from './locale'
 // ---------------------------------------------------------------------------
 //
 // Same discipline as `CredProxy` and `RuleEngine`, and for the same second
-// reason: this module must not import `services/vault` or `services/secrets`.
+// reason: this module must not import `services/secrets`.
 // It is the one module in the app that starts a program on the machine the
 // vault is on, and giving it the key as well would put the whole security
 // model inside one class. It is handed a `resolveSecret` that returns a value
@@ -67,12 +67,11 @@ import { mt } from './locale'
 // Held out of the bridge three ways by tests/jobsNotExposed.test.ts: import
 // closure, capability vocabulary, and the literal symbol names below.
 
-/** What a vault lookup produced. A discriminated result rather than a thrown
- *  `VaultLockedError`, so this module never imports the resolver that defines
- *  it — main/index.ts does the mapping. Mirrors `CredentialResolution`. */
+/** What a secret lookup produced. A discriminated result, so this module never
+ *  imports the keychain reader. */
 export type ProcessSecretResolution =
   | { ok: true; value: string }
-  | { ok: false; reason: 'vault-locked' | 'credential-missing' }
+  | { ok: false; reason: 'credential-missing' }
 
 export interface ProcessServiceDeps {
   now(): number
@@ -81,11 +80,10 @@ export interface ProcessServiceDeps {
    *  regardless of what this returns. */
   read(): unknown
   write(file: ProcessesFile): void
-  /** Resolves one `env` entry's vault reference to plaintext, AT START TIME.
-   *  Never cached: the value lives as long as one spawn and no longer, so
-   *  nothing here holds a copy after the vault re-locks. */
+  /** Resolves one `env` entry's secret reference to plaintext, AT START TIME.
+   *  Never cached: the value lives as long as one spawn and no longer. */
   resolveSecret(ref: {
-    vaultEntryId: string
+    secretId: string
     slot: ProcessEnvSlot
     fieldKey?: string
   }): ProcessSecretResolution
@@ -311,7 +309,7 @@ export class ProcessService {
   }
 
   /**
-   * Vault references to values, once, at start time.
+   * Secret references to values, once, at start time.
    *
    * Throws with a sentence rather than starting a process with the variable
    * missing. "It started and immediately failed to connect to the database" is
@@ -327,15 +325,12 @@ export class ProcessService {
         continue
       }
       const got = this.deps.resolveSecret({
-        vaultEntryId: v.vaultEntryId,
+        secretId: v.secretId,
         slot: v.slot,
         ...(v.fieldKey ? { fieldKey: v.fieldKey } : {})
       })
       if (!got.ok) {
-        throw new LocalizedError(
-          got.reason === 'vault-locked' ? 'main.processes.vaultLocked' : 'main.processes.vaultEntryMissing',
-          { key: v.key }
-        )
+        throw new LocalizedError('main.processes.secretMissing', { key: v.key })
       }
       env[v.key] = got.value
       // Every resolved value goes to the supervisor's redactor, which scrubs

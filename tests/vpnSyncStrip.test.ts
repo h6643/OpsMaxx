@@ -69,7 +69,7 @@ const openvpn = (over: Record<string, unknown> = {}): Record<string, unknown> =>
   autoStart: true,
   spec: {
     kind: 'openvpn',
-    configRef: { vaultEntryId: 'e1', field: 'config' },
+    configRef: { secretId: 'e1', field: 'config' },
     authMode: 'none',
     redirectGateway: false,
     binaryPath: '/opt/homebrew/bin/openvpn',
@@ -89,7 +89,7 @@ const frp = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
     kind: 'frp',
     serverAddr: 'frp.example.com',
     serverPort: 7000,
-    auth: { method: 'token', tokenRef: { vaultEntryId: 'e2', field: 'token' } },
+    auth: { method: 'token', tokenRef: { secretId: 'e2', field: 'token' } },
     transport: { protocol: 'tcp', tlsEnable: true },
     proxies: [
       {
@@ -134,7 +134,7 @@ describe('an openvpn profile arriving from another device', () => {
     })
     expect(spec(0)).toMatchObject({
       kind: 'openvpn',
-      configRef: { vaultEntryId: 'e1', field: 'config' },
+      configRef: { secretId: 'e1', field: 'config' },
       authMode: 'none',
       redirectGateway: false,
       remotes: [{ host: 'vpn.example.com', port: 1194, proto: 'udp' }]
@@ -158,7 +158,7 @@ describe('a reverse-proxy profile arriving from another device', () => {
           autoStart: true,
           spec: {
             kind: 'ngrok',
-            authtokenRef: { vaultEntryId: 'e3', field: 'authtoken' },
+            authtokenRef: { secretId: 'e3', field: 'authtoken' },
             tunnels: [
               { name: 't', proto: 'http', localPort: 8080, acknowledgedExposure: true }
             ]
@@ -209,7 +209,7 @@ describe('what the strip refuses to touch', () => {
       spec: {
         kind: 'wireguard',
         mode: 'userspace',
-        privateKeyRef: { vaultEntryId: 'e4', field: 'privateKey' },
+        privateKeyRef: { secretId: 'e4', field: 'privateKey' },
         addresses: ['10.0.0.2/32'],
         dns: [],
         peers: [],

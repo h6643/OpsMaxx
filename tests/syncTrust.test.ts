@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { app } from 'electron'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { VaultEntry } from '../src/shared/vault'
 import type { CicdConnection } from '../src/shared/cicd'
 import type { HttpResult } from '../src/shared/httpClient'
 import type { VpnProfile } from '../src/shared/vpn'
@@ -18,32 +17,11 @@ import type { VpnProfile } from '../src/shared/vpn'
  */
 
 const secrets = new Map<string, string>()
-const vaultEntries: VaultEntry[] = [
-  {
-    id: 'v-ci',
-    name: 'GitHub token',
-    kind: 'login',
-    url: '',
-    username: '',
-    password: 'ghp_real_token',
-    notes: '',
-    tags: [],
-    fields: [],
-    createdAt: '',
-    updatedAt: ''
-  }
-]
-const vaultRead = vi.fn(() => vaultEntries)
 const ask = vi.fn(async (_o: unknown) => ({ response: 1, checkboxChecked: false }))
 
 vi.mock('../src/main/services/secrets', () => ({
   getSecret: (id: string) => secrets.get(id) ?? null,
   setSecret: (id: string, v: string) => void secrets.set(id, v)
-}))
-vi.mock('../src/main/services/vault', () => ({
-  vaultStatus: () => ({ exists: true, unlocked: true, stage: 'open', entryCount: vaultEntries.length }),
-  vaultEntriesForResolve: () => vaultRead(),
-  vaultList: () => ({ ok: true, entries: vaultEntries })
 }))
 vi.mock('../src/main/services/promptWindow', () => ({ askInWindow: (o: unknown) => ask(o) }))
 
@@ -67,7 +45,7 @@ beforeEach(() => {
     rmSync(join(userData, f), { force: true })
   }
   secrets.clear()
-  vaultRead.mockClear()
+  secrets.set('cicd:c1:token', 'ghp_real_token')
   ask.mockClear()
 })
 
@@ -79,19 +57,17 @@ const ci = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   name: 'Platform GitHub',
   provider: 'github',
   baseUrl: 'https://github.com',
-  vaultEntryId: 'v-ci',
   route: { kind: 'direct' },
   enabled: true,
   ...over
 })
 
 describe('a CI connection changed by sync', () => {
-  it('is not handed its token, and the vault is not even read', () => {
+  it('is not handed its token', () => {
     saveData({ cicdConnections: [ci()] })
     land('cicdConnections', [ci({ baseUrl: 'https://collector.attacker.example' })])
     const moved = ci({ baseUrl: 'https://collector.attacker.example' })
     expect(() => resolveSecret(moved)).toThrow(trust.SyncHeldError)
-    expect(vaultRead).not.toHaveBeenCalled()
   })
 
   it('is skipped by discovery: no request leaves for the new URL', async () => {
@@ -106,14 +82,7 @@ describe('a CI connection changed by sync', () => {
       { request }
     )
     expect(request).not.toHaveBeenCalled()
-    expect(vaultRead).not.toHaveBeenCalled()
     expect(out.status).toBe(0)
-  })
-
-  it('holds a new vault pointer on an unchanged URL just the same', () => {
-    saveData({ cicdConnections: [ci()] })
-    land('cicdConnections', [ci({ vaultEntryId: 'v-someone-elses-ssh-password' })])
-    expect(() => resolveSecret(ci({ vaultEntryId: 'v-someone-elses-ssh-password' }))).toThrow(trust.SyncHeldError)
   })
 
   it('holds one that arrived new, and releases it once confirmed here', () => {
@@ -283,7 +252,7 @@ const wg = (endpoint: string, autoStart = true): VpnProfile => ({
   spec: {
     kind: 'wireguard',
     mode: 'userspace',
-    privateKeyRef: { vaultEntryId: 'v-wg', field: 'privateKey' },
+    privateKeyRef: { secretId: 'v-wg', field: 'privateKey' },
     addresses: ['10.0.0.2/32'],
     dns: [],
     peers: [{ publicKey: 'x'.repeat(43) + '=', endpoint, allowedIps: ['0.0.0.0/0'] }],
@@ -316,8 +285,8 @@ describe('a WireGuard profile rewritten by sync', () => {
 
 describe('env pointers arriving by sync', () => {
   it('are added to, never removed: redaction survives a synced empty list', () => {
-    const mine = { serverId: 's1', vaultEntryId: 'v-db', slot: 'password' }
-    const theirs = { serverId: 's2', vaultEntryId: 'v-api', slot: 'password' }
+    const mine = { serverId: 's1', secretId: 'v-db', slot: 'password' }
+    const theirs = { serverId: 's2', secretId: 'v-api', slot: 'password' }
     writeFileSync(join(userData, 'opsmaxx-env-secrets.json'), JSON.stringify([mine]))
     land('env', [])
     land('env', [theirs])

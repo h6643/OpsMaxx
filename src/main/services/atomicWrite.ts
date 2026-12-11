@@ -35,8 +35,8 @@ import { resolve } from 'node:path'
 // Between them those sixteen files hold: the SSH and RDP known-host pins, the
 // workspace password verifiers, the MCP session token hashes, the credential
 // proxy's forwarding rules and the approval records of the rules engine, the
-// access-group policy, the command lines this app will run, the encrypted vault
-// itself, which environment variable is fed by which vault entry, the whole
+// access-group policy, the command lines this app will run, which environment
+// variable is fed by which stored credential, the whole
 // server list, the runbook notes, the updater and startup preferences, the MCP
 // client configs with a live bearer token in them — and, in backup.ts, the
 // RESTORE path that writes four of those same files back. Sixteen copies of a
@@ -46,7 +46,7 @@ import { resolve } from 'node:path'
 //
 // The count is `grep -rln "import { atomicWriteFileSync }" src/`, and it has
 // already moved twice: rdpTrust.ts and runbooks.ts each carried a hand-rolled
-// copy of this sequence that had drifted by a word, and vault.ts and
+// copy of this sequence that had drifted by a word, and
 // main/index.ts's rules write were converted after that. Recount rather than
 // trust the number above — the list of what they hold is the part worth reading
 // either way.

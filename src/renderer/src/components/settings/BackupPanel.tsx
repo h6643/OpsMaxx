@@ -157,7 +157,7 @@ export function BackupPanel(): React.JSX.Element {
 
   const errorFor = (where: PanelError['where']): React.JSX.Element | null =>
     error?.where === where ? (
-      <div className="vault-error">
+      <div className="form-error">
         <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
           <span className="grow">{error.text}</span>
           {error.actions?.map((a) => (
@@ -288,7 +288,6 @@ export function BackupPanel(): React.JSX.Element {
               {t('settings.backupPanel.summary.servers', { count: staged.summary.servers })} ·{' '}
               {t('settings.backupPanel.summary.databases', { count: staged.summary.databases })} ·{' '}
               {t('settings.backupPanel.summary.credentials', { count: staged.summary.secrets })}
-              {staged.summary.hasVault ? ` · ${t('settings.backupPanel.summary.vaultIncluded')}` : ''}
             </div>
           </div>
           <button className="btn sm" onClick={() => setStaged(null)}>

@@ -10,9 +10,9 @@
 // profile carries refs and never the secret itself.
 
 import type { OpenVpnCredentialsRequest, OpenVpnCredentialsResult } from '../../../shared/vpn'
-import { isVaultLockedError, readVpnSecretRef } from '../credentialResolver'
+import { readVpnSecretRef } from './secretStore'
 import { toVpnResult } from './errors'
-import { deleteVpnSecrets, stageImportedSecrets } from './vaultBridge'
+import { deleteVpnSecrets, stageImportedSecrets } from './secretStore'
 
 type Field = 'username' | 'password' | 'keyPassphrase'
 
@@ -43,23 +43,16 @@ export async function storeOpenVpnCredentials(
     // Only once the replacement is safely written. Releasing first would lose
     // the old credentials to a vault write that then failed.
     for (const id of new Set(req.replaces ?? [])) {
-      if (id !== staged.vaultEntryId) await deleteVpnSecrets(id).catch(() => undefined)
+      if (id !== staged.secretId) await deleteVpnSecrets(id).catch(() => undefined)
     }
     return {
       ok: true,
       usernameRef: staged.refs.username,
       passwordRef: staged.refs.password,
       keyPassphraseRef: staged.refs.keyPassphrase,
-      vaultEntryId: staged.vaultEntryId
+      secretId: staged.secretId
     }
   } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before saving these credentials — this is where they will be stored.',
-        errorCode: 'vault-locked'
-      }
-    }
     return toVpnResult(e)
   }
 }

@@ -94,7 +94,7 @@ function makeSpec(proxies: FrpProxy[], visitors: FrpVisitor[] = []): FrpSpec {
     kind: 'frp',
     serverAddr: 'frp.example.com',
     serverPort: 7000,
-    auth: { method: 'token', tokenRef: { vaultEntryId: 'v1', field: 'token' } },
+    auth: { method: 'token', tokenRef: { secretId: 'v1', field: 'token' } },
     transport: { protocol: 'tcp', tlsEnable: true },
     proxies,
     visitors,
@@ -380,7 +380,7 @@ describe('frp secret handling', () => {
         type: 'stcp',
         localPort: 22,
         remotePort: undefined,
-        secretKeyRef: { vaultEntryId: 'v2', field: 'proxySecretKey' }
+        secretKeyRef: { secretId: 'v2', field: 'proxySecretKey' }
       })
     ])
     const profile = makeProfile(spec)
@@ -460,7 +460,7 @@ describe('frp readiness', () => {
         name: 'db-visitor',
         type: 'stcp',
         serverName: 'private',
-        secretKeyRef: { vaultEntryId: 'v3', field: 'proxySecretKey' },
+        secretKeyRef: { secretId: 'v3', field: 'proxySecretKey' },
         bindAddr: '127.0.0.1',
         bindPort: 15_432
       }

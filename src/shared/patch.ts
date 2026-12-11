@@ -19,7 +19,7 @@ import {
   type TopologyDatabase,
   type TopologyServer
 } from './topology'
-import { englishT, st, type MessageKey, type Translate } from './i18n'
+import { sourceT, st, type MessageKey, type Translate } from './i18n'
 
 // Patch and update management — roadmap item 17.
 //
@@ -63,7 +63,7 @@ import { englishT, st, type MessageKey, type Translate } from './i18n'
 //
 // So: this module reports, plans, stages and — when a human confirms a specific
 // target list at a specific moment — applies. It never decides.
-export const PATCH_NO_AUTOMATION_NOTE = englishT('shared.patch.noAutomationNote')
+export const PATCH_NO_AUTOMATION_NOTE = sourceT('shared.patch.noAutomationNote')
 
 // ===========================================================================
 // THE HONESTY REQUIREMENT THIS INHERITS FROM ITEM C
@@ -79,7 +79,7 @@ export const PATCH_NO_AUTOMATION_NOTE = englishT('shared.patch.noAutomationNote'
 // every total and from every all-clear, and is never treated as a zero. The
 // vocabulary is `lib/inventory.ts`'s, deliberately: `unsupported` renders as
 // "cannot be answered", never as a dash and never as a number.
-export const PATCH_SECURITY_SCOPE_NOTE = englishT('shared.patch.securityScopeNote')
+export const PATCH_SECURITY_SCOPE_NOTE = sourceT('shared.patch.securityScopeNote')
 
 // ---------------------------------------------------------------------------
 // Package managers
@@ -1117,7 +1117,7 @@ export const GATE_POLL_MS = 5_000
  * the switch. Two paraphrases of one setting is how a person concludes there
  * are two settings.
  */
-export const GATE_SAMPLER_SETTING = englishT('settingsPage.monitoring.background.title')
+export const GATE_SAMPLER_SETTING = sourceT('settingsPage.monitoring.background.title')
 
 function samplerNote(t: Translate): string {
   return t('shared.patch.gateSamplerNote', {
@@ -1128,7 +1128,7 @@ function samplerNote(t: Translate): string {
 
 /** Where that switch is, in the words the app uses for the place. English, for
  *  the run's own messages; `gateSamplerNote()` is the same for a screen. */
-export const GATE_SAMPLER_NOTE = samplerNote(englishT)
+export const GATE_SAMPLER_NOTE = samplerNote(sourceT)
 
 export function gateSamplerNote(): string {
   return samplerNote(st)

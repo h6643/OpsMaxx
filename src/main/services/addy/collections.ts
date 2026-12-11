@@ -34,8 +34,7 @@ import type { HeldKind } from '../../../shared/addy'
  * ---------------------------------------------------------------------------
  *
  * A source reads and writes a `Buffer`, and the engine seals whatever it is
- * handed without looking inside. That is what lets `vault` travel at all: it
- * is `opsmaxx-vault.json` verbatim, already ciphertext under the user's master
+ * handed without looking inside.
  * password, and nothing in the sync path may open it. Treating one collection
  * as bytes and the rest as JSON would have meant a second code path for the
  * one collection where a mistake is unrecoverable.
@@ -78,8 +77,8 @@ function blobKey(key: string): CollectionSource {
    * write. A corrupt file read as "this machine has nothing", so every
    * collection was adopted from the relay and the blob was rebuilt from an
    * empty object: `settings`, `tabs`, `activeWorkspaceId` and every other key
-   * with no relay copy were destroyed, along with the module state, the vault
-   * auto-lock and the local-terminal kill switch. `saveData` copies the
+   * with no relay copy were destroyed, along with the module state and the
+   * local-terminal kill switch. `saveData` copies the
    * corrupt file to the backup on its way past, so the one good copy went too.
    */
   const blobOrRefuse = (): Record<string, unknown> | null => {
@@ -180,7 +179,7 @@ function wholeFile(name: string): CollectionSource {
     },
     write(body: Buffer): void {
       // Temp-then-rename, like every other writer of these files. A truncated
-      // vault is the worst outcome available here.
+      // a credential-bearing file is the worst outcome available here.
       //
       // Through a string because that is what the shared writer takes, which
       // is exact for these three: all of them are JSON text, and a UTF-8 round
@@ -394,7 +393,7 @@ function landProfile(raw: unknown, before: Map<string, string> = new Map()): unk
 /**
  * `env`, never shrinking.
  *
- * Each pointer says "this vault entry's value was written into a file on that
+ * Each pointer says "this stored secret's value was written into a file on that
  * server", and its one job on this device is redaction: values an agent reads
  * back from that host are blanked if they match. Nothing on a device removes
  * a pointer — `registerEnvSecret` only adds — so the only way one disappeared
@@ -415,7 +414,7 @@ function envSource(): CollectionSource {
         return
       }
       const same = (a: Record<string, unknown>, b: Record<string, unknown>): boolean =>
-        a.serverId === b.serverId && a.vaultEntryId === b.vaultEntryId && a.slot === b.slot && a.fieldKey === b.fieldKey
+        a.serverId === b.serverId && a.secretId === b.secretId && a.slot === b.slot && a.fieldKey === b.fieldKey
       const merged = [...incoming]
       for (const ref of parseList(inner.read())) {
         if (!merged.some((r) => r && typeof r === 'object' && same(r as Record<string, unknown>, ref))) merged.push(ref)
@@ -475,10 +474,6 @@ export const SOURCES: Partial<Record<SyncedCollection, CollectionSource>> = {
   vpns: marking('vpn', vpnsSource()),
   workspaces: blobKey('workspaces'),
 
-  // Opaque. Already ciphertext under the master password, and the recovery
-  // phrase is not a skeleton key for it — two secrets, each doing the job it
-  // was designed for. Nothing in this path opens it.
-  vault: wholeFile('opsmaxx-vault.json'),
   // Hostnames and their key fingerprints. Syncing it is what stops a second
   // machine asking about every host in the estate as though it were new,
   // which is the prompt people learn to click through — for hosts this device

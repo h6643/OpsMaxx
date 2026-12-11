@@ -1,5 +1,4 @@
 import type { OpenVpnSpec } from '../../../../shared/vpn'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 
 /** What a person typed. A blank field means "leave what is stored alone". */
 export interface TypedOpenVpnSecrets {
@@ -8,17 +7,17 @@ export interface TypedOpenVpnSecrets {
   keyPassphrase?: string
 }
 
-/** The vault entries holding this profile's typed-in secrets, excluding the one
+/** The keychain records holding this profile's typed-in secrets, excluding the one
  *  that holds the config body — an imported profile keeps inline credentials
  *  there, and releasing it would take the configuration with it. */
 export function openVpnSecretEntries(spec: OpenVpnSpec): string[] {
-  const config = spec.configRef?.vaultEntryId
-  const ids = [spec.usernameRef, spec.passwordRef, spec.keyPassphraseRef].map((r) => r?.vaultEntryId)
+  const config = spec.configRef?.secretId
+  const ids = [spec.usernameRef, spec.passwordRef, spec.keyPassphraseRef].map((r) => r?.secretId)
   return [...new Set(ids.filter((id): id is string => !!id && id !== config))]
 }
 
 /**
- * Write typed OpenVPN secrets to the vault and return the spec carrying their
+ * Write typed OpenVPN secrets to the keychain and return the spec carrying their
  * refs. Used by the profile form and by the connect prompt's "Save" box, so the
  * rules about which entry may be released live in one place.
  *
@@ -30,25 +29,20 @@ export async function storeOpenVpnSecrets(
   workspaceId: string,
   spec: OpenVpnSpec,
   typed: TypedOpenVpnSecrets,
-  unlockReason: string
 ): Promise<{ ok: true; spec: OpenVpnSpec } | { ok: false; error?: string }> {
-  const res = await withVaultUnlock(unlockReason, () =>
-    Promise.resolve(
-      window.opsmaxx?.vpn.openvpnCredentials({
-        profileName: name,
-        workspaceId,
-        username: typed.username || undefined,
-        password: typed.password || undefined,
-        keyPassphrase: typed.keyPassphrase || undefined,
-        keep: {
-          username: typed.username ? undefined : spec.usernameRef,
-          password: typed.password ? undefined : spec.passwordRef,
-          keyPassphrase: typed.keyPassphrase ? undefined : spec.keyPassphraseRef
-        },
-        replaces: openVpnSecretEntries(spec)
-      })
-    )
-  )
+  const res = await window.opsmaxx?.vpn.openvpnCredentials({
+    profileName: name,
+    workspaceId,
+    username: typed.username || undefined,
+    password: typed.password || undefined,
+    keyPassphrase: typed.keyPassphrase || undefined,
+    keep: {
+      username: typed.username ? undefined : spec.usernameRef,
+      password: typed.password ? undefined : spec.passwordRef,
+      keyPassphrase: typed.keyPassphrase ? undefined : spec.keyPassphraseRef
+    },
+    replaces: openVpnSecretEntries(spec)
+  })
   if (!res?.ok) return { ok: false, error: res?.error }
   return {
     ok: true,

@@ -58,7 +58,7 @@ describe('hardcoded UI text ratchet', () => {
   it('adds no English text outside t()', () => {
     const over = Object.entries(counts)
       .filter(([f, n]) => n > (limits[f] ?? 0))
-      .map(([f, n]) => `${f}: ${n} literals, ceiling ${limits[f] ?? 0} — put the new text in shared/locales/en.json`)
+      .map(([f, n]) => `${f}: ${n} literals, ceiling ${limits[f] ?? 0} — put the new text in shared/locales/zh-CN.json`)
     expect(over).toEqual([])
   })
 

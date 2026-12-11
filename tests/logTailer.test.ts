@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import en from '../src/shared/locales/en.json'
+import en from './fixtures/locales/en.json'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { LogTailer } from '../src/main/services/logTail'

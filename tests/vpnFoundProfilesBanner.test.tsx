@@ -44,7 +44,7 @@ beforeEach(() => {
   localStorage.clear()
   useApp.setState({ vpns: [] })
   discoverProfiles.mockResolvedValue([])
-  commitImportFile.mockResolvedValue({ ok: true, spec: { kind: 'openvpn' }, vaultEntryId: 'v1' })
+  commitImportFile.mockResolvedValue({ ok: true, spec: { kind: 'openvpn' }, secretId: 'v1' })
   stubBridge({ vpn: { discoverProfiles, commitImportFile } })
 })
 
@@ -122,7 +122,7 @@ describe('the found-profiles offer', () => {
   })
 
   it('puts a real profile in the store, not the commit result', async () => {
-    // THE BUG THIS EXISTS FOR. The commit result is `{ ok, spec, vaultEntryId }`
+    // THE BUG THIS EXISTS FOR. The commit result is `{ ok, spec, secretId }`
     // and it was handed to the store cast straight to a profile, through an
     // `as unknown as` that the compiler could not object to. The import worked,
     // the keys reached the vault, and the list showed nothing — the profile the
@@ -143,7 +143,7 @@ describe('the found-profiles offer', () => {
     expect(stored.spec?.kind).toBe('openvpn')
     // And none of the commit envelope leaked in as if it were profile data.
     expect(stored).not.toHaveProperty('ok')
-    expect(stored).not.toHaveProperty('vaultEntryId')
+    expect(stored).not.toHaveProperty('secretId')
   })
 
   it('stays gone for the profiles that were declined, across a remount', async () => {

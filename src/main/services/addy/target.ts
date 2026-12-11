@@ -11,7 +11,7 @@ import type { RelayClient } from './relay'
  *
  *   1. `put` seals the bundle A SECOND TIME under K_profile_n, so the relay
  *      holds ciphertext it cannot read even if the passphrase leaks.
- *   2. The bundle's own KDF is scrypt p=3, matching the vault.
+ *   2. The bundle's own KDF is scrypt p=3, matching the backup format.
  *   3. `MIN_PASSPHRASE` is 12.
  *   4. RK and AK_n are excluded from `exportSecrets()`, so the bundle cannot
  *      carry the keys that open it.

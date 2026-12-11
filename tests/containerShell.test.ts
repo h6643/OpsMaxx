@@ -80,15 +80,6 @@ describe('how it reaches a terminal', () => {
 })
 
 describe('what must NOT be able to reach it', () => {
-  it('is not exposed to the MCP bridge', () => {
-    // An agent gets execute_command gated per server against an access group.
-    // A container shell is a different risk with a different consent story,
-    // and it would be an accident rather than a decision.
-    const mcp = read('src/main/services/mcpServer.ts')
-    expect(mcp).not.toMatch(/containerTransport|buildDockerShellCommand|openContainerShell/)
-    expect(mcp).not.toMatch(/docker exec/)
-  })
-
   it('has no IPC channel of its own', () => {
     // It reuses ssh:connect. A `docker:shell` channel would be a second way in
     // that the ssh session machinery does not guard.
@@ -96,11 +87,6 @@ describe('what must NOT be able to reach it', () => {
     expect(main).not.toMatch(/'docker:shell'/)
   })
 
-  it('keeps initialCommand out of anything an agent can set', () => {
-    // The MCP server never constructs an SshConnectConfig for a terminal.
-    const mcp = read('src/main/services/mcpServer.ts')
-    expect(mcp).not.toMatch(/initialCommand/)
-  })
 })
 
 // Reported by an operator running 0.9.1 against a real host.

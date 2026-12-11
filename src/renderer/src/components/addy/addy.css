@@ -3,7 +3,7 @@
  * Deliberately not styled as a dialog. A dialog implies something behind it,
  * and there is nothing behind this -- App renders it INSTEAD of the app, not
  * over it, because everything it would sit on top of lists server names and
- * vault entries. It fills the window, is not dismissible, and has one action.
+ * stored credentials. It fills the window, is not dismissible, and has one action.
  */
 .revoked-screen {
   position: fixed;
@@ -212,31 +212,6 @@
 .conflict-actions .btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-/* Its own row: a password field squeezed between the buttons reads as one more
-   choice of equal weight, and it is the one that needs explaining. */
-.conflict-vault-merge {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.conflict-vault-merge label {
-  flex-basis: 100%;
-}
-
-.conflict-vault-merge input {
-  flex: 1;
-  min-width: 180px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-input);
-  color: inherit;
-  font: inherit;
 }
 
 /* Pairing. */

@@ -107,14 +107,6 @@ export const FEATURE_TIPS: FeatureTip[] = [
     titleKey: 'onboarding.tips.workspaces.title',
     bodyKey: 'onboarding.tips.workspaces.body',
     actionKey: 'onboarding.tips.workspaces.action'
-  },
-  {
-    // Fires when the user opens the vault, which is the moment they are already
-    // thinking about a credential — not 60 seconds into a first launch.
-    id: 'tip-vault',
-    view: 'vault',
-    titleKey: 'onboarding.tips.vault.title',
-    bodyKey: 'onboarding.tips.vault.body'
   }
 ]
 

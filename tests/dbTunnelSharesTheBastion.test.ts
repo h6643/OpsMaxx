@@ -152,17 +152,10 @@ describe('who may raise a dialog', () => {
   })
 
   /**
-   * And not by the two that run on their own. The MCP bridge's `query_database`
-   * and the hourly size sampler both take the default; a dialog out of either
-   * is attached to nothing anybody did, and unanswered it costs the host a
+   * And not by the hourly size sampler, which runs on its own: a dialog out of
+   * it is attached to nothing anybody did, and unanswered it costs the host a
    * failed authentication.
    */
-  it('is not lifted by the agent bridge', () => {
-    expect(read('src/main/services/mcpServer.ts')).toContain(
-      'dbQuery(resolveDbSecrets(databaseConfig(db)), statement)'
-    )
-  })
-
   it('is not lifted by the size sampler', () => {
     const i = MAIN.indexOf('const dbSampler = new DbSampler({')
     expect(MAIN.slice(i, i + 400)).toContain('dbOps(withVpnTransportDb(resolveDbSecrets(cfg)))')

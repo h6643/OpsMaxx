@@ -364,7 +364,7 @@ function RekeyRow(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   // Copies set aside and not decided yet. A re-key drops every one of them
   // (OpsMaxx offers only the current key's, and the relay deletes the rest),
-  // and one of them may be the only place a set-aside vault exists — so the
+  // and one of them may be the only place an unsynced change exists — so the
   // number is said before the button, not discovered after.
   const [waiting, setWaiting] = useState(0)
   useEffect(() => {
@@ -1179,7 +1179,7 @@ function AddyProblems({ status }: { status: AddyStatus | null }): React.JSX.Elem
  * Synced records this device will not use until somebody here says so.
  *
  * Another device on the account can change where a credential goes — a CI
- * connection's URL, the vault entry it sends, a server's address — and this
+ * connection's URL, the secret it sends, a server's address — and this
  * device holds any such change until it is confirmed here (see
  * services/syncTrust.ts in main). Listed at the top rather than with the
  * problems, because until each is confirmed something the person relies on

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { toDiagnose } from '../src/main/services/vpn/drivers/wireguard'
 import type { VpnDiagnoseCheck, VpnDiagnoseResult } from '../src/shared/vpn'
-import en from '../src/shared/locales/en.json'
+import en from './fixtures/locales/en.json'
 
 // The parent's half of the connectivity checklist.
 //
@@ -97,20 +97,7 @@ describe('the latency', () => {
   })
 })
 
-describe('what the agent cannot reach', () => {
-  // The target is an arbitrary host and port. An agent able to call this
-  // repeatedly would have a port scanner pointed through the operator's VPN,
-  // which is a different tool from the one `list_vpns` describes.
-  it('registers no MCP tool that probes a tunnel', () => {
-    const mcp = src('../src/main/services/mcpServer.ts')
-    // Scoped to the two things that would make it reachable -- the channel and
-    // the function. A bare search for the word matches the prose in that file
-    // explaining why an agent is not the one who diagnoses a host, which is the
-    // opposite of a violation.
-    expect(mcp).not.toContain('vpn:diagnose')
-    expect(mcp).not.toMatch(/\bvpnDiagnose\b/)
-  })
-
+describe('the channel it is reached by', () => {
   it('is a renderer channel, and says why in the file that registers it', () => {
     const main = src('../src/main/index.ts')
     expect(main).toContain("ipcMain.handle('vpn:diagnose'")

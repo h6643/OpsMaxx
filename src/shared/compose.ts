@@ -86,7 +86,7 @@ import {
   validateImageRef
 } from './docker'
 import type { JobSpec, JobStep } from './jobs'
-import { englishT, st, translatedTable } from './i18n'
+import { sourceT, st, translatedTable } from './i18n'
 
 // ---------------------------------------------------------------- failure
 
@@ -1038,7 +1038,7 @@ export function joinComposeState(
  * question and "OpsMaxx showed my production database password to whoever
  * was standing behind me" is an incident.
  */
-export const COMPOSE_ENV_DISCLOSURE = englishT('shared.compose.envDisclosure')
+export const COMPOSE_ENV_DISCLOSURE = sourceT('shared.compose.envDisclosure')
 
 export interface ComposeEnvName {
   name: string
@@ -1923,7 +1923,7 @@ export interface ComposeBridge {
 
 /**
  * What the preload exposes: everything main's reader does, PLUS a write that
- * takes a vault reference.
+ * takes a secret reference.
  *
  * Split from `ComposeBridge` rather than added to it so the two signatures
  * cannot converge by accident. Main's method takes a `value: string`; this one
@@ -1935,7 +1935,7 @@ export interface ComposePreloadBridge extends ComposeBridge {
     cfg: unknown,
     req: { path: string; name: string; serverId: string },
     ref: {
-      vaultEntryId: string
+      secretId: string
       slot: 'password' | 'privateKey' | 'username' | 'field'
       fieldKey?: string
     },

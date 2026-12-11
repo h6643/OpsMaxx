@@ -36,7 +36,7 @@ const ALL_CODES: VpnErrorCode[] = [
   'network-unreachable',
   'server-rejected',
   'crash-loop',
-  'vault-locked',
+  'secret-missing',
   'proxy-required',
   'version-mismatch',
   'interface-conflict',
@@ -125,10 +125,10 @@ describe('VpnError', () => {
 
 describe('toVpnResult', () => {
   it('turns a VpnError into the full user-facing text plus its code', () => {
-    const r = toVpnResult(new VpnError('vault-locked'))
+    const r = toVpnResult(new VpnError('secret-missing'))
     expect(r.ok).toBe(false)
-    expect(r.errorCode).toBe('vault-locked')
-    expect(r.error).toContain('Unlock the vault')
+    expect(r.errorCode).toBe('secret-missing')
+    expect(r.error).toContain('no longer stored on this machine')
   })
 
   it('falls back to internal for an unknown throw', () => {

@@ -66,7 +66,6 @@ const FORBIDDEN: { name: string; file: string; why: string }[] = [
     file: 'src/main/services/secrets.ts',
     why: 'exportSecrets() returns every stored credential in plaintext'
   },
-  { name: 'vault', file: 'src/main/services/vault.ts', why: 'the encrypted store itself' },
   {
     name: 'credentialResolver',
     file: 'src/main/services/credentialResolver.ts',
@@ -76,11 +75,6 @@ const FORBIDDEN: { name: string; file: string; why: string }[] = [
     name: 'backup',
     file: 'src/main/services/backup.ts',
     why: 'reads and writes the whole encrypted archive'
-  },
-  {
-    name: 'biometrics',
-    file: 'src/main/services/biometrics.ts',
-    why: 'holds the key that unlocks the vault without a password'
   },
   {
     name: 'history',
@@ -161,7 +155,6 @@ const MUST_BE_IN_CLOSURE = [
   'src/main/services/diagnostics.ts',
   'src/main/portable.ts',
   'src/main/services/mcpDataCache.ts',
-  'src/main/services/mcpAuth.ts',
   'src/main/services/store.ts',
   'src/main/services/updatePrefs.ts',
   'src/main/services/localGate.ts',
@@ -244,12 +237,10 @@ describe('the diagnostics payload cannot reach what it must not print', () => {
     for (const spec of [
       './secrets',
       '../services/secrets.js',
-      './vault',
       '../../main/services/credentialResolver',
       './dbOps.ts',
       './history',
       './sftp',
-      './biometrics',
       './backup'
     ]) {
       expect(isForbiddenSpecifier(spec), spec).toBe(true)
@@ -260,7 +251,7 @@ describe('the diagnostics payload cannot reach what it must not print', () => {
     //  * Real modules whose basename merely CONTAINS a forbidden name and which
     //    the collector does not import at all: `./vaultPrompt`
     //    (src/renderer/src/store/vaultPrompt.ts, a renderer store holding no
-    //    secret) and `./backupTargets` (which holds destinations, not archives).
+    //    `./backupTargets` (which holds destinations, not archives).
     //    These pin the `^(...)$` anchoring in FORBIDDEN_MODULE — drop the anchors
     //    and the guard starts refusing modules it has no argument against, which
     //    is how a real field gets deleted to make a test pass.
@@ -282,7 +273,6 @@ describe('the diagnostics payload cannot reach what it must not print', () => {
       './secretsBackend',
       '../services/secretsBackend.js',
       './secretRedaction',
-      './vaultPrompt',
       './backupTargets',
       './mcpDataCache',
       './updatePrefs',

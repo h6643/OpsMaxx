@@ -2,17 +2,16 @@
 
 import type { TransportErrorClass } from './apiModel'
 import { maskUrl } from './apiUrl'
-import { VAULT_ENTRY_GONE_MESSAGE, VAULT_LOCKED_MESSAGE } from './apiSecrets'
 import { MAX_SOCKETS } from './httpSocket'
 import { CONNECTION_REVIEW_MESSAGE } from './apiRequestBuild'
-import { englishT, st, type MessageKey } from './i18n'
+import { sourceT, st, type MessageKey } from './i18n'
 
 /**
  * The send layer's refusal while an environment's or the globals' synced
  * changes await review. store/api re-exports it as ENV_REVIEW_MESSAGE, so the
  * refusal and the fix that answers it cannot drift apart.
  */
-export const ENV_REVIEW_TEXT = englishT('shared.httpErrors.envReview')
+export const ENV_REVIEW_TEXT = sourceT('shared.httpErrors.envReview')
 
 /** What a fix button does; the response pane maps each to a handler. */
 export type FixAction =
@@ -21,8 +20,6 @@ export type FixAction =
   | 'retry-http'
   | 'add-ca'
   | 'save-then-ca'
-  | 'unlock'
-  | 'choose-vault'
   | 'add-variable'
   | 'send-anyway'
   | 'disconnect-idle'
@@ -63,8 +60,6 @@ function classOf(message: string, code = ''): TransportErrorClass {
   if (c.startsWith('CERT_') || c.startsWith('ERR_TLS_') || TLS_CODES.has(c)) return 'tls'
   if (c === 'ECONNRESET') return 'reset'
   if (c === 'ABORTED' || c === 'ABORT_ERR') return 'aborted'
-  if (message === VAULT_LOCKED_MESSAGE) return 'vault-locked'
-  if (message === VAULT_ENTRY_GONE_MESSAGE) return 'vault-entry-gone'
   if (/\b\d+ open sockets\b/.test(message)) return 'socket-cap'
   return 'other'
 }
@@ -142,10 +137,6 @@ export function presentError(cls: TransportErrorClass, raw: string, ctx: Present
         label: st('shared.httpErrors.chooseRoute'),
         action: 'route-menu'
       })
-    case 'vault-locked':
-      return out(st('shared.apiSecrets.vaultLocked'), { label: st('shared.httpErrors.unlockVault'), action: 'unlock' }, false)
-    case 'vault-entry-gone':
-      return out(st('shared.apiSecrets.vaultEntryGone'), { label: st('shared.httpErrors.chooseVault'), action: 'choose-vault' }, false)
     case 'unresolved-variable':
       return out(detail || st('shared.httpErrors.variableUndefined'), { label: st('shared.httpErrors.addValue'), action: 'add-variable' }, false)
     case 'socket-cap':

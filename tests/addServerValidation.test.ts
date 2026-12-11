@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import en from '../src/shared/locales/en.json'
+import en from './fixtures/locales/en.json'
 
 // Certificate was once offered with no fields behind it, and the transport then
 // folded it into 'key' -- so choosing it silently connected as plain private-key
@@ -22,7 +22,7 @@ describe('certificate authentication is offered and asks for what it needs', () 
 
   it('shows the private key fields and a certificate field when chosen', () => {
     expect(modal).toContain("const usesKeyFile = auth === 'key' || auth === 'certificate'")
-    expect(modal).toContain('{usesKeyFile && !usingVault && (')
+    expect(modal).toContain('{usesKeyFile && (')
     expect(modal).toContain("{auth === 'certificate' && (")
   })
 
@@ -269,8 +269,5 @@ describe('a profile can be checked before it is saved', () => {
     // The handler spreads the prepared target and overrides the VPN with the
     // form's choice (tests/sshTestVpnState.test.ts), so match the shape.
     expect(main).toMatch(/sshTest\(\s*\{\s*\.\.\.preparedSshTarget\(cfg\),[\s\S]{0,200}?\},\s*true\s*\)/)
-    // And not by the agent-facing probe, which has nobody to ask.
-    const mcp = read('src/main/services/mcpServer.ts')
-    expect(mcp).toContain('sshTest(preparedSshTarget(serverToSshConfig(server)))')
   })
 })

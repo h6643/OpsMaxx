@@ -14,7 +14,7 @@ import {
 } from '../src/shared/credproxy'
 import type { CredProxyRule } from '../src/shared/credproxy'
 
-// The matching model, on its own, with no listener and no vault.
+// The matching model, on its own, with no listener and no keychain.
 //
 // Everything here is a literal. There is no helper that derives the expected
 // origin by calling normaliseOrigin, because a test that computes its
@@ -24,7 +24,7 @@ const rule = (over: Partial<CredProxyRule> = {}): CredProxyRule => ({
   id: 'r1',
   name: 'Example',
   origin: 'https://api.example.com',
-  credential: { vaultEntryId: 'v1', slot: 'password' },
+  credential: { secretId: 'v1', slot: 'password' },
   injection: { kind: 'bearer' },
   enabled: true,
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -233,7 +233,7 @@ describe('sanitiseRule', () => {
       id: 'r1',
       name: 'Example',
       origin: 'https://api.example.com/v1/ignored',
-      credential: { vaultEntryId: 'v1', slot: 'password' },
+      credential: { secretId: 'v1', slot: 'password' },
       injection: { kind: 'header', name: 'X-Api-Key' },
       enabled: true,
       createdAt: '2026-01-01T00:00:00.000Z'
@@ -242,7 +242,7 @@ describe('sanitiseRule', () => {
       id: 'r1',
       name: 'Example',
       origin: 'https://api.example.com',
-      credential: { vaultEntryId: 'v1', slot: 'password' },
+      credential: { secretId: 'v1', slot: 'password' },
       injection: { kind: 'header', name: 'X-Api-Key' },
       enabled: true,
       createdAt: '2026-01-01T00:00:00.000Z'
@@ -253,8 +253,8 @@ describe('sanitiseRule', () => {
     expect(sanitiseRule({ ...rule(), origin: 'api.example.com' })).toBeNull()
   })
 
-  it('drops a rule with no vault entry behind it', () => {
-    expect(sanitiseRule({ ...rule(), credential: { vaultEntryId: '', slot: 'password' } })).toBeNull()
+  it('drops a rule with no stored secret behind it', () => {
+    expect(sanitiseRule({ ...rule(), credential: { secretId: '', slot: 'password' } })).toBeNull()
   })
 
   it('drops a rule whose injection would not validate', () => {
@@ -267,7 +267,7 @@ describe('sanitiseRule', () => {
 
   it('drops a field-slot rule that names no field', () => {
     expect(
-      sanitiseRule({ ...rule(), credential: { vaultEntryId: 'v1', slot: 'field', fieldKey: '' } })
+      sanitiseRule({ ...rule(), credential: { secretId: 'v1', slot: 'field', fieldKey: '' } })
     ).toBeNull()
   })
 

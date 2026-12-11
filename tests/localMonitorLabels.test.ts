@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseWindowsMetrics } from '../src/shared/localMetricsWindows'
-import en from '../src/shared/locales/en.json'
+import en from './fixtures/locales/en.json'
 
 const read = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
 const PANEL = read('../src/renderer/src/components/panel/WorkspacePanel.tsx')

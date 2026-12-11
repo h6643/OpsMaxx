@@ -12,7 +12,6 @@ import type {
 } from '../../types'
 import { bridgeHas } from '../../lib/bridge'
 import type { DiscoveredVpnProfile } from '../../../../shared/vpn'
-import { isVaultLocked, withVaultUnlock } from '../../lib/withVaultUnlock'
 import { useT } from '../../lib/i18n'
 import type { MessageKey } from '../../../../shared/i18n'
 
@@ -82,7 +81,7 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
   // Shown in the card rather than thrown at a toast: the modal stays open on a
   // failed commit, and the card is where there is room for the whole reason
   // next to the button that resolves it.
-  const [commitError, setCommitError] = useState<{ message: string; vaultLocked: boolean } | null>(
+  const [commitError, setCommitError] = useState<{ message: string } | null>(
     null
   )
   // Set when the import committed but the profile is not startable yet, so the
@@ -178,42 +177,25 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
     if (!canSave) return
     setSaving(true)
     setCommitError(null)
-    // Commit re-runs the import in main so the secrets land in the vault there.
+    // Commit re-runs the import in main so the secrets land in the keychain there.
     // The parse we already hold carries refs, never key material, so it can
     // never be the thing that gets saved.
     //
-    // Wrapped because the vault is where those secrets go, so a shut vault
-    // stops the import — and asking here and carrying straight on is the whole
-    // point: the common case is a password box and then a finished import, not
-    // a red sentence about a thing the user has not met yet and has to go and
-    // find. `commitImport`'s preload signature predates `errorCode`, but its
-    // handler has returned one from the start (services/vpn/import.ts), and
-    // withVaultUnlock reads the value rather than the declared type.
-    const committed = await withVaultUnlock(t('vpn.import.unlockReason', { name: name.trim() }), () =>
-      Promise.resolve(
-        // A discovered profile is committed BY PATH: main reads the file, so an
-        // inline private key never crosses IPC and a path-form `ca ca.crt`
-        // still resolves against the folder it lives in.
-        pending
-          ? window.opsmaxx?.vpn.commitImportFile(
-              name.trim(),
-              workspaceId,
-              pending.kind,
-              pending.sourcePath
-            )
-          : window.opsmaxx?.vpn.commitImport(name.trim(), workspaceId, kind, text.trim(), baseDir)
-      )
-    )
+    // A discovered profile is committed BY PATH: main reads the file, so an
+    // inline private key never crosses IPC and a path-form `ca ca.crt`
+    // still resolves against the folder it lives in.
+    const committed = await (pending
+      ? window.opsmaxx?.vpn.commitImportFile(
+          name.trim(),
+          workspaceId,
+          pending.kind,
+          pending.sourcePath
+        )
+      : window.opsmaxx?.vpn.commitImport(name.trim(), workspaceId, kind, text.trim(), baseDir))
     setSaving(false)
     if (!committed?.ok || !committed.spec) {
-      // True only when the user declined the dialog above — withVaultUnlock has
-      // already asked once and retried.
-      const vaultLocked = isVaultLocked(committed)
       setCommitError({
-        message: vaultLocked
-          ? t('vpn.import.vaultShut')
-          : (committed?.error ?? t('vpn.import.commitFailed')),
-        vaultLocked
+        message: committed?.error ?? t('vpn.import.commitFailed')
       })
       return
     }
@@ -514,15 +496,6 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
           <div className="conn-error" style={{ borderRadius: 'var(--r-sm)', border: 'none' }}>
             <AlertTriangle size={13} style={{ flexShrink: 0 }} />
             <span className="grow">{commitError.message}</span>
-            {commitError.vaultLocked && (
-              <button
-                className="btn primary size-28"
-                style={{ flexShrink: 0 }}
-                onClick={() => void save()}
-              >
-                {t('vpn.import.unlockAndImport')}
-              </button>
-            )}
           </div>
         )}
 

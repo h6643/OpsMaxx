@@ -17,10 +17,10 @@ import { VpnError } from '../errors'
 // typed WireGuardSpec and the engine is configured from the model. The user's
 // bytes never reach an engine.
 
-/** Placeholder for `VpnSecretRef.vaultEntryId`. A parser has no vault access
+/** Placeholder for `VpnSecretRef.secretId`. A parser has no keychain access
  *  and must not invent an id: the import handler puts the plaintext from
  *  `VpnImportResultInternal.secrets` into the vault and rewrites every ref. */
-export const PENDING_VAULT_ENTRY = ''
+export const PENDING_SECRET_ID = ''
 
 export interface WgParseOptions {
   /** Overridable so the E16 warning is testable without a real v6 stack. */
@@ -309,7 +309,7 @@ function build(text: string, opts: WgParseOptions, ctx: Ctx): VpnImportResultInt
       }
       presharedKeys[publicKey] = pskEntry.value.trim()
       const ref: VpnSecretRef = {
-        vaultEntryId: PENDING_VAULT_ENTRY,
+        secretId: PENDING_SECRET_ID,
         field: 'presharedKey',
         fieldKey: publicKey
       }
@@ -360,7 +360,7 @@ function build(text: string, opts: WgParseOptions, ctx: Ctx): VpnImportResultInt
   const spec: WireGuardSpec = {
     kind: 'wireguard',
     mode: 'userspace',
-    privateKeyRef: { vaultEntryId: PENDING_VAULT_ENTRY, field: 'privateKey' },
+    privateKeyRef: { secretId: PENDING_SECRET_ID, field: 'privateKey' },
     addresses,
     dns,
     peers,

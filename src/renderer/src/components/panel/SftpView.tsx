@@ -24,7 +24,6 @@ import { bytes, clsx } from '../../lib/format'
 import { sshHopsFor } from '../../lib/ssh'
 import { LOCAL_TARGET } from '../../../../shared/execTarget'
 import { REMOTE_CWD_BOOTSTRAP, cdLine } from '../../../../shared/shellIntegration'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import { classifyConnectionError, errorText } from '../../lib/connectionError'
 import { openSettings } from '../../store/nav'
 import type { Server } from '../../types'
@@ -344,27 +343,13 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     [server]
   )
 
-  // Any call over this channel can need a credential the vault holds, and the
-  // handler rejects rather than returning a result when it is locked. Routing
-  // through withVaultUnlock turns that into an unlock dialog and a call that
-  // finishes, instead of a promise nobody catches and a spinner that never stops.
-  const unlocked = useCallback(
-    <T,>(run: () => Promise<T>): Promise<T> =>
-      // Nothing on this machine needs a credential the vault holds, so a local
-      // browse must not raise an unlock dialog.
-      server === undefined
-        ? run()
-        : withVaultUnlock(tr('panel.files.unlockReason', { name: server.name }), run),
-    [server]
-  )
-
   const list = useCallback(
     async (p: string): Promise<boolean> => {
       setLoading(true)
       setError(null)
       let res: SftpResult<SftpEntry[]> | undefined
       try {
-        res = await unlocked(async () => window.opsmaxx?.sftp.list(key, p))
+        res = await window.opsmaxx?.sftp.list(key, p)
       } catch (err) {
         res = { ok: false, error: errorText(err) }
       }
@@ -394,7 +379,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       setLoading(false)
       return false
     },
-    [key, path, unlocked]
+    [key, path]
   )
 
   /**
@@ -442,7 +427,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       setError(null)
       let res: SftpResult<{ home: string }> | undefined
       try {
-        res = await unlocked(async () => window.opsmaxx?.sftp.connect(key, cfg()))
+        res = await window.opsmaxx?.sftp.connect(key, cfg())
       } catch (err) {
         res = { ok: false, error: errorText(err) }
       }
@@ -474,7 +459,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     // rebuilding it whenever the current directory changes would redial the
     // whole jump chain on every navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, cfg, unlocked, server, openServerEditor]
+    [key, cfg, server, openServerEditor]
   )
 
   useEffect(() => {

@@ -81,10 +81,9 @@ extraResources:
     to: bin/manifest.json
 
 # ssh2 pulls in an optional native crypto binding; keep it unpacked so it can
-# be dlopen'd from outside the asar archive. bin/ (opsmaxx.cmd|.sh) and
-# out/cli (what they invoke) are the `opsmaxx` CLI launcher — cmd.exe/a
-# shell can't execute a script or load a module from inside an asar archive
-# at all, so both must stay unpacked, real files on disk.
+# be dlopen'd from outside the asar archive. bin/ (opsmaxx.cmd|.sh) is the
+# `opsmaxx` launcher shim — cmd.exe/a shell can't execute a script from inside
+# an asar archive at all, so it must stay a real file on disk.
 asarUnpack:
   - '**/node_modules/cpu-features/**'
   - '**/node_modules/ssh2/**'
@@ -112,7 +111,6 @@ asarUnpack:
   # electron-builder's own {dot: true} options.
   - '**/node_modules/@lydell/node-pty/**'
   - '**/node_modules/@lydell/node-pty-*/**'
-  - 'out/cli/**'
   - 'bin/**'
 
 # `opsmaxx://` links, which is how a relay address and an invite reach a second
@@ -155,7 +153,7 @@ nsis:
 
 portable:
   artifactName: ${productName}-${version}-portable.${ext}
-  # Keep settings/vault next to the exe rather than in the Windows profile, so
+  # Keep settings next to the exe rather than in the Windows profile, so
   # the whole thing really is portable.
   unpackDirName: OpsMaxx
 
@@ -189,8 +187,7 @@ mac:
   # On, despite there being no Developer ID. The hardened runtime blocks
   # DYLD_INSERT_LIBRARIES injection and debugger attach regardless of
   # notarization, and without it a process running as the same user can inject
-  # into OpsMaxx and read an unlocked vault key straight out of memory —
-  # which defeats every protection the vault has, biometrics included.
+  # into OpsMaxx and read decrypted credentials straight out of memory.
   #
   # The entitlements plist disables library validation, because asarUnpack
   # deliberately keeps the ssh2 and cpu-features .node binaries outside the
@@ -301,7 +298,7 @@ linux:
   synopsis: Your DevOps workstation, everywhere.
   description: >-
     Free, open-source SSH client, SFTP browser, SSH tunnel manager, multi-engine
-    database GUI and encrypted secrets vault in one desktop app. An open
+    database GUI with OS-keychain credentials in one desktop app. An open
     alternative to MobaXterm, PuTTY and Termius.
   desktop:
     entry:

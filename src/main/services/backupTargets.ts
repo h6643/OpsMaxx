@@ -3,8 +3,9 @@ import { readFile, writeFile, readdir, stat, unlink, rename, mkdir } from 'node:
 import { join } from 'node:path'
 import type { SFTPWrapper } from 'ssh2'
 import { acquire, release, type PooledConnection } from './ssh'
-import { resolveChainSecrets, resolveDbSecrets, VaultLockedError } from './credentialResolver'
-import { vaultEntriesForResolve, vaultStatus } from './vault'
+import { resolveChainSecrets, resolveDbSecrets } from './credentialResolver'
+import { readSecretRecord, writeSecretRecord } from './secretRecord'
+import { backupS3SecretId } from './secretRecord'
 import { loadData } from './store'
 import { LocalizedError } from '../../shared/i18n'
 import type {
@@ -19,7 +20,6 @@ import type {
 } from '../../shared/backup'
 import { s3PrefixProblem } from '../../shared/backup'
 import type { SshAuth, SshHop } from '../../shared/ssh'
-import type { VaultEntry } from '../../shared/vault'
 
 // Where a backup lands, expressed as the four operations retention and
 // restore-from-remote need: put it, read it back, list what is there, remove
@@ -586,7 +586,7 @@ export function s3TargetFrom(
 }
 
 /**
- * The access key and secret for an S3 destination, out of the vault.
+ * The access key and secret for an S3 destination, out of the OS keychain.
  *
  * Not out of the settings blob, and this is the whole reason the destination
  * stores an id: the settings blob is inside every bundle uploaded to this
@@ -594,27 +594,38 @@ export function s3TargetFrom(
  * unlocks, in every generation, for as long as retention keeps them.
  */
 export function s3Credentials(dest: S3BackupDestination): S3Credentials {
-  const status = vaultStatus()
-  if (!status.exists) {
-    throw new LocalizedError('main.backupTargets.noVault')
-  }
-  // A `VaultLockedError`, not a plain one. This threw a bare Error, which
-  // carries no marker, so `isVaultLocked` in the renderer could not recognise
-  // it and the S3 destination row showed a sentence naming a locked vault with
-  // no way to unlock it — the one thing tests/vaultLockedOffersUnlock.test.ts
-  // exists to forbid. BackupDestinations.tsx already imports the button.
-  const entries = vaultEntriesForResolve()
-  if (!entries) {
-    throw new VaultLockedError('this backup destination authenticates with a vault credential')
-  }
-  const entry: VaultEntry | undefined = entries.find((e) => e.id === dest.vaultEntryId)
+  const entry = readSecretRecord(backupS3SecretId(dest.id))
   if (!entry) {
-    throw new LocalizedError('main.backupTargets.vaultEntryGone')
+    throw new LocalizedError('main.backupTargets.secretMissing')
   }
   if (!entry.username || !entry.password) {
-    throw new LocalizedError('main.backupTargets.vaultEntryShape', { name: entry.name })
+    throw new LocalizedError('main.backupTargets.secretShape', { name: dest.name })
   }
   return { accessKeyId: entry.username, secretAccessKey: entry.password }
+}
+
+/** Store the access key pair for an S3 destination in the OS keychain. */
+export function storeS3Credentials(
+  destinationId: string,
+  accessKeyId: string,
+  secretAccessKey: string
+): boolean {
+  const id = backupS3SecretId(destinationId)
+  const now = new Date().toISOString()
+  return writeSecretRecord(id, {
+    id,
+    name: `S3 backup ${destinationId}`,
+    kind: 'login',
+    username: accessKeyId,
+    password: secretAccessKey,
+    fields: [
+      { key: 'username', value: accessKeyId },
+      { key: 'password', value: secretAccessKey, secret: true }
+    ],
+    tags: ['backup', 's3'],
+    createdAt: now,
+    updatedAt: now
+  })
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VaultEntry } from '../src/shared/vault'
 
 // Generating a WireGuard key must not store one.
 //
@@ -7,41 +6,30 @@ import type { VaultEntry } from '../src/shared/vault'
 // button, and it used to write the key to the vault the moment that button was
 // pressed. Press Generate, change your mind, press Cancel, and an entry stayed
 // behind that no profile referenced — the user had asked for a key and then
-// said no, and got one anyway. Cosmetic rather than a leak, since it was
-// visible in the vault UI and repeated generates replaced rather than
-// accumulated, but wrong.
+// said no, and got one anyway. Cosmetic rather than a leak, since repeated
+// generates replaced rather than accumulated, but wrong.
 //
 // The fix splits one operation into two: `mintKeypair` makes a pair and touches
 // nothing, `storeKeypair` writes. These tests are about that boundary, so the
-// assertion that matters most is a negative one — after minting, the vault is
+// assertion that matters most is a negative one — after minting, the keychain is
 // exactly as it was.
 //
-// The vault here is the real `vaultBridge` over a fake store, not a stub of the
-// bridge itself. A test that mocked the writing function and then asserted the
-// mock was not called would pass just as happily if the code had found some
-// other way to write.
+// The keychain here is the real record store over a fake keychain, not a stub
+// of the writer itself. A test that mocked the writing function and then
+// asserted the mock was not called would pass just as happily if the code had
+// found some other way to write.
 
-let vaultEntries: VaultEntry[] = []
-let vaultUnlocked = true
+const secrets = new Map<string, string>()
+let keychainWritable = true
 
 vi.mock('../src/main/services/secrets', () => ({
-  getSecret: () => null,
-  setSecret: () => undefined
-}))
-
-vi.mock('../src/main/services/vault', () => ({
-  vaultStatus: () => ({ exists: true, unlocked: vaultUnlocked, stage: vaultUnlocked ? 'open' : 'locked', entryCount: vaultEntries.length }),
-  // The resolve path reads through `vaultEntriesForResolve`, which does not
-  // reset the human-idle timer and keeps working while the vault is secured.
-  // `null` is how the service says there is no key at all.
-  vaultEntriesForResolve: () => (vaultUnlocked ? vaultEntries : null),
-  vaultList: () =>
-    vaultUnlocked ? { ok: true, entries: vaultEntries } : { ok: false, error: 'Vault is locked.' },
-  vaultSave: (entries: VaultEntry[]) => {
-    if (!vaultUnlocked) return { ok: false, error: 'Vault is locked.' }
-    vaultEntries = entries
-    return { ok: true }
-  }
+  getSecret: (id: string) => secrets.get(id) ?? null,
+  setSecret: (id: string, value: string) => {
+    if (!keychainWritable) return false
+    secrets.set(id, value)
+    return true
+  },
+  deleteSecret: (id: string) => void secrets.delete(id)
 }))
 
 // Real-shaped material: 44-char base64, so nothing downstream rejects it for
@@ -65,11 +53,12 @@ vi.mock('../src/main/services/vpn/drivers/wireguard', () => ({
 
 const { mintKeypair, storeKeypair } = await import('../src/main/services/vpn/keys')
 
-const vpnEntries = (): VaultEntry[] => vaultEntries.filter((e) => e.kind === 'vpn')
+const storedRecords = (): { id: string; name: string; tags?: string[]; fields: { key: string; value: string }[] }[] =>
+  [...secrets.entries()].map(([id, raw]) => ({ ...(JSON.parse(raw) as object), id }) as never)
 
 beforeEach(() => {
-  vaultEntries = []
-  vaultUnlocked = true
+  secrets.clear()
+  keychainWritable = true
   keygen.mockClear()
 })
 
@@ -81,10 +70,10 @@ describe('generating a key', () => {
     expect(res.publicKey).toBe(PUB_A)
   })
 
-  it('writes nothing to the vault', async () => {
+  it('writes nothing to the keychain', async () => {
     // The bug, stated as a test. Before the split this call left an entry.
     await mintKeypair()
-    expect(vaultEntries).toEqual([])
+    expect(secrets.size).toBe(0)
   })
 
   it('still writes nothing after the user generates several times', async () => {
@@ -93,19 +82,19 @@ describe('generating a key', () => {
     await mintKeypair()
     await mintKeypair()
     await mintKeypair()
-    expect(vaultEntries).toEqual([])
+    expect(secrets.size).toBe(0)
   })
 
   it('reports a sidecar that answers without a private key rather than storing a blank', async () => {
     keygen.mockResolvedValueOnce({ publicKey: PUB_A } as { privateKey?: string; publicKey: string })
     const res = await mintKeypair()
     expect(res.ok).toBe(false)
-    expect(vaultEntries).toEqual([])
+    expect(secrets.size).toBe(0)
   })
 })
 
 describe('generate, then cancel', () => {
-  it('leaves no vault entry behind', async () => {
+  it('leaves no keychain record behind', async () => {
     // The whole point, end to end at this boundary: the form mints, the user
     // presses Cancel, and `storeKeypair` is simply never reached. There is no
     // cleanup path to get wrong because there is nothing to clean up.
@@ -114,8 +103,8 @@ describe('generate, then cancel', () => {
 
     // …Cancel. Nothing else happens.
 
-    expect(vpnEntries()).toHaveLength(0)
-    expect(vaultEntries).toEqual([])
+    expect(storedRecords()).toHaveLength(0)
+    expect(secrets.size).toBe(0)
   })
 })
 
@@ -129,18 +118,18 @@ describe('generate, then save', () => {
     })
 
     expect(stored.ok).toBe(true)
-    expect(stored.privateKeyRef?.vaultEntryId).toBe(stored.vaultEntryId)
-    expect(vpnEntries()).toHaveLength(1)
+    expect(stored.privateKeyRef?.secretId).toBe(stored.secretId)
+    expect(storedRecords()).toHaveLength(1)
   })
 
-  it('names the entry after the profile, so it is recognisable in the vault UI', async () => {
+  it('names the entry after the profile', async () => {
     await storeKeypair({ profileName: 'Office WireGuard', workspaceId: 'w1', privateKey: PRIV_A })
-    expect(vpnEntries()[0].name).toContain('Office WireGuard')
+    expect(storedRecords()[0].name).toContain('Office WireGuard')
   })
 
   it('falls back to a name rather than storing an untitled entry', async () => {
     await storeKeypair({ profileName: '   ', workspaceId: 'w1', privateKey: PRIV_A })
-    expect(vpnEntries()[0].name.trim()).not.toBe('')
+    expect(storedRecords()[0].name.trim()).not.toBe('')
   })
 
   it('derives the public key instead of trusting one it was handed', async () => {
@@ -156,53 +145,50 @@ describe('generate, then save', () => {
 describe('replacing a stored key', () => {
   it('releases the old entry once the new one is written', async () => {
     const first = await storeKeypair({ profileName: 'p', workspaceId: 'w1', privateKey: PRIV_A })
-    expect(vpnEntries()).toHaveLength(1)
+    expect(storedRecords()).toHaveLength(1)
 
     const second = await storeKeypair({
       profileName: 'p',
       workspaceId: 'w1',
       privateKey: PRIV_B,
-      replaces: first.vaultEntryId
+      replaces: first.secretId
     })
 
     expect(second.ok).toBe(true)
-    expect(vpnEntries().map((e) => e.id)).toEqual([second.vaultEntryId])
+    expect([...secrets.keys()]).toEqual([second.secretId])
   })
 
   it('keeps the old entry when the new one could not be written', async () => {
     // Releasing first would lose a working key to a write that then failed,
     // which is the one outcome here worse than an orphan.
     const first = await storeKeypair({ profileName: 'p', workspaceId: 'w1', privateKey: PRIV_A })
-    vaultUnlocked = false
+    keychainWritable = false
 
     const second = await storeKeypair({
       profileName: 'p',
       workspaceId: 'w1',
       privateKey: PRIV_B,
-      replaces: first.vaultEntryId
+      replaces: first.secretId
     })
 
     expect(second.ok).toBe(false)
-    vaultUnlocked = true
-    expect(vpnEntries().map((e) => e.id)).toEqual([first.vaultEntryId])
+    keychainWritable = true
+    expect([...secrets.keys()]).toEqual([first.secretId])
   })
 })
 
-describe('a locked vault', () => {
-  it('is reported as vault-locked, so the form can offer to unlock it', async () => {
-    // `withVaultUnlock` in the renderer keys off this exact code. Anything else
-    // and Save fails with advice the user has no way to act on.
-    vaultUnlocked = false
+describe('an unavailable keychain', () => {
+  it('is reported as an internal store failure', async () => {
+    keychainWritable = false
     const res = await storeKeypair({ profileName: 'p', workspaceId: 'w1', privateKey: PRIV_A })
     expect(res.ok).toBe(false)
-    expect(res.errorCode).toBe('vault-locked')
+    expect(res.errorCode).toBe('internal')
   })
 
   it('does not stop a key being generated, because generating stores nothing', async () => {
     // Worth pinning: the old combined operation had to fail here, since it
-    // wrote. Making the user unlock the vault before they can even see what a
-    // key looks like is a prompt for no reason.
-    vaultUnlocked = false
+    // wrote. Minting must not depend on the credential store at all.
+    keychainWritable = false
     const res = await mintKeypair()
     expect(res.ok).toBe(true)
     expect(res.publicKey).toBe(PUB_A)

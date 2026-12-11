@@ -59,7 +59,7 @@ describe('how the demo is wired', () => {
 
   it('proves its paths are inside the demo profile before it touches anything', () => {
     const demo = readFileSync(join(__dirname, '../src/main/demo/index.ts'), 'utf8')
-    const check = demo.indexOf('DATA_FILE_PATH, AUDIT_LOG_PATH')
+    const check = demo.indexOf('DATA_FILE_PATH]')
     expect(check).toBeGreaterThan(-1)
     expect(check).toBeLessThan(demo.indexOf('setDemoConnector('))
   })

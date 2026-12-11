@@ -64,7 +64,7 @@
 // prune`.
 
 import { SUDO_PROBE } from './docker'
-import { englishT, st, type MessageKey, translatedTable } from './i18n'
+import { sourceT, st, type MessageKey, translatedTable } from './i18n'
 
 // ---------------------------------------------------------------------------
 // Statuses
@@ -1195,4 +1195,4 @@ export function driftCoverageSentence(c: DriftCoverage): string | null {
  */
 export const DRIFT_NO_PUSH_KEY: MessageKey = 'shared.drift.noPush'
 /** English, fixed at import. A screen renders `t(DRIFT_NO_PUSH_KEY)`. */
-export const DRIFT_NO_PUSH = englishT(DRIFT_NO_PUSH_KEY)
+export const DRIFT_NO_PUSH = sourceT(DRIFT_NO_PUSH_KEY)

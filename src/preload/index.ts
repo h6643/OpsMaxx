@@ -6,7 +6,6 @@ import type { AutoStartSettings, AutoStartState } from '../shared/autostart'
 import type { UnitDraft, UserUnitsReading } from '../shared/userUnits'
 import type { BackupAlarm } from '../shared/backup'
 import type { MachineGrant } from '../shared/machineGrants'
-import type { CredentialMoveResult } from '../shared/credentialShape'
 import type { HttpRequestSpec, HttpResult } from '../shared/httpClient'
 import type { HistoryEntry } from '../shared/httpHistory'
 import { socketBridge, type SocketIpc } from '../shared/httpSocket'
@@ -181,7 +180,6 @@ export interface SshPromptRequest {
 import type { DbConnectConfig, DbInfo, DbQueryResult, DbTestResult } from '../shared/db'
 import type { DbShellResult } from '../shared/dbshell'
 import type { DbOpsReport } from '../shared/dbOps'
-import type { VaultEntry, VaultListResult, VaultResult, VaultStatus } from '../shared/vault'
 import type { KernelStatus } from '../shared/kernelStatus'
 import type { StorageLayout } from '../shared/storageLayout'
 import type { NetworkInfo } from '../shared/network'
@@ -212,7 +210,6 @@ import type {
   VpnDiagnoseTarget,
   DiscoveredVpnProfile
 } from '../shared/vpn'
-import type { VaultIndexResult } from '../shared/vaultIndex'
 import type { KnownHost } from '../main/services/knownhosts'
 import type { SshConfigHost } from '../shared/sshconfig'
 import type {
@@ -225,21 +222,6 @@ import type {
   RemoteListResult
 } from '../shared/backup'
 import type { UpdatePrefs, UpdaterCapabilities, UpdaterStatus } from '../shared/updater'
-import type {
-  AccessGroup,
-  PolicyAssignment,
-  ServerAiMeta,
-  McpGlobalConfig,
-  McpAgentSession,
-  ApprovalRequest,
-  ApprovalScope,
-  AuditEntry,
-  AuditIntegrity,
-  CapabilityExplanation,
-  CliPairingRequest,
-  PolicyScope,
-  SessionMode
-} from '../shared/mcp'
 
 type WindowAction = 'minimize' | 'toggle-maximize' | 'close'
 type ThemeMode = 'dark' | 'light' | 'system'
@@ -342,7 +324,7 @@ const api = {
   // The renderer never holds a key and never sees one. Everything here either
   // asks main a question about state main already owns, or asks it to do
   // something whose keys live in the addyd sidecar -- the same division the
-  // vault and credential proxy already use, for the same reason.
+  // keychain and credential proxy already use, for the same reason.
   /**
    * The SSH agent this app serves.
    *
@@ -376,22 +358,6 @@ const api = {
     }
   },
   /**
-   * Importing from another password manager.
-   *
-   * Preview only from here: the entries come back decrypted, the renderer
-   * shows them, and saving goes through the ordinary `vault.save` -- so an
-   * import cannot reach the vault by a path nothing else uses.
-   */
-  importVault: {
-    bitwardenPreview: (source: {
-      serverURL: string
-      email: string
-      password: string
-      twoFactorCode?: string
-    }): Promise<{ entries?: VaultEntry[]; skipped?: { name: string; reason: string }[]; error?: string }> =>
-      ipcRenderer.invoke('import:bitwardenPreview', source)
-  },
-  /**
    * Setting up a fresh machine from a manifest.
    *
    * Preview then apply, and apply takes the manifest that was previewed. The
@@ -415,7 +381,7 @@ const api = {
      *
      * Read before the first frame is drawn. The revocation screen is a BLOCK,
      * not a notice, so it has to be resolved before anything that could show a
-     * server name or a vault entry mounts.
+     * server name or a stored credential mounts.
      */
     revocation: (): Promise<AddyRevocation | null> => ipcRenderer.invoke('addy:revocation'),
     /** Acknowledge a finished wipe so the machine can be set up again, as a
@@ -439,12 +405,6 @@ const api = {
     /** Drop a copy without writing anything, for the user who looked at both
      *  and decided the winner was right. */
     discardConflict: (id: number): Promise<void> => ipcRenderer.invoke('addy:discardConflict', id),
-    mergeVaultCopy: (
-      id: number,
-      password: string
-    ): Promise<{ ok: true; added: number } | { ok: false; error: string }> =>
-      ipcRenderer.invoke('addy:mergeVaultCopy', id, password),
-
     /**
      * Mint an account on a relay.
      *
@@ -633,7 +593,7 @@ const api = {
     /** `title` lets the same ~/.ssh picker ask for a certificate as well as a key. */
     openKey: (title?: string): Promise<string | null> => ipcRenderer.invoke('dialog:openKey', title),
     /** The same picker, plus the key's PEM body when the file is one — so a key
-     *  can be stored in the vault as material rather than as a path to
+     *  can be stored in the OS keychain as material rather than as a path to
      *  plaintext on disk. `material: null` means the user picked something that
      *  is not a private key, and the caller keeps the path. */
     openKeyMaterial: (): Promise<{ path: string; material: string | null } | null> =>
@@ -951,13 +911,11 @@ const api = {
   //
   // The renderer owns the connection records and hands them to main; main owns
   // the token and never hands it back. `verify` is the one call that carries a
-  // secret in this direction, because at that moment there is no vault entry
-  // yet — the user has typed a token and wants to know if it works.
+  // secret in this direction, because at that moment nothing is stored yet —
+  // the user has typed a token and wants to know if it works.
   cicd: {
     // No arguments. This tells main the SAVED connections changed; main
-    // re-reads the file and discovers each account's pipelines itself. The
-    // renderer never names a vault entry or a destination — a renderer that
-    // could would be naming which credential goes to which host.
+    // re-reads the file and discovers each account's pipelines itself.
     configure: (): Promise<void> => ipcRenderer.invoke('cicd:configure'),
     snapshot: (): Promise<CicdPanelState[]> => ipcRenderer.invoke('cicd:snapshot'),
     agentRuns: (): Promise<AgentRunReport[]> => ipcRenderer.invoke('cicd:agentRuns'),
@@ -970,8 +928,8 @@ const api = {
       attempt?: number
     ): Promise<{ run: unknown; steps: unknown[] }> =>
       ipcRenderer.invoke('cicd:getRun', connectionId, pipelineRef, runId, attempt),
-    createSecret: (label: string, token: string): Promise<string> =>
-      ipcRenderer.invoke('cicd:createSecret', label, token),
+    setToken: (connectionId: string, token: string): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke('cicd:setToken', connectionId, token),
     verify: (
       connection: CicdConnection,
       secret: string
@@ -1015,8 +973,8 @@ const api = {
       ipcRenderer.invoke('cicd:cancel', connectionId, pipelineRef, runId),
     rerun: (connectionId: string, pipelineRef: string, runId: string): Promise<CicdTriggerResult> =>
       ipcRenderer.invoke('cicd:rerun', connectionId, pipelineRef, runId),
-    deleteSecrets: (vaultEntryId: string): Promise<void> =>
-      ipcRenderer.invoke('cicd:deleteSecrets', vaultEntryId),
+    deleteSecrets: (connectionId: string): Promise<void> =>
+      ipcRenderer.invoke('cicd:deleteSecrets', connectionId),
     onState: (cb: (event: CicdPanelState) => void): (() => void) => {
       const h = (_e: IpcRendererEvent, event: CicdPanelState): void => cb(event)
       ipcRenderer.on('cicd:state', h)
@@ -1127,7 +1085,7 @@ const api = {
   // what a caller presents INSTEAD of one, and the panel says so out loud.
   //
   // The API keys themselves never appear here, in either direction. A rule
-  // carries a vault entry id, and the value behind it is read in main at
+  // carries a secret id, and the value behind it is read in main at
   // request time and injected onto the wire.
   credproxy: {
     status: (): Promise<CredProxyStatus> => ipcRenderer.invoke('credproxy:status'),
@@ -1438,18 +1396,18 @@ const api = {
     ): Promise<{ ok: boolean; text?: string; error?: string }> =>
       ipcRenderer.invoke('compose:read-file', cfg, path, opts),
     /**
-     * Write one `.env` variable from the vault.
+     * Write one `.env` variable from a keychain credential.
      *
      * TAKES A REFERENCE, NOT A VALUE, and that asymmetry is the point: this
      * function has no parameter that could carry a secret, so the renderer
-     * cannot send one even by mistake. Main resolves the entry, writes it, and
+     * cannot send one even by mistake. Main resolves the secret, writes it, and
      * answers with a line number.
      */
     writeEnvValue: (
       cfg: unknown,
       req: { path: string; name: string; serverId: string },
       ref: {
-        vaultEntryId: string
+        secretId: string
         slot: 'password' | 'privateKey' | 'username' | 'field'
         fieldKey?: string
       },
@@ -1776,9 +1734,9 @@ const api = {
     },
     relaunch: (): Promise<void> => ipcRenderer.invoke('backup:relaunch'),
     // Destinations. Note what is NOT here: no credential, in either direction.
-    // An SFTP destination names a saved server and an S3 one names a vault
+    // An SFTP destination names a saved server and an S3 one names a stored
     // entry, and main resolves both — so the renderer can configure where the
-    // vault gets uploaded without ever holding the key to the place it lands.
+    // credential gets uploaded without ever holding the key to the place it lands.
     destinations: (): Promise<BackupTargetsFile> => ipcRenderer.invoke('backup:destinations'),
     /**
      * Keep a destination's unattended passphrase on this machine, or clear it.
@@ -1795,6 +1753,12 @@ const api = {
     alarms: (): Promise<BackupAlarm[]> => ipcRenderer.invoke('backup:alarms'),
     saveDestinations: (destinations: BackupDestination[]): Promise<BackupTargetsFile> =>
       ipcRenderer.invoke('backup:saveDestinations', destinations),
+    setS3Credentials: (
+      id: string,
+      accessKeyId: string,
+      secretAccessKey: string
+    ): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('backup:setS3Credentials', id, accessKeyId, secretAccessKey),
     runDestination: (id: string, password: string): Promise<BackupRunReport> =>
       ipcRenderer.invoke('backup:runDestination', id, password),
     listRemote: (id: string): Promise<RemoteListResult> => ipcRenderer.invoke('backup:listRemote', id),
@@ -1898,11 +1862,11 @@ const api = {
     // default again.
     setDeviceHostname: (id: string, name: string | undefined): Promise<VpnResult> =>
       ipcRenderer.invoke('vpn:setDeviceHostname', id, name),
-    // Returns vault refs, never key material: the main-process handler stores
+    // Returns keychain refs, never key material: the main-process handler stores
     // the secrets and hands back pointers.
     import: (kind: VpnKind, text: string, baseDir?: string): Promise<VpnImportResult> =>
       ipcRenderer.invoke('vpn:import', kind, text, baseDir),
-    // The profile's secrets, staged into the vault. Called once when a profile
+    // The profile's secrets, staged into the keychain. Called once when a profile
     // is created from an import.
     commitImport: (
       profileName: string,
@@ -1910,7 +1874,7 @@ const api = {
       kind: VpnKind,
       text: string,
       baseDir?: string
-    ): Promise<{ ok: boolean; error?: string; spec?: VpnSpec; vaultEntryId?: string }> =>
+    ): Promise<{ ok: boolean; error?: string; spec?: VpnSpec; secretId?: string }> =>
       ipcRenderer.invoke('vpn:commitImport', profileName, workspaceId, kind, text, baseDir),
     /**
      * Profiles OpenVPN's own installers already put on this machine.
@@ -1940,7 +1904,7 @@ const api = {
       workspaceId: string,
       kind: VpnKind,
       sourcePath: string
-    ): Promise<{ ok: boolean; error?: string; spec?: VpnSpec; vaultEntryId?: string }> =>
+    ): Promise<{ ok: boolean; error?: string; spec?: VpnSpec; secretId?: string }> =>
       ipcRenderer.invoke('vpn:commitImportFile', profileName, workspaceId, kind, sourcePath),
     logs: (id: string, limit?: number): Promise<VpnLogLine[]> =>
       ipcRenderer.invoke('vpn:logs', id, limit),
@@ -1954,12 +1918,12 @@ const api = {
       ipcRenderer.invoke('vpn:diagnose', id, target),
     dependents: (id: string): Promise<VpnDependent[]> => ipcRenderer.invoke('vpn:dependents', id),
     // A WireGuard keypair, stored the same way an imported one is: the main
-    // handler puts the private key in the vault and hands back a ref. The key
+    // handler puts the private key in the keychain and hands back a ref. The key
     // itself comes back too, so the user can reveal and copy the one they just
     // made — nothing persists it, and `privateKeyRef` is the only part that
     // goes on the profile.
     //
-    // Store a key in the vault and hand back the ref the profile carries.
+    // Store a key in the keychain and hand back the ref the profile carries.
     //
     // `privateKey` is required: this channel no longer mints. Minting moved to
     // `wireguardMint` below so that generating a key and cancelling the form
@@ -1973,16 +1937,16 @@ const api = {
       replaces?: string
     }): Promise<VpnKeygenResult> => ipcRenderer.invoke('vpn:wireguardKeygen', req),
     // Mint a keypair and store nothing. Separate from `wireguardKeygen` above
-    // because that one writes to the vault: the form generates through this,
+    // because that one writes to the keychain: the form generates through this,
     // holds the pair, and stages it through the other only on Save — so
     // cancelling a dialog leaves no entry behind.
     wireguardMint: (): Promise<VpnMintResult> => ipcRenderer.invoke('vpn:wireguardMint'),
-    // `wg pubkey`. No vault write and no side effect, so it is safe to call
+    // `wg pubkey`. No write and no side effect, so it is safe to call
     // while the user is still typing a key in.
     wireguardPublicKey: (privateKey: string): Promise<VpnPublicKeyResult> =>
       ipcRenderer.invoke('vpn:wireguardPublicKey', privateKey),
     // The frp server token the guided tunnel setup collects. Writes to the
-    // vault and returns a ref; the token itself never comes back, and the
+    // keychain and returns a ref; the token itself never comes back, and the
     // renderer holds it only for as long as the setup form is open.
     frpToken: (req: {
       profileName: string
@@ -1990,14 +1954,20 @@ const api = {
       token: string
       replaces?: string
     }): Promise<FrpTokenResult> => ipcRenderer.invoke('vpn:frpToken', req),
+    ngrokToken: (req: {
+      profileName: string
+      workspaceId: string
+      token: string
+      replaces?: string
+    }): Promise<FrpTokenResult> => ipcRenderer.invoke('vpn:ngrokToken', req),
     // An OpenVPN username and password from the profile form. Writes to the
-    // vault and returns refs; neither value comes back.
+    // keychain and returns refs; neither value comes back.
     openvpnCredentials: (req: OpenVpnCredentialsRequest): Promise<OpenVpnCredentialsResult> => ipcRenderer.invoke('vpn:openvpnCredentials', req),
     // Called when a profile is deleted. The profile itself lives in the
-    // renderer's data blob, but its key material lives in the vault and would
+    // renderer's data blob, but its key material lives in the keychain and would
     // otherwise be orphaned there with no UI pointing at it.
-    deleteSecrets: (vaultEntryId: string): Promise<void> =>
-      ipcRenderer.invoke('vpn:deleteSecrets', vaultEntryId),
+    deleteSecrets: (secretId: string): Promise<void> =>
+      ipcRenderer.invoke('vpn:deleteSecrets', secretId),
     // Read-only. Profiles are persisted by the renderer as part of the ordinary
     // `data:save` blob, exactly like servers and tunnels — a second writer for
     // the same JSON file is how that file gets corrupted. This exists so main,
@@ -2099,77 +2069,6 @@ const api = {
       return () => ipcRenderer.removeListener('inspect:cleared', h)
     }
   },
-  /**
-   * The vault as NAMES, for a picker.
-   *
-   * A separate namespace from `vault` on purpose: `vault.list()` returns
-   * passwords, `vault` is forbidden to modules, and a names-only method sitting
-   * inside it would make the whole namespace legal for them again. See
-   * `shared/vaultIndex.ts`.
-   */
-  vaultIndex: {
-    list: (): Promise<VaultIndexResult> => ipcRenderer.invoke('vault-index:list')
-  },
-  vault: {
-    status: (): Promise<VaultStatus> => ipcRenderer.invoke('vault:status'),
-
-    /** What is configured that cannot run while the vault is shut, one phrase
-     *  per surface — for the launch prompt in docs/plans/vault-ux.md §5.1. */
-
-    waiting: (): Promise<string[]> => ipcRenderer.invoke('vault:waiting'),
-    create: (password: string): Promise<VaultResult> => ipcRenderer.invoke('vault:create', password),
-    unlock: (password: string): Promise<VaultResult> => ipcRenderer.invoke('vault:unlock', password),
-    lock: (): Promise<VaultResult> => ipcRenderer.invoke('vault:lock'),
-    list: (): Promise<VaultListResult> => ipcRenderer.invoke('vault:list'),
-    save: (entries: VaultEntry[]): Promise<VaultResult> => ipcRenderer.invoke('vault:save', entries),
-    changePassword: (current: string, next: string): Promise<VaultResult> =>
-      ipcRenderer.invoke('vault:change-password', current, next),
-    destroy: (): Promise<VaultResult> => ipcRenderer.invoke('vault:destroy'),
-    bioSupport: (): Promise<{ available: boolean; kind: string; reason?: string }> =>
-      ipcRenderer.invoke('vault:bio-support'),
-    bioEnabled: (): Promise<boolean> => ipcRenderer.invoke('vault:bio-enabled'),
-    bioEnable: (scope: 'session' | 'persistent' = 'session'): Promise<VaultResult> =>
-      ipcRenderer.invoke('vault:bio-enable', scope),
-    bioScope: (): Promise<'session' | 'persistent' | null> => ipcRenderer.invoke('vault:bio-scope'),
-    setAutoLock: (minutes: number): Promise<void> => ipcRenderer.invoke('vault:set-auto-lock', minutes),
-    onAutoLocked: (cb: () => void): (() => void) => {
-      const h = (): void => cb()
-      ipcRenderer.on('vault:auto-locked', h)
-      return () => ipcRenderer.removeListener('vault:auto-locked', h)
-    },
-    /**
-     * The idle timeout, which now SECURES rather than locks.
-     *
-     * A separate channel rather than a payload on the one above, because the
-     * renderer does the same thing on both — drop every decrypted entry — and
-     * says something different about it. "Locked" is a thing the user must
-     * undo before anything works again; "secured" is a thing they only notice
-     * if they wanted to look at the vault. One channel with a flag would have
-     * made every existing subscriber's ignorance of the flag look deliberate.
-     */
-    onSecured: (cb: () => void): (() => void) => {
-      const h = (): void => cb()
-      ipcRenderer.on('vault:secured', h)
-      return () => ipcRenderer.removeListener('vault:secured', h)
-    },
-    /**
-     * Sync replaced the vault file with a copy this device's key cannot open.
-     *
-     * A third channel rather than a flag on `vault:auto-locked`, for the same
-     * reason `onSecured` is a channel rather than a flag on it: the renderer
-     * does the same thing to the data and has to say something different about
-     * it. "Locked after inactivity" sends a user looking for a timeout they
-     * did not set; what happened is that another of their devices' vaults
-     * arrived and it opens with THAT device's master password.
-     */
-    onReplaced: (cb: () => void): (() => void) => {
-      const h = (): void => cb()
-      ipcRenderer.on('vault:replaced', h)
-      return () => ipcRenderer.removeListener('vault:replaced', h)
-    },
-    bioDisable: (): Promise<VaultResult> => ipcRenderer.invoke('vault:bio-disable'),
-    bioUnlock: (): Promise<VaultResult> => ipcRenderer.invoke('vault:bio-unlock')
-  },
   workspaceLock: {
     ids: (): Promise<string[]> => ipcRenderer.invoke('wslock:ids'),
     verify: (id: string, password: string): Promise<boolean> =>
@@ -2184,30 +2083,8 @@ const api = {
     available: (): Promise<boolean> => ipcRenderer.invoke('secrets:available'),
     set: (id: string, value: string): Promise<boolean> => ipcRenderer.invoke('secrets:set', id, value),
     delete: (id: string): Promise<void> => ipcRenderer.invoke('secrets:delete', id),
-    /**
-     * The standing machine-only grants, as ids and dates. NEVER values.
-     *
-     * A `__machine__` secret is readable without the master password, which is
-     * what lets an unattended run work after a reboot — and two of them have
-     * existed on users' machines with no screen listing them. An authorisation
-     * nothing enumerates cannot be withdrawn.
-     */
+    /** The standing machine-only grants, as ids and dates. NEVER values. */
     machineGrants: (): Promise<MachineGrant[]> => ipcRenderer.invoke('secrets:machineGrants'),
-    /**
-     * The vault entry each of `ids` logs in with ON THIS DEVICE, read from its
-     * own stored credential. Ids with none are absent. Pointers only.
-     */
-    vaultLinks: (ids: string[]): Promise<Record<string, string>> => ipcRenderer.invoke('secrets:vaultLinks', ids),
-    /** Of `ids`, those whose credential is stored only on this device. */
-    keychainOnly: (ids: string[]): Promise<string[]> => ipcRenderer.invoke('secrets:keychainOnly', ids),
-    /** Move those credentials into the vault (it must be open). Values stay in main. */
-    moveToVault: (ids: string[]): Promise<CredentialMoveResult> => ipcRenderer.invoke('secrets:moveToVault', ids),
-    /** A credential naming a vault entry was just saved here, by any screen. */
-    onVaultLinked: (cb: (id: string, vaultEntryId: string) => void): (() => void) => {
-      const h = (_e: Electron.IpcRendererEvent, id: string, vaultEntryId: string): void => cb(id, vaultEntryId)
-      ipcRenderer.on('secrets:vaultLinked', h)
-      return () => ipcRenderer.removeListener('secrets:vaultLinked', h)
-    }
   },
   data: {
     load: <T>(): Promise<T | null> => ipcRenderer.invoke('data:load'),
@@ -2231,146 +2108,6 @@ const api = {
       return () => ipcRenderer.removeListener('data:external-change', h)
     }
   },
-  aiPolicy: {
-    listGroups: (): Promise<AccessGroup[]> => ipcRenderer.invoke('aiPolicy:listGroups'),
-    createGroup: (name: string): Promise<AccessGroup> => ipcRenderer.invoke('aiPolicy:createGroup', name),
-    saveGroup: (group: AccessGroup): Promise<AccessGroup> => ipcRenderer.invoke('aiPolicy:saveGroup', group),
-    deleteGroup: (id: string): Promise<{ ok: boolean; error?: string }> =>
-      ipcRenderer.invoke('aiPolicy:deleteGroup', id),
-    listAssignments: (): Promise<PolicyAssignment[]> => ipcRenderer.invoke('aiPolicy:listAssignments'),
-    setAssignment: (scope: PolicyAssignment['scope'], groupId: string | null): Promise<PolicyAssignment> =>
-      ipcRenderer.invoke('aiPolicy:setAssignment', scope, groupId),
-    removeAssignment: (id: string): Promise<void> => ipcRenderer.invoke('aiPolicy:removeAssignment', id),
-    listServerMeta: (): Promise<ServerAiMeta[]> => ipcRenderer.invoke('aiPolicy:listServerMeta'),
-    setServerAliases: (serverId: string, aliases: string[]): Promise<ServerAiMeta> =>
-      ipcRenderer.invoke('aiPolicy:setServerAliases', serverId, aliases),
-    listWorkspaces: (): Promise<{ id: string; name: string }[]> => ipcRenderer.invoke('aiPolicy:listWorkspaces'),
-    listServers: (workspaceId?: string): Promise<{ id: string; workspaceId: string; name: string }[]> =>
-      ipcRenderer.invoke('aiPolicy:listServers', workspaceId),
-    listProtected: (): Promise<PolicyScope[]> => ipcRenderer.invoke('aiPolicy:listProtected'),
-    setProtected: (scope: PolicyScope, on: boolean): Promise<PolicyScope[]> =>
-      ipcRenderer.invoke('aiPolicy:setProtected', scope, on)
-  },
-  aiMcp: {
-    getConfig: (): Promise<McpGlobalConfig> => ipcRenderer.invoke('aiMcp:getConfig'),
-    setConfig: (
-      patch: Partial<McpGlobalConfig>
-    ): Promise<{ config: McpGlobalConfig; error?: string }> => ipcRenderer.invoke('aiMcp:setConfig', patch),
-    status: (): Promise<{ running: boolean; port: number | null }> => ipcRenderer.invoke('aiMcp:status'),
-    createSession: (input: {
-      agentName: string
-      workspaces: { id: string; name: string }[]
-      groupId: string | null
-      groupName: string
-      ttlMinutes: number | null
-      mode?: SessionMode
-    }): Promise<{ session: McpAgentSession; token: string }> => ipcRenderer.invoke('aiMcp:createSession', input),
-    listSessions: (): Promise<McpAgentSession[]> => ipcRenderer.invoke('aiMcp:listSessions'),
-    revokeSession: (id: string): Promise<void> => ipcRenderer.invoke('aiMcp:revokeSession', id),
-    deleteSession: (id: string): Promise<boolean> => ipcRenderer.invoke('aiMcp:deleteSession', id),
-    setSessionGroup: (id: string, groupId: string | null, groupName: string): Promise<McpAgentSession | null> =>
-      ipcRenderer.invoke('aiMcp:setSessionGroup', id, groupId, groupName),
-    setSessionMode: (id: string, mode: SessionMode): Promise<McpAgentSession | null> =>
-      ipcRenderer.invoke('aiMcp:setSessionMode', id, mode),
-    setSessionWorkspaces: (id: string, workspaceIds: string[]): Promise<McpAgentSession | null> =>
-      ipcRenderer.invoke('aiMcp:setSessionWorkspaces', id, workspaceIds),
-    // A client waiting on the OAuth flow. It holds nothing but what is needed to
-    // decide: who is asking, and where the browser will be sent back to. The
-    // PKCE challenge and the code stay in main.
-    listAuthorizations: (): Promise<
-      { id: string; clientName: string; redirectUri: string; createdAt: number }[]
-    > => ipcRenderer.invoke('aiMcp:listAuthorizations'),
-    approveAuthorization: (
-      consentId: string,
-      grant: { groupId: string | null; groupName: string; workspaces: { id: string; name: string }[]; mode?: SessionMode }
-    ): Promise<{ ok: true } | { ok: false; error: string }> =>
-      ipcRenderer.invoke('aiMcp:approveAuthorization', consentId, grant),
-    denyAuthorization: (consentId: string): Promise<{ ok: true }> =>
-      ipcRenderer.invoke('aiMcp:denyAuthorization', consentId),
-    explainAccess: (
-      sessionId: string,
-      serverId: string | null
-    ): Promise<CapabilityExplanation[] | null> => ipcRenderer.invoke('aiMcp:explainAccess', sessionId, serverId),
-    killAllSessions: (): Promise<{ revoked: number; denied: number }> =>
-      ipcRenderer.invoke('aiMcp:killAllSessions'),
-    listApprovals: (): Promise<ApprovalRequest[]> => ipcRenderer.invoke('aiMcp:listApprovals'),
-    // Resolved ones, for the Approvals page only — never for the modal queue.
-    recentApprovals: (): Promise<ApprovalRequest[]> => ipcRenderer.invoke('aiMcp:recentApprovals'),
-    // `scope` only means anything with 'approved'; main reads a missing one as
-    // 'once'. See ApprovalScope.
-    respondApproval: (id: string, decision: 'approved' | 'denied', scope?: ApprovalScope): Promise<boolean> =>
-      ipcRenderer.invoke('aiMcp:respondApproval', id, decision, scope),
-    // Resolves false when the fuse did NOT move: the request was already
-    // answered, the clock already denied it, or the extension ceiling in
-    // approvals.ts is spent. The renderer must not treat the call itself as the
-    // extension -- the new deadline comes back on the `extended` event below,
-    // which is main's timer rather than the renderer's arithmetic.
-    extendApproval: (id: string, seconds: number): Promise<boolean> =>
-      ipcRenderer.invoke('aiMcp:extendApproval', id, seconds),
-    listAudit: (limit?: number): Promise<AuditEntry[]> => ipcRenderer.invoke('aiMcp:listAudit', limit),
-    // Read alongside listAudit, not folded into it: a refused append leaves the
-    // view looking quiet rather than broken, and only the audit view cares.
-    auditFailure: (): Promise<string | null> => ipcRenderer.invoke('aiMcp:auditFailure'),
-    // Whether the rows below still match the chain they were written into.
-    auditIntegrity: (): Promise<AuditIntegrity> => ipcRenderer.invoke('aiMcp:auditIntegrity'),
-    onApprovalEvent: (
-      cb: (e: { type: 'created' | 'resolved' | 'extended'; request: ApprovalRequest }) => void
-    ): (() => void) => {
-      const h = (
-        _e: IpcRendererEvent,
-        ev: { type: 'created' | 'resolved' | 'extended'; request: ApprovalRequest }
-      ): void => cb(ev)
-      ipcRenderer.on('ai:approval-event', h)
-      return () => ipcRenderer.removeListener('ai:approval-event', h)
-    },
-    claudeCodeCommand: (token: string, port: number): Promise<string> =>
-      ipcRenderer.invoke('aiMcp:claudeCodeCommand', token, port),
-    writeClaudeDesktopConfig: (
-      token: string,
-      port: number
-    ): Promise<{ ok: boolean; path: string; backedUpTo?: string; error?: string; reason?: 'desktop-running' }> =>
-      ipcRenderer.invoke('aiMcp:writeClaudeDesktopConfig', token, port),
-    claudeDesktopRunning: (): Promise<boolean> => ipcRenderer.invoke('aiMcp:claudeDesktopRunning'),
-    writeClaudeCodeConfig: (
-      token: string,
-      port: number
-    ): Promise<{ ok: boolean; path: string; error?: string }> =>
-      ipcRenderer.invoke('aiMcp:writeClaudeCodeConfig', token, port),
-    writeCodexConfig: (
-      token: string,
-      port: number
-    ): Promise<{ ok: boolean; path: string; backedUpTo?: string; error?: string }> =>
-      ipcRenderer.invoke('aiMcp:writeCodexConfig', token, port),
-    onCreateServerRequest: (
-      cb: (e: { id: string; request: Record<string, unknown> }) => void
-    ): (() => void) => {
-      const h = (_e: IpcRendererEvent, ev: { id: string; request: Record<string, unknown> }): void => cb(ev)
-      ipcRenderer.on('aiMcp:create-server', h)
-      return () => ipcRenderer.removeListener('aiMcp:create-server', h)
-    },
-    replyCreateServer: (id: string, result: { ok: boolean; serverId?: string; error?: string }): void =>
-      ipcRenderer.send('aiMcp:create-server-reply', id, result),
-    onConfigWriteRequest: (
-      cb: (e: { id: string; request: Record<string, unknown> }) => void
-    ): (() => void) => {
-      const h = (_e: IpcRendererEvent, ev: { id: string; request: Record<string, unknown> }): void => cb(ev)
-      ipcRenderer.on('aiMcp:config-write', h)
-      return () => ipcRenderer.removeListener('aiMcp:config-write', h)
-    },
-    replyConfigWrite: (id: string, result: { ok: boolean; id?: string; error?: string }): void =>
-      ipcRenderer.send('aiMcp:config-write-reply', id, result),
-    cancelPairing: (id: string): Promise<void> => ipcRenderer.invoke('aiMcp:cancelPairing', id),
-    onPairingEvent: (
-      cb: (e: { type: 'created' | 'resolved' | 'expired'; request: CliPairingRequest }) => void
-    ): (() => void) => {
-      const h = (
-        _e: IpcRendererEvent,
-        ev: { type: 'created' | 'resolved' | 'expired'; request: CliPairingRequest }
-      ): void => cb(ev)
-      ipcRenderer.on('ai:pairing-event', h)
-      return () => ipcRenderer.removeListener('ai:pairing-event', h)
-    }
-  }
 }
 
 contextBridge.exposeInMainWorld('opsmaxx', api)

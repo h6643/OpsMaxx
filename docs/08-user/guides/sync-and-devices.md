@@ -12,7 +12,7 @@ docgov:
 ---
 # Sync & devices
 
-Keep your servers, workspaces, tunnels and vault the same on every computer you use OpsMaxx on, through a relay you run yourself.
+Keep your servers, workspaces, tunnels and VPN profiles the same on every computer you use OpsMaxx on, through a relay you run yourself.
 
 ## Goal
 
@@ -22,9 +22,9 @@ You use OpsMaxx on more than one machine and want the same estate on each, witho
 
 **What syncs.** Servers, workspaces, folders, tunnels, VPN profiles, saved databases, CI/CD connections, HTTP collections and environments, HTTP checks, monitor groups, your trusted SSH host keys, and which environment variables hold secrets.
 
-**The vault syncs; not every saved password does.** The vault travels as it is stored on disk: encrypted with your master password. Nothing in sync opens it, and the recovery phrase cannot open it. On another device you unlock it with the same master password. CI/CD connections, VPN profiles and secret environment variables point at vault entries, so they work on another device once its vault is unlocked. A **server** or **database** whose credential is a vault entry works on your other devices too: it carries which entry it uses, and each device asks you once before it signs in with it (see step 4). A password, key file or connection string saved only in a machine's keychain stays on that machine. The **Vault**, unlocked on the machine that has them, lists those connections; press **Move into the vault** to turn each into a vault entry so your other devices can use it. Moving needs the vault unlocked, keeps the key file where it is, and does not move a server's separate RDP password. The values of secret environment variables stay on each machine; only which variables hold secrets is carried.
+**Credentials do not sync.** Passwords, private keys, key passphrases and API tokens are sealed in this machine's OS credential store and never leave it. A synced CI/CD connection, VPN profile or database still needs its credential entered on each machine. The recovery phrase cannot open credentials and sync never carries them.
 
-**Joining with a machine that already has servers or a vault.** Nothing on it is thrown away. On the first sync, its lists (servers, workspaces, tunnels and the rest) are added to the account's, matched by their internal ids. If the account holds the same item with different details, both versions are kept and **Sync & devices** asks you which to use. The vault cannot be merged automatically, because it is encrypted with this machine's master password. If the account already has a vault, that one replaces this machine's, and this machine's is set aside, not deleted. **Sync & devices** then shows both: unlock the account's vault, type the master password this machine's vault was made with, and press **Add its entries to this vault**. Entries that are the same in both are skipped; one that differs is added as a second entry named "(other copy)".
+**Joining with a machine that already has servers.** Nothing on it is thrown away. On the first sync, its lists (servers, workspaces, tunnels and the rest) are added to the account's, matched by their internal ids. If the account holds the same item with different details, both versions are kept and **Sync & devices** asks you which to use. Credentials on the machine stay where they are.
 
 **What does not sync.** Open tabs and panes, window layout, most settings, folder shares (they name folders on one computer), and files that another device sent to this one.
 
@@ -48,7 +48,7 @@ Both machines have to be open at the same time.
    - open the pairing link there. OpsMaxx opens **Sync & devices** with the relay address and the pairing code already filled in, or
    - open **Sync & devices**, choose **I already use OpsMaxx on another machine**, type the relay address (shown on the first machine under *Add another device*, with a copy button), press **Type a code from another device**, and paste the pairing code.
 3. Press **Join** on the new machine. It shows how long it will wait, and a **Cancel** button.
-4. **Compare the seven emoji on both screens.** The same emoji are also written out as words, so you can compare them over the phone. One press of **They match** on the machine that showed the code adds the other machine and gives it everything the account syncs, your servers, connections and vault, so press it only when the other screen shows the same emoji. If the other screen is still waiting, or shows different emoji, someone else used the code: press **They do not match** and start again. Press **They match** on the new machine too; it shows the relay it is joining, and waits, with a countdown and a **Cancel** button, until the other one has pressed it. If you do not know that relay, or the emoji differ, press **They do not match**: something is between the two devices, so try again on a network you trust.
+4. **Compare the seven emoji on both screens.** The same emoji are also written out as words, so you can compare them over the phone. One press of **They match** on the machine that showed the code adds the other machine and gives it everything the account syncs: your servers and connections. Press it only when the other screen shows the same emoji. If the other screen is still waiting, or shows different emoji, someone else used the code: press **They do not match** and start again. Press **They match** on the new machine too; it shows the relay it is joining, and waits, with a countdown and a **Cancel** button, until the other one has pressed it. If you do not know that relay, or the emoji differ, press **They do not match**: something is between the two devices, so try again on a network you trust.
 5. On the machine that showed the code, give the new machine a name under **What is the other machine called?** before pressing **They match**. That name is permanent. Left empty, the device is listed by the start of its key.
 
 A link never joins by itself. It only fills in the form; you still press **Join** and compare the emoji.
@@ -67,10 +67,9 @@ Any device on the account can add the next one. There is no main device.
 
 Another device on your account can change where a saved credential is sent. OpsMaxx does not act on that kind of change until you confirm it on this device. That covers:
 
-- a CI/CD connection whose address, user name, vault entry, certificate settings or route changed, or that arrived new from another device,
+- a CI/CD connection whose address, user name, certificate settings or route changed, or that arrived new from another device,
 - a server or saved database whose address (or a database's jump host) changed, when this device holds a saved password or key for it,
-- a server or saved database that names a vault entry to sign in with, when that arrived new or changed and this device has no password of its own saved for it. The question names the entry,
-- a VPN profile whose connection settings changed, or that arrived new, when it uses a credential from the vault,
+- a VPN profile whose connection settings changed, or that arrived new,
 - a server moved to another workspace.
 
 Until you confirm, nothing running in the background uses that item on this device: CI/CD polling, monitoring, database size checks and AI agents skip it, and a VPN profile does not start when OpsMaxx opens. When you use it yourself (open a terminal, start the VPN, run a query), OpsMaxx asks once, says what changed and where it now points, and offers **Allow** or **Deny**. It cannot tell you which of your devices made the change. A server moved to another workspace keeps the AI access rules of its old workspace until you confirm the move, and if the two workspaces have different rules, AI agents get no access to it until then.
@@ -91,8 +90,6 @@ If two machines changed the same thing before syncing with each other, OpsMaxx k
 - **Keep both** appears when both versions are lists. It joins them, duplicates included, and shows the count first.
 - **Decide later** (or `Esc`) writes nothing. The question comes back the next time OpsMaxx opens, or straight away from **Review now** on Sync & devices. New conflicts found by a later sync are offered as soon as they arrive.
 
-The vault is encrypted, so its two versions cannot be shown side by side. Choose by when the set-aside copy was made and by which machine. Both are sealed inside the copy, so the relay cannot change them. Any device on your account could still name another as the maker, so treat the machine name as a hint. A copy set aside by OpsMaxx 0.59.0 has no such record: the time and machine shown are the relay's, marked **as reported by the relay, not checked**.
-
 Only copies set aside since the account's key last changed are offered. **Change the account key** (the step after removing a lost device) therefore drops every copy still waiting: OpsMaxx stops offering them, and the relay (addy 0.1.1 or later) deletes them. Decide on any waiting copies before you change the key. The relay also deletes a copy nobody has decided on after 90 days.
 
 ### 6. Recovery phrase
@@ -111,7 +108,7 @@ When it finishes it tells you how many devices are on the account. The screen st
 ### 7. Remove a device, or leave
 
 - **Remove** (on another device's row, then **Remove it**) takes that device off the account. Everything OpsMaxx stores on it is deleted the next time it opens and reaches the relay. A device kept offline never hears, and removing a device does not take back data it already has. For a lost or stolen machine, also use **Change the account key**: it needs your recovery phrase and re-seals everything under a new key. Afterwards, check that **Account fingerprint** shows the same words on each of your other devices: a relay could show the old device list to one of them, which would keep the removed machine in its view.
-- **Leave** (then **Leave the account**) on this device stops sync here and forgets the keys this device holds. Your servers, workspaces, tunnels and vault stay on this computer as they are. If your other devices still list this one afterwards, remove it from one of them. If this is the only device on the account, the recovery phrase is the only way back in.
+- **Leave** (then **Leave the account**) on this device stops sync here and forgets the keys this device holds. Your servers, workspaces and tunnels stay on this computer as they are. If your other devices still list this one afterwards, remove it from one of them. If this is the only device on the account, the recovery phrase is the only way back in.
 
 ## Verification
 

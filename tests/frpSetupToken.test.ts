@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VaultEntry } from '../src/shared/vault'
 
 // The one secret the guided tunnel setup collects.
 //
@@ -8,32 +7,23 @@ import type { VaultEntry } from '../src/shared/vault'
 // one to this profile's vault entry before starting" — which is a correct
 // instruction and the wrong place to meet it.
 //
-// The vault below is the real `vaultBridge` over a fake store rather than a
-// stub of the bridge, for the reason tests/vpnKeyStaging.test.ts gives: a test
-// that mocked the writing function and asserted it was not called would pass
-// just as happily if the code had found another way to write.
+// The store below is the real keychain record writer over a fake OS keychain
+// rather than a stub of the writer, for the reason tests/vpnKeyStaging.test.ts
+// gives: a test that mocked the writing function and asserted it was not
+// called would pass just as happily if the code had found another way to
+// write.
 
-let vaultEntries: VaultEntry[] = []
-let vaultUnlocked = true
+const secrets = new Map<string, string>()
+let keychainWritable = true
 
 vi.mock('../src/main/services/secrets', () => ({
-  getSecret: () => null,
-  setSecret: () => undefined
-}))
-
-vi.mock('../src/main/services/vault', () => ({
-  vaultStatus: () => ({ exists: true, unlocked: vaultUnlocked, stage: vaultUnlocked ? 'open' : 'locked', entryCount: vaultEntries.length }),
-  // The resolve path reads through `vaultEntriesForResolve`, which does not
-  // reset the human-idle timer and keeps working while the vault is secured.
-  // `null` is how the service says there is no key at all.
-  vaultEntriesForResolve: () => (vaultUnlocked ? vaultEntries : null),
-  vaultList: () =>
-    vaultUnlocked ? { ok: true, entries: vaultEntries } : { ok: false, error: 'Vault is locked.' },
-  vaultSave: (entries: VaultEntry[]) => {
-    if (!vaultUnlocked) return { ok: false, error: 'Vault is locked.' }
-    vaultEntries = entries
-    return { ok: true }
-  }
+  getSecret: (id: string) => secrets.get(id) ?? null,
+  setSecret: (id: string, value: string) => {
+    if (!keychainWritable) return false
+    secrets.set(id, value)
+    return true
+  },
+  deleteSecret: (id: string) => void secrets.delete(id)
 }))
 
 const { storeFrpToken } = await import('../src/main/services/vpn/frpSetup')
@@ -41,12 +31,15 @@ const { storeFrpToken } = await import('../src/main/services/vpn/frpSetup')
 const TOKEN = 'sp-frp-token-a3f9'
 
 beforeEach(() => {
-  vaultEntries = []
-  vaultUnlocked = true
+  secrets.clear()
+  keychainWritable = true
 })
 
+const storedRecords = (): { id: string; name: string; tags?: string[]; fields: { key: string; value: string }[] }[] =>
+  [...secrets.entries()].map(([id, raw]) => ({ ...(JSON.parse(raw) as object), id }) as never)
+
 describe('storing an frp server token', () => {
-  it('writes it to the vault and returns a ref, not the token', async () => {
+  it('writes it to the keychain and returns a ref, not the token', async () => {
     const result = await storeFrpToken({
       profileName: 'Tunnel server',
       workspaceId: 'ws-1',
@@ -55,19 +48,15 @@ describe('storing an frp server token', () => {
 
     expect(result.ok).toBe(true)
     expect(result.tokenRef?.field).toBe('token')
-    expect(result.tokenRef?.vaultEntryId).toBe(result.vaultEntryId)
+    expect(result.tokenRef?.secretId).toBe(result.secretId)
     // Nothing secret comes back out. The renderer holds the token for as long
     // as the form is open and then forgets it; the profile carries the ref.
     expect(JSON.stringify(result)).not.toContain(TOKEN)
 
-    expect(vaultEntries).toHaveLength(1)
-    expect(vaultEntries[0].name).toBe('Tunnel server')
-    expect(vaultEntries[0].kind).toBe('vpn')
-    expect(vaultEntries[0].tags).toEqual(['vpn', 'frp'])
-    // `token` maps onto the password slot, which is what the vault UI renders,
-    // so the credential is recognisable there rather than being a nameless
-    // custom field.
-    expect(vaultEntries[0].password).toBe(TOKEN)
+    expect(storedRecords()).toHaveLength(1)
+    expect(storedRecords()[0].name).toBe('Tunnel server')
+    expect(storedRecords()[0].tags).toEqual(['vpn', 'frp'])
+    expect(storedRecords()[0].fields.find((f) => f.key === 'token')?.value).toBe(TOKEN)
   })
 
   it('releases the entry it replaces, and only after the new one is written', async () => {
@@ -80,12 +69,12 @@ describe('storing an frp server token', () => {
       profileName: 'Tunnel server',
       workspaceId: 'ws-1',
       token: 'sp-frp-token-rotated',
-      replaces: first.vaultEntryId
+      replaces: first.secretId
     })
 
     expect(second.ok).toBe(true)
-    expect(vaultEntries.map((e) => e.id)).toEqual([second.vaultEntryId])
-    expect(vaultEntries[0].password).toBe('sp-frp-token-rotated')
+    expect([...secrets.keys()]).toEqual([second.secretId])
+    expect(storedRecords()[0].fields.find((f) => f.key === 'token')?.value).toBe('sp-frp-token-rotated')
   })
 
   it('does not release the old token when the rotation is refused', async () => {
@@ -103,26 +92,24 @@ describe('storing an frp server token', () => {
       profileName: 'Tunnel server',
       workspaceId: 'ws-1',
       token: '',
-      replaces: first.vaultEntryId
+      replaces: first.secretId
     })
 
     expect(refused.ok).toBe(false)
-    expect(vaultEntries.map((e) => e.id)).toEqual([first.vaultEntryId])
-    expect(vaultEntries[0].password).toBe(TOKEN)
+    expect([...secrets.keys()]).toEqual([first.secretId])
+    expect(storedRecords()[0].fields.find((f) => f.key === 'token')?.value).toBe(TOKEN)
   })
 
-  it('asks for an unlock rather than reporting an error the user cannot act on', async () => {
-    vaultUnlocked = false
+  it('says the OS keychain refused the write rather than reporting a bare error', async () => {
+    keychainWritable = false
     const result = await storeFrpToken({
       profileName: 'Tunnel server',
       workspaceId: 'ws-1',
       token: TOKEN
     })
     expect(result.ok).toBe(false)
-    expect(result.errorCode).toBe('vault-locked')
-    expect(result.error).toBe(
-      'Unlock the vault before saving this token — this is where it will be stored.'
-    )
+    expect(result.errorCode).toBe('internal')
+    expect(result.error).toContain('credential store refused')
   })
 
   it('refuses an empty token and writes nothing', async () => {
@@ -133,6 +120,6 @@ describe('storing an frp server token', () => {
     })
     expect(result.ok).toBe(false)
     expect(result.error).toBe('No token was supplied.')
-    expect(vaultEntries).toEqual([])
+    expect(secrets.size).toBe(0)
   })
 })

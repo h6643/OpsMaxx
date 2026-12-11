@@ -3,7 +3,6 @@ import { Field, Modal } from '../common/Modal'
 import { useWorkspaceServers, useWorkspaceVpns, useApp } from '../../store/app'
 import { clsx } from '../../lib/format'
 import { maskToken } from '../../../../shared/tokenDisplay'
-import { withoutVaultMarker } from '../../lib/withVaultUnlock'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
 import type { MessageKey } from '../../../../shared/i18n'
@@ -30,10 +29,8 @@ import type { CicdBridge, CicdConnection, CicdProvider, CicdRoute } from '../../
  * more access than they wanted to.
  *
  * THIS COMPONENT NEVER STORES THE TOKEN. It hands it to `onSave` alongside the
- * connection and forgets it; `CicdConnection.vaultEntryId` is filled in by
- * whoever writes the vault entry. This module is forbidden from importing
- * `store/vault` or the `vault`/`secrets` bridge namespaces
- * (`MODULE_FORBIDDEN_IMPORTS`), which is the mechanical half of the same rule.
+ * connection and forgets it; the caller writes it to the operating system's
+ * credential store.
  */
 
 interface Scope {
@@ -207,8 +204,8 @@ export function CicdConnectModal({
   // Saving has its own two states because it can fail, and used to fail in
   // silence: the confirm handler was `.then(onClose)` with no `.catch`, so a
   // rejected save left the button pressed, the modal open and nothing said. The
-  // most likely rejection is the most invisible one -- a locked vault, which
-  // `createSecret` refuses by design.
+  // most likely rejection is the operating system credential store refusing
+  // the write.
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -247,9 +244,6 @@ export function CicdConnectModal({
     provider,
     baseUrl: trimSlash(baseUrl),
     username: def.needsUsername ? username.trim() : undefined,
-    // Filled in by whoever writes the vault entry. Empty here is the honest
-    // value: this component has not stored anything.
-    vaultEntryId: editing?.vaultEntryId ?? '',
     route,
     caPem: editing?.caPem,
     insecureTls: insecureTls ? true : undefined,
@@ -322,9 +316,7 @@ export function CicdConnectModal({
               // Only on the failure path: the success path has unmounted this
               // component, and setting state there is a warning about nothing.
               setSaving(false)
-              // The marker is how the renderer recognises a locked vault
-              // without matching an English sentence. Nobody should read it.
-              setSaveError(withoutVaultMarker(err instanceof Error ? err.message : String(err)))
+              setSaveError(err instanceof Error ? err.message : String(err))
             })
         }
       }}

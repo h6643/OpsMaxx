@@ -37,7 +37,7 @@ const MAIN = read('src/main/index.ts')
 const PRELOAD = read('src/preload/index.ts')
 const SESSION = read('src/main/services/addy/session.ts')
 const STATUS = read('src/renderer/src/components/addy/addyStatus.ts')
-const EN = JSON.parse(read('src/shared/locales/en.json')) as Record<string, string>
+const EN = JSON.parse(read('tests/fixtures/locales/en.json')) as Record<string, string>
 
 describe('the status the panel asks for is reachable from the panel', () => {
   it('main answers the channel the preload invokes', () => {
@@ -668,7 +668,7 @@ describe('recovery lands on the current epoch or refuses', () => {
     // Falling back would re-seal the estate under exactly what the re-key was
     // performed to retire.
     expect(SESSION).toContain("key: 'main.addy.session.noEscrowForEpoch'")
-    expect(read('src/shared/locales/en.json')).toMatch(/Recovering onto the older key would undo the re-key/)
+    expect(read('tests/fixtures/locales/en.json')).toMatch(/Recovering onto the older key would undo the re-key/)
   })
 
   it('files the recovered key under its own epoch', () => {

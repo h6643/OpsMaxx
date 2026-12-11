@@ -15,7 +15,7 @@ docgov:
 > Development Guide. Written for its reader, not for the architecture. Link depth rather than embedding it. Keep it under 500 lines; 800 triggers review.
 
 The screenshots on opsmaxx.dev come from a development build running against an
-invented estate: fifteen servers, three workspaces, a vault, an AI audit log and
+invented estate: fifteen servers, three workspaces, an AI audit log and
 a pending approval. No network is used. Every SSH connection is answered by a
 fake client, and the app's own parsers turn those answers into what the screens
 show, so each shot is the real renderer drawing real (invented) data.
@@ -25,7 +25,7 @@ show, so each shot is the real renderer drawing real (invented) data.
 - A development checkout with `npm install` done. The demo is not in any
   release: a production build does not contain it, and a packaged app ignores
   the variables below.
-- macOS may ask for keychain access the first time. Seeding writes the vault and
+- macOS may ask for keychain access the first time. Seeding writes the
   the audit chain's head through the OS secure store, as a real install does.
 
 ## Setup
@@ -34,7 +34,7 @@ Nothing to set up. `scripts/demo.mjs` wipes and re-seeds a profile in the OS
 temp directory on every run, so a shot never depends on what the last run left.
 
 The profile is **never** the real one. A development run shares its data
-directory with an installed OpsMaxx, and seeding writes the data file, the vault
+directory with an installed OpsMaxx, and seeding writes the data file
 and the audit log, so `src/main/demoGuard.ts` refuses the real path and
 `src/main/demo/index.ts` checks that every file resolved inside the demo profile
 before it writes anything.
@@ -58,7 +58,7 @@ shot is 1800×909, the site's 99:50 frame. The walk, and which screen each file
 is, lives in `src/main/demo/shots.ts`. The site turns them into its webp
 variants with its own `scripts/shots.mjs`.
 
-The locked workspace and the vault use the password `demo-password`.
+The locked workspace uses the password `demo-password`.
 
 Where things live, in `src/main/demo/`:
 

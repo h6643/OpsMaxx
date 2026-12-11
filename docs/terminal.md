@@ -175,9 +175,10 @@ sets the gap — **1**, **2** (default), **5** or **15 minutes** — measured fr
 the end of one pass to the start of the next, so a slow estate slows the cadence
 instead of stacking overlapping checks on top of each other.
 
-It needs the **vault unlocked**, since it has to resolve a credential per server.
-While the vault is locked, checking **pauses rather than failing** — retrying into
-a locked vault would produce an error loop and an audit entry per attempt.
+It needs a readable **stored credential** for each server. Servers whose
+credential is unavailable are skipped rather than failing every interval; if no
+server has one, checking waits instead of producing an error loop and an audit
+entry per attempt.
 
 Because "switched on" and "actually running" are not the same thing, the setting
 shows what the sampler is really doing, refreshed while the pane is open:
@@ -185,7 +186,7 @@ shows what the sampler is really doing, refreshed while the pane is open:
 | Line | What it means |
 |---|---|
 | `Running · 12 servers · last pass 4s ago, took 8s` | Working. `took` is the number to watch: if a pass takes longer than your interval, the interval is not realistic for your estate |
-| `Paused — the vault is locked.` | Nothing is being checked until you unlock it |
+| `Paused — credentials are unavailable.` | Nothing is being checked until a stored credential can be read |
 | `Nothing to check` | No server in this workspace can be sampled |
 | `Switched on, but nothing is scheduled` | The loop has stopped. Toggle it off and on to restart it |
 

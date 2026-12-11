@@ -58,8 +58,8 @@ export type CicdRoute =
  * Workspace-scoped, not server-scoped: a connection is its own entity and does
  * not require an SSH server to exist. `github.com` has no server to attach to.
  *
- * NO SECRET LIVES HERE. `vaultEntryId` is a pointer; main merges the token at
- * request time through `credentialResolver`, exactly as SSH and databases do.
+ * NO SECRET LIVES HERE. The token is kept in the OS keychain under an id
+ * derived from the connection, and main merges it at request time.
  * This record is persisted into `opsmaxx-data.json`, which SECURITY.md
  * documents as plaintext containing no credentials, and that has to stay true.
  */
@@ -81,8 +81,6 @@ export interface CicdConnection {
   baseUrl: string
   /** Jenkins authenticates as a user; the other two carry identity in the token. */
   username?: string
-  /** Pointer into the vault. Never a token. */
-  vaultEntryId: string
   route: CicdRoute
   /** PEM for an internal CA. The alternative is `insecureTls`, which is worse. */
   caPem?: string
@@ -640,8 +638,8 @@ export interface CicdBridge {
    * Tell main the saved connections changed.
    *
    * Carries NOTHING. Main re-reads the file it already persists and discovers
-   * each account's pipelines itself. The renderer naming a `vaultEntryId` and a
-   * `baseUrl` would be naming which stored credential goes to which host, which
+   * each account's pipelines itself. The renderer naming a keychain secret and
+   * a `baseUrl` would be naming which credential goes to which host, which
    * is the power `shared/httpClient.ts` refuses for SSH in the same words.
    */
   configure(): Promise<void>
@@ -659,13 +657,12 @@ export interface CicdBridge {
     attempt?: number
   ): Promise<{ run: unknown; steps: unknown[] }>
   /**
-   * Store a token, get back the id that points at it.
+   * Store a connection's token in this machine's keychain.
    *
-   * The one call that carries a secret toward main. The connect modal is where
-   * a token briefly exists in the renderer; this is where it stops existing
-   * there. Nothing hands it back.
+   * The connect modal is where a token briefly exists in the renderer; this is
+   * where it stops existing there. Nothing hands it back.
    */
-  createSecret(label: string, token: string): Promise<string>
+  setToken(connectionId: string, token: string): Promise<{ ok: boolean; error?: string }>
   /** Dial a connection without saving it. Verify in the connect modal. */
   verify(
     connection: CicdConnection,
@@ -722,8 +719,8 @@ export interface CicdBridge {
   cancelQueueItem(connectionId: string, itemId: number): Promise<CicdTriggerResult>
   cancel(connectionId: string, pipelineRef: string, runId: string): Promise<CicdTriggerResult>
   rerun(connectionId: string, pipelineRef: string, runId: string): Promise<CicdTriggerResult>
-  /** Drop a vault entry a deleted connection owned. See releaseCicdSecrets. */
-  deleteSecrets(vaultEntryId: string): Promise<void>
+  /** Drop the keychain token a deleted connection owned. */
+  deleteSecrets(connectionId: string): Promise<void>
   /** Push updates. Returns its own unsubscribe, like every other namespace here. */
   onState(handler: (state: CicdPanelState) => void): () => void
 }

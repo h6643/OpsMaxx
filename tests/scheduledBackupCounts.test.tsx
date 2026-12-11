@@ -135,7 +135,7 @@ describe('a manual export still says it was an export', () => {
 
   it('reads differently depending on which one it was', () => {
     const panel = SRC('src/renderer/src/components/settings/BackupPanel.tsx')
-    const en = JSON.parse(SRC('src/shared/locales/en.json')) as Record<string, string>
+    const en = JSON.parse(SRC('tests/fixtures/locales/en.json')) as Record<string, string>
     expect(en['settings.backupPanel.status.lastBackedUpTo']).toBe('Last backed up {{when}} to {{to}}.')
     expect(en['settings.backupPanel.status.lastExported']).toBe('Last exported {{when}}.')
     expect(panel).toMatch(
@@ -149,7 +149,7 @@ describe('the nag points somewhere useful', () => {
   // "Make one by hand" was the only advice on offer, to a user whose complaint
   // is having to make one by hand.
   it('mentions the schedule as the way out', () => {
-    const en = JSON.parse(SRC('src/shared/locales/en.json')) as Record<string, string>
+    const en = JSON.parse(SRC('tests/fixtures/locales/en.json')) as Record<string, string>
     expect(en['settings.backupPanel.status.dirtyDesc']).toMatch(
       /set up a destination below to have one written on a schedule/
     )

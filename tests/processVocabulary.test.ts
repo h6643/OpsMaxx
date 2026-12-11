@@ -69,12 +69,12 @@ describe('a secret never becomes a stored literal', () => {
     }
   })
 
-  it('lets the same name through as a VAULT REFERENCE, which is the alternative', () => {
+  it('lets the same name through as a SECRET REFERENCE, which is the alternative', () => {
     expect(
       processDraftProblem(
         draft({
           env: [
-            { key: 'DATABASE_PASSWORD', kind: 'vault', vaultEntryId: 'v-9', slot: 'password' }
+            { key: 'DATABASE_PASSWORD', kind: 'secret', secretId: 'v-9', slot: 'password' }
           ]
         })
       )
@@ -95,18 +95,18 @@ describe('a secret never becomes a stored literal', () => {
     expect(p?.env).toEqual([{ key: 'NODE_ENV', kind: 'literal', value: 'production' }])
   })
 
-  it('never puts an environment VALUE on the wire, vault or literal', () => {
+  it('never puts an environment VALUE on the wire, secret or literal', () => {
     const view = toProcessView(
       stored({
         env: [
           { key: 'NODE_ENV', kind: 'literal', value: 'production' },
-          { key: 'DATABASE_PASSWORD', kind: 'vault', vaultEntryId: 'v-9', slot: 'password' }
+          { key: 'DATABASE_PASSWORD', kind: 'secret', secretId: 'v-9', slot: 'password' }
         ]
       })
     )
     expect(view.env).toEqual([
       { key: 'NODE_ENV', source: 'literal' },
-      { key: 'DATABASE_PASSWORD', source: 'vault', vaultEntryId: 'v-9', slot: 'password' }
+      { key: 'DATABASE_PASSWORD', source: 'secret', secretId: 'v-9', slot: 'password' }
     ])
     // Belt and braces: the serialised view must not contain the string at all,
     // under any key a future field might add.

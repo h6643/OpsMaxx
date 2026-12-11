@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import {
-  englishT,
+  sourceT,
   loadTranslator,
   parseLanguagePref,
   resolveLocale,
@@ -13,10 +13,9 @@ import {
 // has to work from lib/ and store/ code that is not a component, and a
 // component re-renders on a change through `useT()`.
 
-let locale: Locale = 'en'
-let current: Translate = englishT
-let system: readonly string[] = []
-let wanted: Locale = 'en'
+let locale: Locale = 'zh-CN'
+let current: Translate = sourceT
+let wanted: Locale = 'zh-CN'
 const listeners = new Set<() => void>()
 
 /** Translate outside a component. Inside one, use `useT()` so a language
@@ -48,21 +47,21 @@ async function setLocale(next: Locale): Promise<void> {
   listeners.forEach((l) => l())
 }
 
-/** Before the first render: main says which language, so the first frame is
- *  already in it. Never throws — at worst the app starts in English. */
+/** Before the first render: load the pack so the first frame is already
+ *  translated. Never throws — at worst the app starts on the source strings,
+ *  which are the same words. */
 export async function bootLocale(): Promise<void> {
   try {
     const boot = await window.opsmaxx.i18n.boot()
-    system = boot.system
     await setLocale(boot.locale)
   } catch {
-    // English it is.
+    // sourceT it is.
   }
 }
 
 /** Follow the setting. Called whenever `settings.language` changes. */
 export function applyLanguage(pref: unknown): Promise<void> {
-  return setLocale(resolveLocale(parseLanguagePref(pref), system))
+  return setLocale(resolveLocale(parseLanguagePref(pref)))
 }
 
 // The screenshot demo (src/main/demo/capture.ts) switches language in place

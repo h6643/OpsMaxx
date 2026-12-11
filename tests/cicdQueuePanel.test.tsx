@@ -20,7 +20,6 @@ const CONN: CicdConnection = {
   name: 'Jenkins',
   provider: 'jenkins',
   baseUrl: 'https://ci.example.com',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true
 }

@@ -24,7 +24,6 @@ const COLLECTION_NAMES: Record<string, MessageKey> = {
   monitorGroups: 'addy.collections.monitorGroups',
   servers: 'addy.collections.servers',
   tunnels: 'addy.collections.tunnels',
-  vault: 'addy.collections.vault',
   vpns: 'addy.collections.vpns',
   workspaces: 'addy.collections.workspaces'
 }

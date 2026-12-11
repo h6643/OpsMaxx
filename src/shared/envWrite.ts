@@ -57,7 +57,7 @@
 // passwords. Double quotes with all three escapes can carry everything, and
 // that is what `escapeEnvValue` emits: `\` first, then `"`, then `$`.
 
-import { englishT } from './i18n'
+import { sourceT } from './i18n'
 
 /** `.env` names as compose accepts them. The leading digit is excluded because
  *  a POSIX environment variable may not start with one. */
@@ -167,4 +167,4 @@ export function applyEnvWrite(fileText: string, plan: EnvWritePlan, value: strin
 /** The sentence the UI puts on screen. The operator is choosing a vault entry
  *  for a name whose current value this app has never read, and saying so is the
  *  difference between a deliberate trade and a missing feature. */
-export const ENV_WRITE_DISCLOSURE = englishT('shared.envWrite.disclosure')
+export const ENV_WRITE_DISCLOSURE = sourceT('shared.envWrite.disclosure')

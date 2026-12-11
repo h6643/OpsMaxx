@@ -117,7 +117,7 @@
 // which holds it out of the bridge by import closure, by vocabulary and by
 // literal symbol name.
 
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 
 // --------------------------------------------------------------------- caps
 
@@ -199,19 +199,19 @@ export type ProcessReadiness =
 /**
  * One environment variable.
  *
- * A literal, or a reference to a vault entry resolved at start time and never
+ * A literal, or a reference to a keychain secret resolved at start time and never
  * stored. The split is the same one `CredProxyRule` makes and for the same
  * reason: the value is fetched when it is needed, lives as long as the spawn,
- * and nothing here holds a copy of it after the vault re-locks.
+ * and nothing here holds a copy of it afterwards.
  *
  * A literal whose KEY looks like a secret is refused — see
  * `PROCESS_SECRET_KEY_RX`. There is no setting that allows it.
  */
 export type ProcessEnvVar =
   | { key: string; kind: 'literal'; value: string }
-  | { key: string; kind: 'vault'; vaultEntryId: string; slot: ProcessEnvSlot; fieldKey?: string }
+  | { key: string; kind: 'secret'; secretId: string; slot: ProcessEnvSlot; fieldKey?: string }
 
-/** Which slot of a vault entry holds the value. Mirrors `CredProxySlot`. */
+/** Which slot of a keychain record holds the value. Mirrors `CredProxySlot`. */
 export type ProcessEnvSlot = 'password' | 'privateKey' | 'username' | 'field'
 
 /** A process as it is stored. */
@@ -220,8 +220,8 @@ export interface ManagedProcess {
   name: string
   command: string
   /** Never a secret. `ps` is world-readable, so a value put here is a value
-   *  published to every account on this machine — which is why there is no
-   *  vault reference in this list and never will be. Secrets go in `env`. */
+ *  published to every account on this machine — which is why there is no
+ *  secret reference in this list and never will be. Secrets go in `env`. */
   args: string[]
   cwd: string
   env: ProcessEnvVar[]
@@ -252,10 +252,10 @@ export interface ManagedProcessView {
 
 export interface ProcessEnvKeyView {
   key: string
-  source: 'literal' | 'vault'
-  /** Present for a vault reference, so the panel can say which entry. Never
+  source: 'literal' | 'secret'
+  /** Present for a secret reference, so the panel can say which record. Never
    *  the value in it. */
-  vaultEntryId?: string
+  secretId?: string
   slot?: ProcessEnvSlot
   fieldKey?: string
 }
@@ -325,13 +325,13 @@ export interface ProcessDraft {
  *
  * The point is not that a clever name defeats it. The point is that the
  * ordinary path — the one a person takes without thinking about it — ends at
- * the vault rather than at a JSON file, and that the alternative is one click
+ * the keychain rather than at a JSON file, and that the alternative is one click
  * away rather than a feature request.
  */
 export const PROCESS_SECRET_KEY_RX =
   /(PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIAL|ACCESS_?KEY)/i
 
-export const PROCESS_SECRET_LITERAL_REFUSAL = englishT('shared.processes.secretLiteral')
+export const PROCESS_SECRET_LITERAL_REFUSAL = sourceT('shared.processes.secretLiteral')
 
 /**
  * The supervisor's error codes, in this feature's words.
@@ -367,18 +367,18 @@ function sanitiseEnvVar(raw: unknown): ProcessEnvVar | null {
   // POSIX names, plus the leading-digit rule. A key that needs a quote is a key
   // that would be passed to a shell somewhere, and nothing here has a shell.
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return null
-  if (r.kind === 'vault') {
-    const vaultEntryId = trimmed(r.vaultEntryId, 200)
+  if (r.kind === 'secret') {
+    const secretId = trimmed(r.secretId, 200)
     const slot = r.slot
-    if (!vaultEntryId) return null
+    if (!secretId) return null
     if (slot !== 'password' && slot !== 'privateKey' && slot !== 'username' && slot !== 'field') {
       return null
     }
     const fieldKey = trimmed(r.fieldKey, PROCESS_ENV_KEY_MAX)
     if (slot === 'field' && !fieldKey) return null
     return slot === 'field'
-      ? { key, kind: 'vault', vaultEntryId, slot, fieldKey }
-      : { key, kind: 'vault', vaultEntryId, slot }
+      ? { key, kind: 'secret', secretId, slot, fieldKey }
+      : { key, kind: 'secret', secretId, slot }
   }
   if (r.kind !== 'literal') return null
   // The refusal, applied on the way IN as well as at creation: a file edited by
@@ -488,11 +488,11 @@ export function toProcessView(p: ManagedProcess): ManagedProcessView {
     args: [...p.args],
     cwd: p.cwd,
     env: p.env.map((e) =>
-      e.kind === 'vault'
+      e.kind === 'secret'
         ? {
             key: e.key,
-            source: 'vault' as const,
-            vaultEntryId: e.vaultEntryId,
+            source: 'secret' as const,
+            secretId: e.secretId,
             slot: e.slot,
             ...(e.fieldKey ? { fieldKey: e.fieldKey } : {})
           }

@@ -32,7 +32,7 @@
 // is wrong, and only the second question separates them.
 
 import { resolveBinary } from './docker'
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 
 export const USER_UNIT_MARKERS = {
   linger: '===OPSMAXX-LINGER===',
@@ -149,7 +149,7 @@ export function parseUserUnits(output: string, exitCode: number | null): UserUni
   const linger = parseLinger(lingerPart)
 
   if (/no systemctl/i.test(text) || /command not found/i.test(unitsPart)) {
-    return { status: 'no-tool', linger, units: [], detail: englishT('shared.userUnits.noSystemctl') }
+    return { status: 'no-tool', linger, units: [], detail: sourceT('shared.userUnits.noSystemctl') }
   }
   if (NOT_SYSTEMD.some((re) => re.test(unitsPart))) {
     return {

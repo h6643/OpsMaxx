@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, Check, Copy, KeyRound } from 'lucide-react'
 import { useApp } from '../../store/app'
-import { useVault } from '../../store/vault'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import { toast } from '../../store/toast'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
@@ -23,11 +21,6 @@ export function AgentPanel(): React.JSX.Element {
   const [status, setStatus] = useState<AgentStatus>({ running: false, identities: 0 })
   const [keys, setKeys] = useState<AgentIdentity[]>([])
   const [copied, setCopied] = useState(false)
-  // `unlocked` is true in both `open` and `secured`, which is the right
-  // question here: the agent resolves through `vaultEntriesForResolve`, so it
-  // keeps working while secured and only goes inert on a full lock.
-  const vaultLocked = useVault((s) => s.exists === true && !s.unlocked)
-
   const refresh = useCallback(async () => {
     const bridge = window.opsmaxx?.sshAgent
     if (!bridge) return
@@ -107,25 +100,9 @@ export function AgentPanel(): React.JSX.Element {
         <div className="setting-label">
           <KeyRound size={14} aria-hidden /> {t('sshAgent.panel.keysLabel')}
         </div>
-        {/* A LOCKED VAULT IS NOT AN EMPTY ONE.
-            `identities()` reads through `vaultEntriesForResolve`, which
-            answers nothing while the vault is locked — so every key vanished
-            from this list and the panel said "No SSH keys in the vault yet",
-            telling the user to add keys they already have. The agent is inert
-            at the same time: `canSign()` refuses every signature, so `git
-            push` silently falls back to ~/.ssh and the feature looks broken.
-            Nothing here said the vault was the reason. */}
-        {keys.length === 0 &&
-          (vaultLocked ? (
-            <div className="row" style={{ gap: 'var(--sp-2)', alignItems: 'center' }}>
-              <div className="setting-desc grow">{t('sshAgent.panel.locked')}</div>
-              <UnlockVaultButton reason={t('sshAgent.panel.unlockReason')} />
-            </div>
-          ) : (
-            <div className="setting-desc">{t('sshAgent.panel.noKeys')}</div>
-          ))}
+        {keys.length === 0 && <div className="setting-desc">{t('sshAgent.panel.noKeys')}</div>}
         {usable.map((k) => (
-          <div key={k.entryId} className="agent-panel-key">
+          <div key={k.keyId} className="agent-panel-key">
             <span>{k.name}</span>
             {/* The fingerprint, so the user can check it against what they see
                 on a server rather than taking our word for which key it is. */}
@@ -133,7 +110,7 @@ export function AgentPanel(): React.JSX.Element {
           </div>
         ))}
         {broken.map((k) => (
-          <div key={k.entryId} className="agent-panel-key agent-panel-key-broken">
+          <div key={k.keyId} className="agent-panel-key agent-panel-key-broken">
             <span>{k.name}</span>
             {/* Shown rather than dropped. A key that silently vanishes is a
                 support ticket; one that says why is fixed in ten seconds. */}
@@ -179,17 +156,6 @@ export function AgentPanel(): React.JSX.Element {
             </select>
           </label>
 
-          <label className="setting-row">
-            <div>
-              <div className="setting-label">{t('sshAgent.panel.requireOpenLabel')}</div>
-              <div className="setting-desc">{t('sshAgent.panel.requireOpenDesc')}</div>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.requireOpenVault}
-              onChange={(e) => void apply({ requireOpenVault: e.target.checked })}
-            />
-          </label>
         </>
       )}
     </div>

@@ -337,7 +337,7 @@ function makeSpec(over: Partial<WireGuardSpec> = {}): WireGuardSpec {
   return {
     kind: 'wireguard',
     mode: 'userspace',
-    privateKeyRef: { vaultEntryId: 'v1', field: 'privateKey' },
+    privateKeyRef: { secretId: 'v1', field: 'privateKey' },
     addresses: [`${CLIENT_IP}/32`],
     dns: [],
     mtu: 1420,

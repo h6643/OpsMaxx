@@ -8,17 +8,20 @@ import {
   type AgentStatus,
   type SshAgentSettings
 } from '../../../shared/sshAgentHost'
-import { vaultEntriesForResolve, vaultStatus } from '../vault'
 import { loadKeys } from './agent'
 import { DefaultSigningPolicy, type ApprovalRequester, type SigningPolicy } from './policy'
 import { listen, type RunningListener } from './listener'
+import { loadData } from '../store'
+import { getSecret } from '../secrets'
+import { readKeyMaterialAt } from '../sshKeys'
 
 /**
  * The agent as the app runs it.
  *
- * Holds three things the layers below deliberately do not: the vault, the
- * renderer, and the settings. Each of those is a reason the core could not be
- * tested without an Electron app, which is why none of them is down there.
+ * Holds three things the layers below deliberately do not: the stored server
+ * keys, the renderer, and the settings. Each of those is a reason the core
+ * could not be tested without an Electron app, which is why none of them is
+ * down there.
  */
 
 /** How long an approval prompt waits before it refuses on its own.
@@ -89,6 +92,48 @@ export class SshAgentService {
     this.policy = new DefaultSigningPolicy(this.requester, () => this.settings)
   }
 
+  private keys(): ReturnType<typeof loadKeys> {
+    const data = loadData() as { servers?: unknown } | null
+    const servers = Array.isArray(data?.servers) ? data.servers : []
+    const stored: {
+      id: string
+      name: string
+      privateKey: string
+      passphrase?: string
+    }[] = []
+    const seen = new Set<string>()
+    for (const value of servers) {
+      if (!value || typeof value !== 'object') continue
+      const server = value as { id?: unknown; name?: unknown }
+      if (typeof server.id !== 'string' || server.id === '') continue
+      const raw = getSecret(server.id)
+      if (!raw) continue
+      let blob: { privateKey?: unknown; keyPath?: unknown; passphrase?: unknown }
+      try {
+        blob = JSON.parse(raw) as typeof blob
+      } catch {
+        continue
+      }
+      const material =
+        typeof blob.privateKey === 'string' && blob.privateKey !== ''
+          ? blob.privateKey
+          : typeof blob.keyPath === 'string' && blob.keyPath !== ''
+            ? readKeyMaterialAt(blob.keyPath)
+            : null
+      if (!material) continue
+      const fingerprint = material.length > 0 ? material : ''
+      if (seen.has(fingerprint)) continue
+      seen.add(fingerprint)
+      stored.push({
+        id: server.id,
+        name: typeof server.name === 'string' && server.name !== '' ? server.name : server.id,
+        privateKey: material,
+        ...(typeof blob.passphrase === 'string' ? { passphrase: blob.passphrase } : {})
+      })
+    }
+    return loadKeys(stored)
+  }
+
   /** Keys as the UI sees them, INCLUDING the ones that will not parse.
    *
    *  The wire protocol filters those out -- they cannot be signed with -- but
@@ -96,24 +141,17 @@ export class SshAgentService {
    *  and one shown with "the passphrase does not open this key" is fixed in
    *  ten seconds. */
   identities(): AgentIdentity[] {
-    const entries = vaultEntriesForResolve()
-    if (!entries) return []
-    return loadKeys(entries).map((k) => k.identity)
+    return this.keys().map((k) => k.identity)
   }
 
   /**
    * Whether a signature may happen at all, before any prompt.
    *
-   * `locked` is an absolute no: there is no key material to sign with.
-   * `secured` is the user's choice -- a background sweep resolving a
-   * credential is the app doing what it was told, and a signature is something
-   * else asking the app to authenticate as the user, so somebody who wants the
-   * agent inert the moment they walk away sets `requireOpenVault`.
+   * The keys are always readable from this machine's keychain. A future
+   * session-lock hook can return false here without changing the protocol.
    */
   private canSign(): boolean {
-    const status = vaultStatus()
-    if (!status.unlocked) return false
-    return this.settings.requireOpenVault ? status.stage === 'open' : true
+    return true
   }
 
   async start(settings: SshAgentSettings): Promise<AgentStatus> {
@@ -128,8 +166,7 @@ export class SshAgentService {
       this.listener = await listen({
         deps: {
           keys: () => {
-            const entries = vaultEntriesForResolve()
-            return entries ? loadKeys(entries) : []
+            return this.keys()
           },
           policy: () => this.policy,
           canSign: () => this.canSign(),
@@ -163,10 +200,10 @@ export class SshAgentService {
     await held?.close()
   }
 
-  /** The vault locked. Every remembered approval goes with it: carrying one
-   *  across a lock would leave a key usable after the user deliberately shut
-   *  the thing that holds it. */
-  onVaultLocked(): void {
+  /** The sensitive application session locked. Every remembered approval goes
+   *  with it: carrying one across a lock would leave a key usable after the
+   *  user deliberately shut the session. */
+  onSessionLocked(): void {
     this.policy.forgetAll()
     for (const p of this.requester.pending.values()) p.settle({ allow: false })
   }

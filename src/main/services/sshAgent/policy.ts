@@ -16,7 +16,7 @@ import type {
  *
  * THE RULE THIS FILE EXISTS TO HOLD: a sign request always reaches the policy,
  * and the policy's default answer is to ask. Every relaxation -- remember this
- * key for fifteen minutes, remember it until the vault locks -- is a decision
+ * key for fifteen minutes, remember it until the session locks -- is a decision
  * the user made in the renderer and that this layer then honours. It is never
  * a default, never inferred from how recently they were at the keyboard, and
  * never skipped because a previous request looked similar.
@@ -53,7 +53,7 @@ export interface SignAttempt {
 export interface SigningPolicy {
   /** True when this signature may go ahead. */
   allow(attempt: SignAttempt): Promise<boolean>
-  /** Forget every remembered approval. Called when the vault locks. */
+  /** Forget every remembered approval. Called when the session locks. */
   forgetAll(): void
 }
 
@@ -87,7 +87,7 @@ export class DefaultSigningPolicy implements SigningPolicy {
   ) {}
 
   async allow(attempt: SignAttempt): Promise<boolean> {
-    const key = attempt.identity.entryId
+    const key = attempt.identity.keyId
     const settings = this.settings()
     const held = this.remembered.get(key)
 
@@ -144,17 +144,16 @@ export class DefaultSigningPolicy implements SigningPolicy {
   }
 
   forgetAll(): void {
-    // Including the `refusing` entries. The vault locking is the end of the
-    // session in every sense, and carrying a refusal across it would leave a
-    // key inert after an unlock for a reason nobody could see.
+    // Including the `refusing` entries. A session lock is the end of the
+    // approval lifetime, and carrying a refusal across it would leave a key
+    // inert for a reason nobody could see.
     this.remembered.clear()
   }
 }
 
 /**
  * A policy that refuses everything, for when the agent must not sign at all --
- * the vault is locked, or it is `secured` and the user asked for that to be
- * enough to stop it.
+ * the application session does not permit signing.
  *
  * A separate object rather than a flag inside the default policy, so the
  * refusal cannot be reached by any code path that thinks it has an approval.

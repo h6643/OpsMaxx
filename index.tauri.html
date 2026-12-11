@@ -1,8 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Suppresses WebView2's automatic /favicon.ico request, which 404s against
+      the dev server and again against the bundled assets: neither tree has one.
+      The window's own icon comes from tauri.conf.json's bundle icon, so a page
+      favicon would only ever be a second, invisible copy of it.
+    -->
+    <link rel="icon" href="data:," />
     <title>OpsMaxx</title>
   </head>
   <body>

@@ -93,17 +93,18 @@ describe('what it will not do', () => {
 
   // A loop that errors every interval forever is noise that trains people to
   // ignore it.
-  it('stops rather than retrying while the vault is locked', () => {
+  it('stops rather than retrying while no credential is available', () => {
     const h = harness()
     h.setUnlocked(false)
     h.sampler.configure(cfg())
     expect(h.pending()).toBe(false)
-    expect(h.sampler.status().idleReason).toBe('vault-locked')
+    expect(h.sampler.status().idleReason).toBe('credential-unavailable')
   })
 
-  // The vault can lock while a timer is pending. A sweep that ran anyway would
-  // fail on every target and write nothing while looking like it worked.
-  it('re-checks the lock when the timer fires, not only when it was set', async () => {
+  // A credential can disappear while a timer is pending. A sweep that ran
+  // anyway would fail on every target and write nothing while looking like it
+  // worked.
+  it('re-checks credential availability when the timer fires, not only when it was set', async () => {
     const h = harness()
     h.sampler.configure(cfg())
     h.setUnlocked(false)

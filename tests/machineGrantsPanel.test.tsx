@@ -127,8 +127,8 @@ describe('a grant for something that is gone', () => {
 
   /** Live destination, idle grant: the passphrase is still readable without a
    *  master password while nothing reads it. Still an authorisation. */
-  it('says a grant is unused when its destination went back to the vault', async () => {
-    stubBridge(bridge([BACKUP], [{ ...DESTINATION, passphraseSource: 'vault' }]))
+  it('says a grant is unused when its destination no longer names it', async () => {
+    stubBridge(bridge([BACKUP], [{ ...DESTINATION, passphraseSource: undefined }]))
     render(<MachineGrants />)
     expect(await screen.findByText(/not being used by anything/)).toBeTruthy()
   })

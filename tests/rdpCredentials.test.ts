@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { rdpSecretId } from '../src/shared/rdp'
-import EN from '../src/shared/locales/en.json'
+import EN from './fixtures/locales/en.json'
 
 /**
  * RDP's login, which used to be SSH's login.

@@ -70,14 +70,14 @@ export interface DbSamplerConfig {
  */
 export const DB_SAMPLE_MIN_INTERVAL_MS = 3_600_000
 
-export type DbSamplerIdle = 'disabled' | 'no-targets' | 'vault-locked'
+export type DbSamplerIdle = 'disabled' | 'no-targets' | 'credential-unavailable'
 
 export interface DbSamplerStatus {
   running: boolean
   idleReason?: DbSamplerIdle
   targetCount: number
-  /** Targets skipped because their credential is in a vault that is shut. */
-  vaultBlockedCount: number
+  /** Targets skipped because their credential could not be resolved. */
+  credentialBlockedCount: number
   lastSweepAt: number | null
   /** How many targets produced a number on the last sweep. Not the same as the
    *  target count: a refused read writes nothing and says so here. */
@@ -130,15 +130,16 @@ export class DbSampler {
     const blocked = this.blockedCount()
     const base = {
       targetCount: this.cfg.targets.length,
-      vaultBlockedCount: blocked,
+      credentialBlockedCount: blocked,
       lastSweepAt: this.lastSweepAt,
       lastRecorded: this.lastRecorded
     }
     if (!this.cfg.enabled) return { running: false, idleReason: 'disabled', ...base }
     if (this.cfg.targets.length === 0) return { running: false, idleReason: 'no-targets', ...base }
-    // `vault-locked` means EVERY target is blocked, matching fleetSampler.
+    // `credential-unavailable` means EVERY target is blocked, matching
+    // fleetSampler.
     if (blocked === this.cfg.targets.length) {
-      return { running: false, idleReason: 'vault-locked', ...base }
+      return { running: false, idleReason: 'credential-unavailable', ...base }
     }
     // Derived from the loop rather than from the config, the same correction
     // `fleetSampler.status()` documents: settings that say "on" beside a

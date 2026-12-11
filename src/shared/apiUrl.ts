@@ -11,7 +11,7 @@ import { userinfoSpan } from './httpClient'
 
 const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//
 
-const REFERENCES = /\{\{[^{}]*\}\}|vault:[A-Za-z0-9_-]{1,64}#(?:password|username)/g
+const REFERENCES = /\{\{[^{}]*\}\}/g
 
 /**
  * The URL with its userinfo replaced by `mask`, for the save strip, the
@@ -20,8 +20,8 @@ const REFERENCES = /\{\{[^{}]*\}\}|vault:[A-Za-z0-9_-]{1,64}#(?:password|usernam
  * whitespace trimmed, and the userinfo ends at the LAST `@` of the authority,
  * which is where WHATWG splits it, so
  * `https://u:p@ss@host` loses `u:p@ss` and a token used as the user name
- * (`https://ghp_x@github.com`) goes too. Userinfo made only of `{{vars}}` and
- * vault references is kept. An empty `mask` removes the userinfo and its `@`.
+ * (`https://ghp_x@github.com`) goes too. Userinfo made only of `{{vars}}` is
+ * kept. An empty `mask` removes the userinfo and its `@`.
  */
 export function maskUserinfo(url: string, mask: string): string {
   const trimmed = url.trimStart()
@@ -41,15 +41,15 @@ function safeDecode(text: string): string {
 
 /**
  * Percent-encodes what would change the query's structure or is not legal in
- * a URL, and nothing else. `{{name}}` and `vault:id#field` pass through, so a
- * template survives the round trip and is resolved later.
+ * a URL, and nothing else. `{{name}}` passes through, so a template survives
+ * the round trip and is resolved later.
  */
 function encodePart(text: string, isKey: boolean): string {
   let out = ''
   let i = 0
   while (i < text.length) {
     const rest = text.slice(i)
-    const kept = /^\{\{[^{}]*\}\}/.exec(rest) ?? /^vault:[A-Za-z0-9_-]{1,64}#(?:password|username)/.exec(rest)
+    const kept = /^\{\{[^{}]*\}\}/.exec(rest)
     if (kept) {
       out += kept[0]
       i += kept[0].length
@@ -65,12 +65,9 @@ function encodePart(text: string, isKey: boolean): string {
   return out
 }
 
-/** Splits off the fragment. The `#` inside a `vault:id#field` reference is not one. */
 function splitHash(url: string): { head: string; hash: string } {
-  for (let at = url.indexOf('#'); at >= 0; at = url.indexOf('#', at + 1)) {
-    if (!/vault:[A-Za-z0-9_-]{1,64}$/.test(url.slice(0, at))) return { head: url.slice(0, at), hash: url.slice(at) }
-  }
-  return { head: url, hash: '' }
+  const at = url.indexOf('#')
+  return at < 0 ? { head: url, hash: '' } : { head: url.slice(0, at), hash: url.slice(at) }
 }
 
 /** The part before `?` (fragment dropped), and every query pair as an enabled row. */

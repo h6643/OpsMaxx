@@ -90,7 +90,7 @@ export function WorkspaceUnlock(): React.JSX.Element | null {
         </div>
         {failed && (
           <>
-            <div className="vault-error">{t('workspace.unlock.wrong', { name: ws.name })}</div>
+            <div className="form-error">{t('workspace.unlock.wrong', { name: ws.name })}</div>
             {/* No reset exists, so say so rather than let someone hunt for one —
                 and name the confusion this trips over most often. */}
             <span className="muted" style={{ fontSize: 12 }}>

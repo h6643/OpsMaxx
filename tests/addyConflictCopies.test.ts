@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { VaultEntry } from '../src/shared/vault'
 
 /**
  * Conflict copies: what they can be opened as, which ones are offered, whose
@@ -47,9 +46,6 @@ const { listConflicts, sealConflict, conflictLabel } = await import(
 )
 const { syncOnce, forgetSyncState } = await import('../src/main/services/addy/sync')
 const { addySession } = await import('../src/main/services/addy/session')
-const { vaultCreate, vaultSave, vaultStatus, vaultDestroy, vaultExternalChange } = await import(
-  '../src/main/services/vault'
-)
 
 afterAll(() => rmSync(userData, { recursive: true, force: true }))
 
@@ -312,68 +308,3 @@ describe('listing conflict copies', () => {
   })
 })
 
-describe('resolving a vault conflict', () => {
-  const FILE = join(userData, 'opsmaxx-vault.json')
-  const entry = (id: string): VaultEntry => ({
-    id,
-    name: id,
-    kind: 'login',
-    url: '',
-    username: 'root',
-    password: `${id}-secret`,
-    notes: '',
-    tags: [],
-    fields: [],
-    createdAt: '',
-    updatedAt: ''
-  })
-
-  it('tells the vault module, so it relocks rather than saving its old copy back', async () => {
-    // The other copy: another device's vault, its own password and salt.
-    rmSync(FILE, { force: true })
-    vaultDestroy()
-    await vaultCreate('the-other-master-1234')
-    vaultSave([entry('theirs')])
-    const theirs = JSON.parse(readFileSync(FILE, 'utf8'))
-    vaultDestroy()
-    rmSync(FILE, { force: true })
-
-    // This machine's vault, open.
-    await vaultCreate('this-machines-master-5678')
-    vaultSave([entry('mine')])
-    expect(vaultStatus().unlocked).toBe(true)
-
-    // As index.ts wires it.
-    const told: string[][] = []
-    addySession.onApplied((collections) => {
-      told.push(collections)
-      if (collections.includes('vault')) vaultExternalChange()
-    })
-    const s = addySession as unknown as Record<string, unknown>
-    s.addyd = labelledSidecar()
-    s.account = { baseURL: 'https://r.example', token: 't', accountId: 'acct', epoch: 1 }
-    s.relay = {
-      getObject: async () => ({
-        body: Buffer.from(sealedAs('vault', 1, 3, { mine: true }), 'base64'),
-        etag: 'v3'
-      }),
-      putObject: async () => 'v4',
-      request: async () => ({ ok: true, status: 204 })
-    }
-
-    await addySession.resolveConflict(7, 'vault', theirs)
-
-    expect(told).toContainEqual(['vault'])
-    expect(vaultStatus().unlocked).toBe(false)
-    // THE DATA-LOSS PATH: a save from the copy it had unlocked would have
-    // sealed `mine` back over the chosen file.
-    expect(vaultSave([entry('mine')]).ok).toBe(false)
-    expect(JSON.parse(readFileSync(FILE, 'utf8'))).toEqual(theirs)
-  })
-
-  it('is what index.ts does with a vault the session says changed', () => {
-    const MAIN = readFileSync(join(__dirname, '..', 'src/main/index.ts'), 'utf8')
-    const handler = MAIN.slice(MAIN.indexOf('addySession.onApplied('))
-    expect(handler.slice(0, 4000)).toMatch(/includes\('vault'\)\)\s*\{\s*const \{ relocked \} = vaultExternalChange\(\)/)
-  })
-})

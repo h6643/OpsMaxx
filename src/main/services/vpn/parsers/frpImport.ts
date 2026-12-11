@@ -8,7 +8,7 @@ import type {
   VpnImportResultInternal
 } from '../../../../shared/vpn'
 import { VpnError } from '../errors'
-import { PENDING_VAULT_ENTRY } from './wgConf'
+import { PENDING_SECRET_ID } from './wgConf'
 
 // frp client import: v1 TOML and the legacy v0 INI, both into a typed FrpSpec.
 // The INI path is the one-click converter the plan calls for — we emit TOML
@@ -522,7 +522,7 @@ function fromToml(text: string, ctx: Ctx): VpnImportResultInternal {
     const clientSecret = str(oidcTable.clientSecret)
     if (clientSecret) {
       secrets.password = clientSecret
-      oidc.clientSecretRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'password' }
+      oidc.clientSecretRef = { secretId: PENDING_SECRET_ID, field: 'password' }
     }
     spec.auth = { method: 'oidc', oidc }
   } else if (method !== 'token') {
@@ -531,7 +531,7 @@ function fromToml(text: string, ctx: Ctx): VpnImportResultInternal {
     const token = str(authTable.token)
     if (token) {
       secrets.token = token
-      spec.auth.tokenRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'token' }
+      spec.auth.tokenRef = { secretId: PENDING_SECRET_ID, field: 'token' }
     }
   }
 
@@ -580,7 +580,7 @@ function fromToml(text: string, ctx: Ctx): VpnImportResultInternal {
     const secretKey = str(p.secretKey)
     if (secretKey) {
       ctx.secretKeys[name] = secretKey
-      proxy.secretKeyRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'proxySecretKey', fieldKey: name }
+      proxy.secretKeyRef = { secretId: PENDING_SECRET_ID, field: 'proxySecretKey', fieldKey: name }
     }
 
     if (plugin && pluginName) {
@@ -590,7 +590,7 @@ function fromToml(text: string, ctx: Ctx): VpnImportResultInternal {
       if (password) {
         ctx.secretKeys[`plugin:${name}`] = password
         proxy.plugin.passwordRef = {
-          vaultEntryId: PENDING_VAULT_ENTRY,
+          secretId: PENDING_SECRET_ID,
           field: 'proxySecretKey',
           fieldKey: `plugin:${name}`
         }
@@ -644,7 +644,7 @@ function visitorFrom(
   }
   if (raw.secretKey) {
     ctx.secretKeys[name] = raw.secretKey
-    visitor.secretKeyRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'proxySecretKey', fieldKey: name }
+    visitor.secretKeyRef = { secretId: PENDING_SECRET_ID, field: 'proxySecretKey', fieldKey: name }
   }
   return visitor
 }
@@ -733,7 +733,7 @@ function fromIni(text: string, ctx: Ctx): VpnImportResultInternal {
     const clientSecret = common.get('oidc_client_secret')
     if (clientSecret) {
       secrets.password = clientSecret
-      oidc.clientSecretRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'password' }
+      oidc.clientSecretRef = { secretId: PENDING_SECRET_ID, field: 'password' }
     }
     spec.auth = { method: 'oidc', oidc }
   } else if (method !== 'token') {
@@ -742,7 +742,7 @@ function fromIni(text: string, ctx: Ctx): VpnImportResultInternal {
     const token = common.get('token')
     if (token) {
       secrets.token = token
-      spec.auth.tokenRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'token' }
+      spec.auth.tokenRef = { secretId: PENDING_SECRET_ID, field: 'token' }
     }
   }
 
@@ -826,7 +826,7 @@ function fromIni(text: string, ctx: Ctx): VpnImportResultInternal {
     const sk = values.get('sk')
     if (sk) {
       ctx.secretKeys[name] = sk
-      proxy.secretKeyRef = { vaultEntryId: PENDING_VAULT_ENTRY, field: 'proxySecretKey', fieldKey: name }
+      proxy.secretKeyRef = { secretId: PENDING_SECRET_ID, field: 'proxySecretKey', fieldKey: name }
     }
 
     if (plugin && pluginName) {
@@ -837,7 +837,7 @@ function fromIni(text: string, ctx: Ctx): VpnImportResultInternal {
       if (password) {
         ctx.secretKeys[`plugin:${name}`] = password
         proxy.plugin.passwordRef = {
-          vaultEntryId: PENDING_VAULT_ENTRY,
+          secretId: PENDING_SECRET_ID,
           field: 'proxySecretKey',
           fieldKey: `plugin:${name}`
         }

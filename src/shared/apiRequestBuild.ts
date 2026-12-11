@@ -7,8 +7,8 @@
  * rule: references resolve in headers, URLs, auth fields and structured body
  * rows, never in free-text bodies, because those can be echoed back.
  *
- * `sent` is the same build run again with a masking vault, then masked by
- * name. It is never a second network call. A missing server or VPN is
+ * `sent` is the same build run again and then masked by name. It is never a
+ * second network call. A missing server or VPN is
  * `route-missing`, never a silent fall back to direct.
  *
  * Synchronous on purpose: multipart is encoded here by hand rather than
@@ -40,13 +40,7 @@ import type {
   Variable,
   WsRequest
 } from './apiModel'
-import {
-  resolveValue,
-  VAULT_LOCKED_MESSAGE,
-  VaultUnavailableError,
-  type SecretLookup
-} from './apiSecrets'
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 import { ensureScheme, fillPathParams, maskUrl, splitUrl, withParams, wsUrlFor } from './apiUrl'
 import { resolveTemplate, scopeChain } from './apiVariables'
 import { buildGraphQlBody, parseVariables } from './graphql'
@@ -76,8 +70,6 @@ export interface BuildCtx {
   collection?: ApiCollectionV2
   env?: Environment
   globals: Variable[]
-  /** Live, or masking for the Timeline view. */
-  vault: SecretLookup
   cookieHeader?: (routeKey: RouteKey, url: string) => string
   servers: BuildServer[]
   vpns: { id: Id; name: string }[]
@@ -118,8 +110,6 @@ class BuildError extends Error {
 }
 
 const MASK = '•••'
-const MASKING_VAULT: SecretLookup = { unlocked: true, read: () => MASK }
-
 /** Whatever the core needs, whichever protocol it came from. */
 interface CoreInput {
   method: string
@@ -129,8 +119,8 @@ interface CoreInput {
   headers: Row[]
   auth: Auth
   /** HTTP and GraphQL; a WebSocket has none. */
-  body?: (tpl: (s: string) => string, vault: SecretLookup) => Encoded | null
-  /** WebSocket subprotocols, templated and vault-resolved like header values. */
+  body?: (tpl: (s: string) => string) => Encoded | null
+  /** WebSocket subprotocols, templated like header values. */
   protocols?: string[]
 }
 
@@ -163,17 +153,6 @@ function base64(text: string): string {
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-}
-
-function vaultResolve(value: string, vault: SecretLookup): string {
-  try {
-    return resolveValue(value, vault)
-  } catch (err) {
-    if (err instanceof VaultUnavailableError) {
-      throw new BuildError(err.message === VAULT_LOCKED_MESSAGE ? 'vault-locked' : 'vault-entry-gone', err.message)
-    }
-    throw err
-  }
 }
 
 function findHeader(headers: Record<string, string>, name: string): string | undefined {
@@ -214,9 +193,9 @@ function routeFor(route: Route, ctx: BuildCtx): { via: HttpVia; routeKey: RouteK
 
 const enabled = <R extends Row>(rows: R[]): R[] => rows.filter((r) => r.enabled && r.key.trim() !== '')
 
-export const CONNECTION_REVIEW_MESSAGE = englishT('shared.apiRequestBuild.connectionReview')
+export const CONNECTION_REVIEW_MESSAGE = sourceT('shared.apiRequestBuild.connectionReview')
 
-function assemble(input: CoreInput, ctx: BuildCtx, vault: SecretLookup): Assembled {
+function assemble(input: CoreInput, ctx: BuildCtx): Assembled {
   // Connection settings that arrived by sync (TLS off, a CA, a route or a
   // host) are not used until they are reviewed here: nothing is sent at all
   // while the review is pending, rather than a half-applied connection.
@@ -238,7 +217,7 @@ function assemble(input: CoreInput, ctx: BuildCtx, vault: SecretLookup): Assembl
   const authFields = Object.fromEntries(
     Object.entries(auth).map(([k, v]) => [k, k === 'type' || k === 'in' ? v : tpl(String(v))])
   ) as Auth
-  const encoded = input.body?.(tpl, vault) ?? null
+  const encoded = input.body?.(tpl) ?? null
   const protocolTemplates = (input.protocols ?? []).map(tpl)
   if (unresolved.size > 0 && !ctx.allowUnresolved) {
     const names = [...unresolved]
@@ -251,14 +230,14 @@ function assemble(input: CoreInput, ctx: BuildCtx, vault: SecretLookup): Assembl
   const authQuery: Row[] = []
   let authHeader: [string, string] | null = null
   if (authFields.type === 'bearer') {
-    const token = vaultResolve(authFields.token, vault)
+    const token = authFields.token
     if (token.trim()) authHeader = ['Authorization', `Bearer ${token}`]
   } else if (authFields.type === 'basic') {
-    const user = vaultResolve(authFields.username, vault)
-    const pass = vaultResolve(authFields.password, vault)
+    const user = authFields.username
+    const pass = authFields.password
     if (user || pass) authHeader = ['Authorization', `Basic ${base64(`${user}:${pass}`)}`]
   } else if (authFields.type === 'apikey' && authFields.name.trim()) {
-    const value = vaultResolve(authFields.value, vault)
+    const value = authFields.value
     if (authFields.in === 'query') authQuery.push({ id: 'auth', enabled: true, key: authFields.name, value })
     else authHeader = [authFields.name, value]
   }
@@ -267,21 +246,21 @@ function assemble(input: CoreInput, ctx: BuildCtx, vault: SecretLookup): Assembl
   const body = encoded && methodAllowsBody(input.method) ? encoded : null
 
   // 6. Headers, vault-resolved. An explicit header beats one derived from auth or the body.
-  for (const h of headerRows) headers[h.key] = vaultResolve(h.value, vault)
+  for (const h of headerRows) headers[h.key] = h.value
   if (authHeader && !findHeader(headers, authHeader[0])) headers[authHeader[0]] = authHeader[1]
   // 5. Content-Type, unless one was given.
   if (body && body.contentType && !findHeader(headers, 'content-type')) headers['Content-Type'] = body.contentType
 
   // 6. The URL: path params, then the query (vault refs resolved before encoding), then the rest.
   const pathValues: Record<string, string> = Object.create(null)
-  for (const p of pathParams) pathValues[p.key] = vaultResolve(p.value, vault)
+  for (const p of pathParams) pathValues[p.key] = p.value
   const split = splitUrl(url)
   const query = (input.params.length > 0 ? params : split.query).map((r) => ({
     ...r,
-    value: vaultResolve(r.value, vault)
+    value: r.value
   }))
   const withQuery = withParams(fillPathParams(url, pathValues), [...query, ...authQuery])
-  const resolvedUrl = ensureScheme(vaultResolve(withQuery, vault)).url
+  const resolvedUrl = ensureScheme(withQuery).url
 
   // 8. Route. Resolved before cookies because the jar is keyed by it.
   const { via, routeKey, label } = routeFor(ctx.route, ctx)
@@ -306,7 +285,7 @@ function assemble(input: CoreInput, ctx: BuildCtx, vault: SecretLookup): Assembl
     authAt: { header: authHeader?.[0], query: authQuery[0]?.key },
     // An empty subprotocol is never sent: ws throws on it, and a stripped one
     // is refused by the send path before it gets here.
-    protocols: protocolTemplates.map((p) => vaultResolve(p, vault).trim()).filter(Boolean)
+    protocols: protocolTemplates.map((p) => p.trim()).filter(Boolean)
   }
 }
 
@@ -378,7 +357,7 @@ function missingFile(): never {
 }
 
 function bodyEncoder(body: Body, ctx: BuildCtx): CoreInput['body'] {
-  return (tpl, vault) => {
+  return (tpl) => {
     switch (body.mode) {
       case 'none':
         return null
@@ -390,7 +369,7 @@ function bodyEncoder(body: Body, ctx: BuildCtx): CoreInput['body'] {
       }
       case 'urlencoded': {
         const form = new URLSearchParams()
-        for (const r of enabled(body.rows)) form.append(tpl(r.key), vaultResolve(tpl(r.value), vault))
+        for (const r of enabled(body.rows)) form.append(tpl(r.key), tpl(r.value))
         return { bytes: utf8(form.toString()), contentType: 'application/x-www-form-urlencoded' }
       }
       case 'multipart': {
@@ -410,7 +389,7 @@ function bodyEncoder(body: Body, ctx: BuildCtx): CoreInput['body'] {
               utf8('\r\n')
             )
           } else {
-            const value = vaultResolve(tpl(r.value), vault)
+            const value = tpl(r.value)
             parts.push(utf8(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`))
           }
         }
@@ -429,7 +408,7 @@ function bodyEncoder(body: Body, ctx: BuildCtx): CoreInput['body'] {
 
 function buildWith(input: CoreInput, ctx: BuildCtx, settings: { timeoutMs?: number; maxRedirects: number }): BuildResult {
   try {
-    const live = assemble(input, ctx, ctx.vault)
+    const live = assemble(input, ctx)
     const timeoutMs = clampTimeout(settings.timeoutMs ?? ctx.collection?.timeoutMs)
     const { insecureTls, caPem } = tlsOf(ctx)
     const spec: HttpRequestSpec = {
@@ -445,7 +424,7 @@ function buildWith(input: CoreInput, ctx: BuildCtx, settings: { timeoutMs?: numb
       requestId: ctx.requestId
     }
     // The masked twin is built from the same inputs; it cannot fail where the live one did not.
-    const masked = assemble(input, ctx, MASKING_VAULT)
+    const masked = assemble(input, ctx)
     return {
       ok: true,
       spec,
@@ -481,7 +460,7 @@ export function buildWsSpec(req: WsRequest, ctx: BuildCtx): WsBuildResult {
       auth: req.auth,
       protocols: req.protocols
     }
-    const live = assemble(input, ctx, ctx.vault)
+    const live = assemble(input, ctx)
     const { insecureTls, caPem } = tlsOf(ctx)
     const url = wsUrlFor(live.url)
     const spec: WsOpenSpec = {
@@ -492,7 +471,7 @@ export function buildWsSpec(req: WsRequest, ctx: BuildCtx): WsBuildResult {
       insecureTls,
       ...(caPem ? { caPem } : {})
     }
-    const masked = assemble(input, ctx, MASKING_VAULT)
+    const masked = assemble(input, ctx)
     const sent = sentView({ ...masked, url: wsUrlFor(masked.url) }, ctx, 0, 0, 0)
     if (live.protocols.length) {
       // What the handshake offered, from the DRAFT: a protocol written as a

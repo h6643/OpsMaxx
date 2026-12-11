@@ -39,9 +39,13 @@ describe('query sync', () => {
     expect(withParams(url, splitUrl(url).query)).toBe(url)
   })
 
-  it('does not mistake the # of a vault reference for a fragment', () => {
-    const url = 'https://h/p?k=vault:abc#password'
-    expect(splitUrl(url).query[0].value).toBe('vault:abc#password')
+  it('treats a bare # as the fragment, whatever follows it', () => {
+    // This used to be about a vault reference: `vault:id#field` carried a `#`
+    // that was not a fragment, so the parser had to skip past it. Nothing in a
+    // URL does that any more, so the first `#` is a fragment, always.
+    const url = 'https://h/p?k=abc#password'
+    expect(splitUrl(url).query[0].value).toBe('abc')
+    // Reassembling the rows puts the fragment back: it was split off, not lost.
     expect(withParams(url, splitUrl(url).query)).toBe(url)
   })
 })
@@ -151,8 +155,15 @@ describe('one userinfo parser for maskUrl and withoutCredentials', () => {
     expect(withoutCredentials('https://ghp_X@github.com/o')).toBe('https://github.com/o')
   })
 
-  it('does not end the authority at the # of a vault reference', () => {
-    expect(maskUserinfo('https://u:vault:abc#password@h/x', '•••')).toBe('https://•••@h/x')
-    expect(maskUserinfo('https://vault:abc#username:vault:abc#password@h/x', '•••')).toBe('https://vault:abc#username:vault:abc#password@h/x')
+  it('masks a userinfo, and stops at a #', () => {
+    // There used to be a case to special-case here: a vault reference in the
+    // password, whose `#` was not a fragment and had to survive masking. It went
+    // with the vault, and with it the branch that protected it. What remains is
+    // the plain split — `#` ends the authority, so a password that held one is
+    // no longer read as a userinfo at all. It is not worth masking one that
+    // cannot reach the host either way, and this pins that it is known rather
+    // than rediscovered.
+    expect(maskUserinfo('https://u:p#x@h/x', '•••')).toBe('https://u:p#x@h/x')
+    expect(maskUserinfo('https://u:p@h/x', '•••')).toBe('https://•••@h/x')
   })
 })

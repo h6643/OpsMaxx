@@ -38,7 +38,14 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 1431,
-    strictPort: true
+    strictPort: true,
+    watch: {
+      // Cargo holds locks on files under src-tauri/target while `tauri dev`
+      // builds; on Windows an fs.watch on a locked .exe throws EBUSY and
+      // crashes the dev server. Rust sources are not frontend input, so the
+      // whole tree can be ignored.
+      ignored: ['**/src-tauri/**']
+    }
   },
   build: {
     outDir: 'dist-tauri',

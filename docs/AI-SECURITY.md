@@ -25,7 +25,7 @@ whoever can reach this port," it's "nothing beyond this machine can reach this p
 shell on the machine it is itself running on — your own zsh, PowerShell, WSL, with your own
 privileges — and no part of that surface is reachable from the left of the arrow. It is not a tool,
 not a capability and not an ASK prompt, because an agent that can run local commands can read the
-vault file, the policy store and the audit log that are supposed to constrain it: every constraint
+credential store, the policy store and the audit log that are supposed to constrain it: every constraint
 described in this document is a file on the same disk as that shell. See
 ["No local terminal" is a narrower claim than "no local process"](#no-local-terminal-is-a-narrower-claim-than-no-local-process)
 below for what that does and does not rule out, and the *Local terminal* section of
@@ -41,7 +41,7 @@ Regardless of a session's profile or access group:
 - **Database passwords or connection-string credentials.** Same resolver, same rule — and any
   password embedded in a connection-string URL that shows up in command output is redacted before
   the agent sees it (`secretRedaction.ts`).
-- **Vault secrets.** There is no MCP tool that reads the Vault. This isn't a policy that could be
+- **Stored credentials.** There is no MCP tool that reads them. This isn't a policy that could be
   misconfigured to `allow` — the code path doesn't exist.
 - **Sudo / root credentials.** OpsMaxx does not separately store a "sudo password" for any
   server — sudo capability is a policy decision about whether a command that runs as another user
@@ -165,7 +165,7 @@ Regardless of a session's profile or access group:
 - **A shell on your own machine.** OpsMaxx's local terminal — the tab that runs your zsh, bash,
   PowerShell or WSL with your own privileges — has no MCP tool, no capability and no ASK prompt,
   and that is deliberate rather than a gap waiting to be filled. There is no setting of either that
-  would make it safe: an agent that can run local commands can read the vault file, the policy store
+  would make it safe: an agent that can run local commands can read the credential store, the policy store
   and the audit log that are supposed to constrain it. So the answer is not "gated", it is "not
   reachable", and `tests/localTerminalNotExposed.test.ts` fails the build if that stops being true —
   it walks the transitive import closure of `mcpServer.ts` and `src/cli/`, so the module cannot even
@@ -327,7 +327,7 @@ outrun the age limit from inside the window.
 Two rules make the prune safe to leave running unattended. **A line whose timestamp cannot be read
 is kept**, never dropped: deleting a record precisely because it could not be understood is the
 worst available reason to destroy one, and a half-written line from a crash is still evidence. And
-**the newest hundred lines survive regardless of age**, so a vault used once and left alone for two
+**the newest hundred lines survive regardless of age**, so a history file used once and left alone for two
 years can still say what happened that once.
 
 The append-only property survives it. These files are documented as never rewritten in place so a
@@ -386,7 +386,7 @@ What bounds it:
 - **It is audited as itself.** Every audit row carries the session's profile, and a call that ran
   only because of Bypass is recorded as `bypassed` rather than `not-required`, so the log alone
   distinguishes what the baseline or group allowed from what Bypass let through.
-- **It cannot reach what is not there.** The bridge still has no local shell, no vault read, no job
+- **It cannot reach what is not there.** The bridge still has no local shell, no credential read, no job
   runner, no backup run or restore, no tool that reads firewall rules or sudoers, and no tool that
   authors a VPN profile or CI connection. Bypass changes answers; it adds no tools.
 

@@ -143,7 +143,7 @@ describe('ngrok validation and the exposure gate', () => {
   const TUNNEL = { name: 'web', proto: 'http' as const, localPort: 3000, acknowledgedExposure: true }
   const SPEC: NgrokSpec = {
     kind: 'ngrok',
-    authtokenRef: { vaultEntryId: 'v1', field: 'token' } as never,
+    authtokenRef: { secretId: 'v1', field: 'token' } as never,
     tunnels: [TUNNEL]
   }
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DebugStatus } from '../../../../shared/debug'
 import type { AutoStartSettings, AutoStartState } from '../../../../shared/autostart'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import {
   Palette,
   TerminalSquare,
@@ -14,20 +13,17 @@ import {
   Keyboard,
   Bell,
   Wrench,
-  DatabaseBackup, Lock, LockOpen, Blocks } from 'lucide-react'
+  DatabaseBackup, Blocks } from 'lucide-react'
 import { useApp } from '../../store/app'
 import type { ThemeMode } from '../../store/app'
 import { useNav, SETTINGS_SECTIONS, SETTINGS_SECTION_LABEL_KEYS } from '../../store/nav'
 import { isLoopbackHostKeyId } from '../../../../shared/ssh'
 import type { SettingsSection } from '../../store/nav'
-import { useVault } from '../../store/vault'
-import { useVaultPrompt } from '../../store/vaultPrompt'
 import { clsx, duration } from '../../lib/format'
-import { bridgeOn, bridgeHas } from '../../lib/bridge'
+import { bridgeHas } from '../../lib/bridge'
 import { ShortcutManager } from './ShortcutManager'
 import { BackupPanel } from './BackupPanel'
 import { AgentPanel } from '../sshAgent/AgentPanel'
-import { BitwardenImport } from '../vault/BitwardenImport'
 import { AddySetup } from '../addy/AddySetup'
 import { SshSessions } from './SshSessions'
 import { WebhookAlertSettings } from './WebhookAlertSettings'
@@ -91,14 +87,7 @@ import { toast } from '../../store/toast'
 import { Switch } from '../common/Switch'
 import { useT, t as currentT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
-import {
-  LOCALES,
-  LOCALE_NAMES,
-  PSEUDO_LOCALE,
-  englishT,
-  parseLanguagePref,
-  type MessageKey
-} from '../../../../shared/i18n'
+import { sourceT, type MessageKey } from '../../../../shared/i18n'
 
 // The OpsMaxx pair first, the classic pair after. Labelled rather than
 // capitalised, because "OpsMaxx" is not what capitalising "opsmaxx" gives.
@@ -213,12 +202,6 @@ const SETTING_INDEX: SettingEntry[] = [
   },
   {
     section: 'appearance',
-    titleKey: 'settingsPage.vault.touchId.title',
-    descKey: 'settingsPage.index.touchId.desc',
-    aliases: 'biometrics touchid fingerprint face id unlock'
-  },
-  {
-    section: 'appearance',
     titleKey: 'settings.language.title',
     descKey: 'settingsPage.index.language.desc',
     aliases: 'language locale translation chinese french spanish german 中文 français español deutsch'
@@ -316,7 +299,6 @@ const SETTING_INDEX: SettingEntry[] = [
   // the top of this list. `lock` stays in the aliases: it is what people will
   // search for, and it is still what the control eventually leads to.
   { section: 'monitoring', titleKey: 'settingsPage.monitoring.dbSize.title', descKey: 'settingsPage.index.dbSize.desc', aliases: 'database size sampler growth disk history' },
-  { section: 'security', titleKey: 'settingsPage.vault.autoLock.title', descKey: 'settingsPage.index.autoLock.desc', aliases: 'vault auto lock secure timeout idle' },
   { section: 'security', titleKey: 'settingsPage.knownHosts.title', descKey: 'settingsPage.index.knownHosts.desc', aliases: 'known hosts fingerprint host key mismatch' },
   { section: 'security', titleKey: 'settingsPage.index.keychain.title', descKey: 'settingsPage.index.keychain.desc', aliases: 'keychain secrets password storage' },
   { section: 'security', titleKey: 'settingsPage.index.autoLockWorkspaces.title', descKey: 'settingsPage.index.autoLockWorkspaces.desc', aliases: 'workspace lock idle' },
@@ -387,7 +369,7 @@ function settingMatches(entry: SettingEntry, query: string): boolean {
   const hay = [
     currentT(entry.titleKey),
     currentT(entry.descKey),
-    englishT(entry.titleKey),
+    sourceT(entry.titleKey),
     entry.aliases ?? '',
     currentT(SECTION_META[entry.section].labelKey)
   ]
@@ -502,8 +484,8 @@ function AutoStartSetting(): React.JSX.Element | null {
 // What the background sampler is actually doing.
 //
 // The switch above reports intent, and intent is not the interesting part: a
-// locked vault, a workspace with nothing to sample, and a loop that has stopped
-// all present as a switch in the "on" position and a screen that looks exactly
+// missing credential, a workspace with nothing to sample, and a loop that has
+// stopped all present as a switch in the "on" position and a screen that looks exactly
 // like a healthy one. fleet.status() is the only thing that can tell them
 // apart, and until this it was wired through IPC and read by nobody.
 function FleetSamplerLine(): React.JSX.Element | null {
@@ -513,33 +495,18 @@ function FleetSamplerLine(): React.JSX.Element | null {
   // 'disabled' is the one idle reason the switch already explains.
   if (!status || status.idleReason === 'disabled') return null
 
-  if (status.idleReason === 'vault-locked') {
-    return (
-      // The unlock is attached to the sentence that names it. Telling somebody
-      // to go and unlock the vault means: find the vault, work out what a
-      // vault is, unlock it, come back — for a state this screen can resolve
-      // in one press, with Touch ID where the machine has it.
-      <div className="panel-note is-watch">
-        <span className="grow">{t('settingsPage.sampler.vaultLocked')}</span>
-        <UnlockVaultButton reason={t('settingsPage.sampler.unlockReason')} />
-      </div>
-    )
-  }
   if (status.idleReason === 'no-targets') {
     return (
       <div className="s-desc warn">{t('settingsPage.sampler.noTargets')}</div>
     )
   }
-  // Enabled, targets, vault open — and still not looping. Said plainly,
+  // Enabled, targets, credentials available — and still not looping. Said plainly,
   // because the alternative is a settings screen that affirms everything is
   // fine while nothing has been sampled for hours.
   if (!status.running) {
-    // No longer "turn this off and on again". That was a workaround for a
-    // missing wire — unlocking the vault did not re-arm the sampler — and
-    // telling someone to power-cycle a feature is an admission, not an
-    // instruction. Unlock now resumes checking on its own, so reaching this
-    // state means something genuinely unexpected and the honest thing is to
-    // say so rather than to prescribe a ritual.
+    // "Turn this off and on again" is a workaround, not an instruction. Reaching
+    // this state means something genuinely unexpected, and the honest thing is
+    // to say so rather than prescribe a ritual.
     return (
       <div className="s-desc danger">
         {status.lastSweepAt
@@ -649,80 +616,13 @@ function KnownHosts(): React.JSX.Element {
   )
 }
 
-// The auto-lock control below is about a vault that may not exist yet, or may
-// be locked right now — and "the vault is locked" is only useful next to the
-// thing that unlocks it. Everywhere else in the app an operation that needs a
-// credential raises the unlock prompt itself; this is the one place the state
-// is the subject rather than a side effect, so it says so and offers the same
-// prompt rather than sending the user off to find the Vault view.
-function VaultState(): React.JSX.Element {
-  const t = useT()
-  const exists = useVault((s) => s.exists)
-  const unlocked = useVault((s) => s.unlocked)
-  const refresh = useVault((s) => s.refresh)
-  const setActivity = useApp((s) => s.setActivity)
-
-  useEffect(() => {
-    void refresh()
-    // The vault can lock itself on the inactivity timer configured just below
-    // this row, and a row that goes on saying "unlocked" after that is worse
-    // than no row at all.
-    const off = bridgeOn('vault.onAutoLocked', window.opsmaxx?.vault?.onAutoLocked, () => void refresh())
-    return () => off()
-  }, [refresh])
-
-  const unlock = async (): Promise<void> => {
-    await useVaultPrompt.getState().request(t('settingsPage.vault.unlockReason'))
-    void refresh()
-  }
-
-  return (
-    <div className="setting-row">
-      <div className="s-info">
-        <div className="s-title">
-          {unlocked ? <LockOpen size={13} /> : <Lock size={13} />}{' '}
-          {exists === null
-            ? t('settingsPage.vault.checking')
-            : !exists
-              ? t('settingsPage.vault.none')
-              : unlocked
-                ? t('settingsPage.vault.unlocked')
-                : t('settingsPage.vault.locked')}
-        </div>
-        <div className="s-desc">
-          {exists === null
-            ? t('settingsPage.vault.checkingDesc')
-            : !exists
-            ? t('settingsPage.vault.noneDesc')
-            : unlocked
-              ? t('settingsPage.vault.unlockedDesc')
-              : t('settingsPage.vault.lockedDesc')}
-        </div>
-      </div>
-      {exists === null ? null : !exists ? (
-        <button className="btn sm" onClick={() => setActivity('vault')}>
-          {t('settingsPage.vault.setUp')}
-        </button>
-      ) : unlocked ? (
-        <button className="btn sm" onClick={() => void useVault.getState().lock()}>
-          <Lock size={13} /> {t('settingsPage.vault.lockNow')}
-        </button>
-      ) : (
-        <button className="btn sm primary" onClick={() => void unlock()}>
-          <LockOpen size={13} /> {t('settingsPage.vault.unlock')}
-        </button>
-      )}
-    </div>
-  )
-}
-
 /**
  * What to paste into a bug report.
  *
  * The text is assembled in main (services/diagnostics.ts) and shown here in
  * full, because there is nothing in it to withhold: versions, inventory COUNTS,
  * and feature state as on/off. No server, workspace or database names, no
- * hostnames or addresses, no usernames, no paths, nothing from the vault, and no
+ * hostnames or addresses, no usernames, no paths, nothing from the keychain, and no
  * output from any remote host. That is what makes a preview the right control —
  * the user reads exactly what they are about to post, rather than trusting a
  * promise about a file they cannot see.
@@ -994,28 +894,6 @@ export function Settings(): React.JSX.Element {
                     </button>
                   ))}
                 </div>
-              </div>
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settings.language.title')}</div>
-                  <div className="s-desc">{t('settings.language.desc')}</div>
-                </div>
-                <select
-                  className="select"
-                  style={{ width: 220 }}
-                  value={parseLanguagePref(settings.language)}
-                  onChange={(e) => setSettings({ language: parseLanguagePref(e.target.value) })}
-                >
-                  <option value="system">{t('settings.language.system')}</option>
-                  {/* Each in its own language, never translated: someone who
-                      cannot read the current one is looking for theirs. */}
-                  {LOCALES.map((l) => (
-                    <option key={l} value={l}>
-                      {LOCALE_NAMES[l]}
-                    </option>
-                  ))}
-                  {import.meta.env.DEV && <option value={PSEUDO_LOCALE}>{LOCALE_NAMES[PSEUDO_LOCALE]}</option>}
-                </select>
               </div>
               <AutoStartSetting />
               <SettingSwitch
@@ -1381,43 +1259,8 @@ export function Settings(): React.JSX.Element {
             </div>
           )}
 
-          {section === 'security' && (
-            <div className="settings-section">
-              <h2>{t('settingsPage.vault.heading')}</h2>
-              <div className="sub">{t('settingsPage.vault.sub')}</div>
-              <VaultState />
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.vault.autoLock.title')}</div>
-                  <div className="s-desc">{t('settingsPage.vault.autoLock.desc')}</div>
-                </div>
-                <select
-                  className="input"
-                  style={{ maxWidth: 160 }}
-                  value={settings.vaultAutoLockMinutes}
-                  onChange={(e) => setSettings({ vaultAutoLockMinutes: Number(e.target.value) })}
-                >
-                  {[5, 15, 30].map((m) => (
-                    <option key={m} value={m}>
-                      {t('settingsPage.vault.autoLock.minutes', { count: m })}
-                    </option>
-                  ))}
-                  <option value={60}>{t('settingsPage.vault.autoLock.oneHour')}</option>
-                  <option value={0}>{t('common.never')}</option>
-                </select>
-              </div>
-              <SettingSwitch
-                label={t('settingsPage.vault.touchId.title')}
-                desc={t('settingsPage.vault.touchId.desc')}
-                checked={settings.vaultAutoBiometricPrompt}
-                onChange={(v) => setSettings({ vaultAutoBiometricPrompt: v })}
-              />
-            </div>
-          )}
-
-          {/* Filed directly under the vault, because this is the list of what
-              the vault is NOT protecting, and the two are only meaningful
-              next to each other. */}
+          {/* Credentials that are deliberately not in the OS keychain, and the
+              servers each one is allowed to reach. */}
           {section === 'security' && (
             <div className="settings-section">
               <h2>{t('settingsPage.machineGrants.heading')}</h2>
@@ -1459,10 +1302,9 @@ export function Settings(): React.JSX.Element {
             </div>
           )}
 
-          {/* Roadmap item 7. It sits under Security rather than Connections
+              {/* Roadmap item 7. It sits under Security rather than Connections
               because what it configures is where a stored credential is
-              allowed to go, which is the same question the vault above
-              answers for SSH. */}
+              allowed to go. */}
           {section === 'security' && (
             <div className="settings-section">
               <h2>{t('settingsPage.credProxy.heading')}</h2>
@@ -1481,9 +1323,6 @@ export function Settings(): React.JSX.Element {
                   `createAccount` overwrites the account and the enrolment
                   file, so it silently took the device off the first one. */}
               <AddySetup />
-
-              <h3>{t('settingsPage.import.heading')}</h3>
-              <BitwardenImport />
             </div>
           )}
 

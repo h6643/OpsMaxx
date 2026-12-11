@@ -28,7 +28,6 @@ import type {
   Folder,
   FolderKind,
   VpnProfile,
-  VpnSpec,
   VpnStatus
 } from '../types'
 import type { LocalShell } from '../../../shared/local'
@@ -185,10 +184,6 @@ export interface AppSettings {
    * with somewhere to send to; see `refreshClipboardShortcuts` in main.
    */
   addyClipboardShortcuts?: boolean
-  // Minutes of vault inactivity before it locks itself. 0 = never. A vault that
-  // never locks makes every other protection on it optional, so the default is
-  // deliberately short rather than off.
-  vaultAutoLockMinutes: number
   // Terminal font size in pixels, adjusted with Ctrl +/- and Ctrl+wheel.
   terminalFontSize: number
   // Host metrics docked under the terminal.
@@ -247,19 +242,6 @@ export interface AppSettings {
   webhookAlertsEnabled: boolean
   webhookNotifyOnResolved: boolean
   /**
-   * Ask for Touch ID by itself when the vault screen opens locked.
-   *
-   * Only ever does anything when biometric unlock is already set up, so this
-   * turns no key on and reduces nothing: the prompt is the same one the button
-   * shows, raised without the click. Cancelling it falls straight through to
-   * the password field, which is why it can default on.
-   *
-   * Defaults to `true` and absence must read as ENABLED, for the reason
-   * `localTerminalEnabled` documents below: settings persist wholesale and are
-   * merged saved-over-default, so a `false` shipped as a default would be
-   * written into every install and outrank a later change.
-   */
-  /**
    * Whether the access WRITE half — adding and revoking keys on servers — is
    * offered at all.
    *
@@ -301,7 +283,6 @@ export interface AppSettings {
    * script and a renderer-side check constrains only an honest renderer.
    */
   driftWatches: DriftWatchProposal[]
-  vaultAutoBiometricPrompt: boolean
   /**
    * Close the pane when a shell exits cleanly, rather than showing the
    * session-ended card.
@@ -420,7 +401,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   switchHiddenWorkspaces: false,
   sshMasterIdleMinutes: 15,
   sshAgent: DEFAULT_SSH_AGENT_SETTINGS,
-  vaultAutoLockMinutes: 15,
   terminalFontSize: 13,
   showMonitorStrip: true,
   resourceAlertsEnabled: true,
@@ -434,7 +414,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accessWriteEnabled: false,
   debugLogEnabled: false,
   driftWatches: [],
-  vaultAutoBiometricPrompt: true,
   closeTabOnShellExit: true,
   compactDensity: false,
   externalEditorCommand: 'code',
@@ -499,7 +478,7 @@ interface AppState {
    * Saved CI/CD accounts. See shared/cicd.ts.
    *
    * Workspace-scoped like the rest, and the only slice here that points at the
-   * vault: `vaultEntryId` is a reference, never a token. Everything that puts a
+   * keychain: `secretId` is a reference, never a token. Everything that puts a
    * connection into this array goes through `normalizeCicd` below, because this
    * array is written verbatim into `opsmaxx-data.json`.
    */
@@ -747,10 +726,6 @@ interface AppState {
   addServer: (input: Partial<Server> & { name: string; host: string }) => string
   setServerStatus: (serverId: string, status: Server['status']) => void
   updateServer: (id: string, patch: Partial<Omit<Server, 'id' | 'workspaceId'>>) => void
-  /** Put vault-entry links on servers by id, as main reports them. No `rev`
-   *  bump: nothing about the credential THIS device uses changed, so no
-   *  connection needs retiring. */
-  linkVaultEntries: (links: Record<string, string>) => void
   deleteServer: (id: string) => void
   /** `workspaceId` absent is the active one, as the sidebar means it; an agent
    *  names the workspace it is working in, which need not be on screen. */
@@ -774,7 +749,7 @@ interface AppState {
   setCicdConnections: (connections: CicdConnection[]) => void
   /**
    * Separate from `setCicdConnections` only because the caller has an id and
-   * not a list. Both release the vault entries of whatever they removed —
+   * not a list. Both release the keychain records of whatever they removed —
    * a bulk set that shortens the list is a delete too.
    */
   deleteCicdConnection: (id: string) => void
@@ -1081,13 +1056,13 @@ function resolveWorkspaceId(workspaces: Workspace[], wanted: string): string {
   return workspaces.some((w) => w.id === wanted) ? wanted : workspaces[0]?.id ?? wanted
 }
 
-// Every vault entry a profile points at. A profile is plain JSON in the saved
-// blob and never holds key material itself, so deleting one has to tell main
-// which vault entries it just made unreachable.
-function vpnVaultEntryIds(spec: VpnSpec): string[] {
+// Every keychain record a profile points at. A profile is plain JSON in the
+// saved blob and never holds key material itself, so deleting one has to tell
+// main which records it just made unreachable.
+function vpnSecretIds(spec: VpnProfile['spec']): string[] {
   const ids = new Set<string>()
-  const take = (ref: { vaultEntryId: string } | undefined): void => {
-    if (ref) ids.add(ref.vaultEntryId)
+  const take = (ref: { secretId: string } | undefined): void => {
+    if (ref) ids.add(ref.secretId)
   }
   if (spec.kind === 'wireguard') {
     take(spec.privateKeyRef)
@@ -1143,9 +1118,9 @@ function retireServerConnections(id: string): void {
   quietly(window.opsmaxx?.metrics?.disconnect?.(id))
 }
 
-// Releases the vault entries a set of doomed profiles owned. Fire-and-forget:
+// Releases the keychain records a set of doomed profiles owned. Fire-and-forget:
 // the profile is already gone from the slice, and a failed release leaves an
-// unreferenced entry rather than a broken UI.
+// unreferenced record rather than a broken UI.
 function releaseVpnSecrets(profiles: VpnProfile[]): void {
   // `typeof window` rather than `window?.` — a bare reference to an undeclared
   // global is a ReferenceError, not undefined, so the optional chain below does
@@ -1155,8 +1130,8 @@ function releaseVpnSecrets(profiles: VpnProfile[]): void {
   if (typeof window === 'undefined') return
   if (!bridgeHas(window.opsmaxx?.vpn as Record<string, unknown> | undefined, 'deleteSecrets')) return
   for (const p of profiles) {
-    for (const entryId of vpnVaultEntryIds(p.spec)) {
-      void window.opsmaxx?.vpn.deleteSecrets(entryId)
+    for (const secretId of vpnSecretIds(p.spec)) {
+      void window.opsmaxx?.vpn.deleteSecrets(secretId)
     }
   }
 }
@@ -1187,8 +1162,6 @@ function normalizeCicd(c: CicdConnection): CicdConnection {
     provider: c.provider,
     baseUrl: c.baseUrl,
     username: c.username,
-    // A pointer, never a token. See shared/cicd.ts.
-    vaultEntryId: c.vaultEntryId,
     // Absent in a save written before a route could be anything but direct.
     route: c.route ?? { kind: 'direct' },
     caPem: c.caPem,
@@ -1206,10 +1179,10 @@ function normalizeCicd(c: CicdConnection): CicdConnection {
   }
 }
 
-// Releases the vault entries a set of doomed connections owned. Same contract
-// as releaseVpnSecrets above, including the fire-and-forget: the row is already
-// gone from the slice, and a failed release leaves an unreferenced vault entry
-// rather than a broken UI.
+// Releases the keychain records a set of doomed connections owned. Same
+// contract as releaseVpnSecrets above, including the fire-and-forget: the row
+// is already gone from the slice, and a failed release leaves an unreferenced
+// record rather than a broken UI.
 function releaseCicdSecrets(connections: CicdConnection[]): void {
   if (typeof window === 'undefined') return
   // The `cicd` preload namespace arrives with the main-process half of this
@@ -1217,9 +1190,9 @@ function releaseCicdSecrets(connections: CicdConnection[]): void {
   // reloads ahead of the preload bundle — this is a no-op, not a crash.
   const ns = (window.opsmaxx as unknown as { cicd?: Record<string, unknown> } | undefined)?.cicd
   if (!bridgeHas(ns, 'deleteSecrets')) return
-  const deleteSecrets = ns!.deleteSecrets as (vaultEntryId: string) => Promise<void>
+  const deleteSecrets = ns!.deleteSecrets as (connectionId: string) => Promise<void>
   for (const c of connections) {
-    if (c.vaultEntryId) void deleteSecrets(c.vaultEntryId)
+    void deleteSecrets(c.id)
   }
 }
 
@@ -2058,12 +2031,12 @@ export const useApp = create<AppState>((set, get) => ({
       // records name them — but a record that survives the cascade must not
       // keep pointing at one that did not.
       const doomedVpns = new Set(s.vpns.filter((v) => v.workspaceId === id).map((v) => v.id))
-      // The profiles go with the workspace, but their vault entries do not go by
+      // The profiles go with the workspace, but their keychain records do not go by
       // themselves — release them for the same reason removeVpnProfile does.
       releaseVpnSecrets(s.vpns.filter((v) => v.workspaceId === id))
       // Same for CI tokens. A connection deleted through the cascade never
       // passes deleteCicdConnection, so without this line every token in the
-      // workspace is orphaned in the vault with nothing left pointing at it.
+      // workspace is orphaned in the keychain with nothing left pointing at it.
       releaseCicdSecrets(s.cicdConnections.filter((c) => c.workspaceId === id))
       // Tabs go with their workspace whatever backs them — a local tab has no
       // server to cascade from, so filtering on doomedServers alone would leave
@@ -2150,11 +2123,6 @@ export const useApp = create<AppState>((set, get) => ({
     return id
   },
 
-  linkVaultEntries: (links) => {
-    const linked = <T extends { id: string; vaultEntryId?: string }>(r: T): T =>
-      links[r.id] && links[r.id] !== r.vaultEntryId ? { ...r, vaultEntryId: links[r.id] } : r
-    set((s) => ({ servers: s.servers.map(linked) }))
-  },
   updateServer: (id, patch) => {
     // Editing a server has to retire the connections made to the old one.
     //
@@ -2243,7 +2211,7 @@ export const useApp = create<AppState>((set, get) => ({
   // Two things make this slice different: the records reach disk, so they are
   // normalised on the way in, and a bulk set that drops a row IS a delete — the
   // only difference from deleteCicdConnection is that the caller happened to
-  // hold a list. Releasing in one place keeps a vault entry from outliving the
+  // hold a list. Releasing in one place keeps a keychain record from outliving the
   // last thing pointing at it.
   setCicdConnections: (connections) =>
     set((s) => {
@@ -2258,7 +2226,7 @@ export const useApp = create<AppState>((set, get) => ({
   // ACTIVE workspace's connections, so a panel that saved by handing
   // `setCicdConnections` its own view would tell the store that every
   // connection in every other workspace had been deleted — and
-  // `releaseCicdSecrets` above would then drop their vault entries too.
+  // `releaseCicdSecrets` above would then drop their keychain records too.
   // Irreversible, and silent. A screen that owns part of a collection needs a
   // verb that edits part of it.
   upsertCicdConnection: (connection) =>
@@ -2294,7 +2262,7 @@ export const useApp = create<AppState>((set, get) => ({
     set((s) => {
       const doomed = s.vpns.find((v) => v.id === id)
       // The profile is just JSON in the saved blob, but its key material is in
-      // the vault and nothing else points at it once this row is gone.
+      // the keychain and nothing else points at it once this row is gone.
       if (doomed) releaseVpnSecrets([doomed])
       // The live status goes too; leaving it behind would keep a deleted
       // profile "connected" for anything reading the map by id.

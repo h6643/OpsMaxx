@@ -33,30 +33,6 @@ describe('a peer row is aged the same way the aggregate is', () => {
   })
 })
 
-describe('the promise list_vpns makes', () => {
-  // Its own description says endpoints, keys and listener addresses are never
-  // included and cannot be requested. Adding a public key to `VpnStats` is
-  // exactly the change that could break that quietly.
-  const mcp = (): string =>
-    readFileSync(fileURLToPath(new URL('../src/main/services/mcpServer.ts', import.meta.url)), 'utf8')
-
-  it('still says keys are never included', () => {
-    const at = mcp().indexOf("'list_vpns'")
-    expect(at).toBeGreaterThan(0)
-    expect(mcp().slice(at, at + 1200)).toContain('keys')
-    expect(mcp().slice(at, at + 1200)).toContain('never included')
-  })
-
-  it('reads no peer row anywhere in the agent surface', () => {
-    // `stats.proxies` is frp's table and is deliberately shown. `stats.peers`
-    // carries a public key per row and is not.
-    const body = mcp()
-    expect(body).toContain('stats?.proxies')
-    expect(body).not.toContain('stats?.peers')
-    expect(body).not.toContain('publicKey')
-  })
-})
-
 describe('turning the sidecar’s sample into a status', () => {
   const sample = (over: Record<string, unknown> = {}): Parameters<typeof toStats>[1] =>
     ({

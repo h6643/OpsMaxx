@@ -101,7 +101,7 @@ in a temporary directory that is deleted when the connection ends.
 
 Azure's other option — a local VM user with a key or password you already hold — is
 deliberately not offered here. That is an ordinary SSH server, and the **SSH** connection
-type already does it properly, with the vault behind it.
+type already does it properly, with the stored credential behind it.
 
 ## Discovery
 

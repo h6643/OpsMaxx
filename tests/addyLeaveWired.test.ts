@@ -120,7 +120,7 @@ describe('leaving an account is wired end to end', () => {
     // it is not, because that is the case a person discovers on another machine.
     // The sentences are in the catalog; the row has to show them, and they
     // have to say it.
-    const en = JSON.parse(read('src', 'shared', 'locales', 'en.json')) as Record<string, string>
+    const en = JSON.parse(read('tests', 'fixtures', 'locales', 'en.json')) as Record<string, string>
     expect(body, 'the confirmation does not say an offline leave stays listed').toContain(
       "t('addy.leave.roster')"
     )

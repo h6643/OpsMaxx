@@ -30,7 +30,7 @@ import { SYNCED_COLLECTIONS, type ConflictReason, type SyncedCollection } from '
  * ---------------------------------------------------------------------------
  *
  * 1. IT NEVER OPENS WHAT IT CARRIES. `seal` and `open` happen in the sidecar;
- *    this module moves base64 and never holds a key. `vault` in particular is
+ *    this module moves base64 and never holds a key.
  *    ciphertext going in and ciphertext coming out.
  *
  * 2. ABSENT IS NOT EMPTY. A collection this machine has never had reads as
@@ -113,7 +113,8 @@ interface SyncState {
    * THE FLOOR WENT TO ZERO WHENEVER THE AGREEMENT WAS FORGOTTEN — a resync, a
    * conflict resolution, a re-key — and at zero the sidecar's rollback check
    * accepts anything, so in exactly those moments the relay chose which
-   * archived copy this device adopted: an old vault swapped in silently, a
+   * archived copy this device adopted: an old credential-bearing file swapped
+   * in silently, a
    * host key from before a rotation brought back. Forgetting what was agreed
    * is a reason to compare again, never a reason to accept older data. Only a
    * different account (see `accountId`) starts from nothing.
@@ -642,7 +643,7 @@ async function mergeOrConflict(
   // object is re-sealed under the new epoch, so every ETag changes and
   // `forgetEpochState` drops them — and without this, an edit made on a
   // laptop that was offline through the rotation fell to the chooser for any
-  // collection that is not a list of records (the vault, known hosts), with
+  // collection that is not a list of records (known hosts), with
   // the account's older copy put on its screen in place of the edit.
   if (hash(opened.payload) === known.localHash) {
     const counter = Math.max(opened.counter, floorOf(state, name)) + 1

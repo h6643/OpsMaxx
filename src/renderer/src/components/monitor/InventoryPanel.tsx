@@ -243,7 +243,7 @@ export function InventoryPanel({
               header control put two identically-named buttons on the screen. */}
           {/* Never solid. The empty state below is SweepEmpty now, and it
               carries the one accent control — which is deliberately NOT always
-              Check now: with background checking off or the vault locked,
+              Check now: with background checking off or the credential unavailable,
               pressing Check now runs the sweep that is already failing. Making
               this solid too would put two accents on the panel, one of them on
               the button that cannot help. */}

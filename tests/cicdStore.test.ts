@@ -10,9 +10,9 @@ import type { CicdConnection } from '../src/shared/cicd'
  *
  * Two things make this slice unlike `httpChecks`, which it otherwise copies:
  *
- *  1. It POINTS AT THE VAULT. `vaultEntryId` is the only reference to a stored
- *     token, so a connection that leaves the store without releasing it leaves
- *     an entry nothing can ever reach again. Both delete paths have to do it —
+ *  1. It HOLDS A KEYCHAIN RECORD. The token's id is derived from the connection
+ *     id, so a connection that leaves the store without releasing it leaves a
+ *     record nothing can ever reach again. Both delete paths have to do it —
  *     the workspace cascade never passes through `deleteCicdConnection`.
  *  2. It REACHES DISK. The array is written into `opsmaxx-data.json`, which
  *     SECURITY.md:40 documents as plaintext containing no credentials.
@@ -27,7 +27,6 @@ const conn = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   name: 'Build',
   provider: 'github',
   baseUrl: 'https://github.com',
-  vaultEntryId: 'vault-1',
   route: { kind: 'direct' },
   // Normalised to a present `false` on the way in, the way apiCollections does
   // it, so "false means verify" is the only representation a view ever reads.
@@ -36,7 +35,7 @@ const conn = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   ...over
 })
 
-// The bridge method the store releases a vault entry through. Recorded rather
+// The bridge method the store releases a keychain record through. Recorded rather
 // than stubbed with a no-op: "it released it" is the assertion.
 let released: string[] = []
 
@@ -67,12 +66,12 @@ describe('a connection belongs to a workspace', () => {
   })
 })
 
-describe('the vault entry goes with the connection', () => {
+describe('the keychain record goes with the connection', () => {
   it('is released when the connection is deleted', () => {
     useApp.getState().setCicdConnections([conn()])
     useApp.getState().deleteCicdConnection('ci-1')
     expect(useApp.getState().cicdConnections).toEqual([])
-    expect(released).toEqual(['vault-1'])
+    expect(released).toEqual(['ci-1'])
   })
 
   it('is released for every connection the workspace took with it', () => {
@@ -80,19 +79,19 @@ describe('the vault entry goes with the connection', () => {
     // second implementation of the same rule and a second chance to forget it.
     useApp.getState().setCicdConnections([
       conn(),
-      conn({ id: 'ci-2', vaultEntryId: 'vault-2' }),
-      conn({ id: 'ci-3', workspaceId: OTHER, vaultEntryId: 'vault-3' })
+      conn({ id: 'ci-2' }),
+      conn({ id: 'ci-3', workspaceId: OTHER })
     ])
     useApp.getState().deleteWorkspace(WS)
-    expect(released.sort()).toEqual(['vault-1', 'vault-2'])
+    expect(released.sort()).toEqual(['ci-1', 'ci-2'])
   })
 
   it('is released when a bulk set drops the row', () => {
     // A shortened list IS a delete. The only difference from the call above is
     // that the caller happened to hold a list rather than an id.
-    useApp.getState().setCicdConnections([conn(), conn({ id: 'ci-2', vaultEntryId: 'vault-2' })])
+    useApp.getState().setCicdConnections([conn(), conn({ id: 'ci-2' })])
     useApp.getState().setCicdConnections([conn()])
-    expect(released).toEqual(['vault-2'])
+    expect(released).toEqual(['ci-2'])
   })
 
   it('releases nothing for an id that is not there', () => {
@@ -162,9 +161,10 @@ describe('restoring a save', () => {
 
 describe('no credential reaches the saved blob', () => {
   // SECURITY.md:40 documents opsmaxx-data.json as plaintext containing no
-  // credentials, and this array is written into it verbatim. `vaultEntryId` is
-  // a pointer; anything token-shaped is stripped at the door rather than
-  // trusted never to have been set.
+  // credentials, and this array is written into it verbatim. The token lives
+  // in the keychain under an id derived from the connection; anything
+  // token-shaped is stripped at the door rather than trusted never to have
+  // been set.
   const withToken = { ...conn(), token: 'ghp_realLookingSecret', password: 'hunter2' }
 
   it('strips it on the way in', () => {
@@ -189,7 +189,6 @@ describe('persistence', () => {
       data: { load: async () => null, save },
       cicd: { deleteSecrets: async () => undefined },
       workspaceLock: { ids: async () => [] },
-      vault: { setAutoLock: async () => undefined },
       ssh: { setPoolIdle: async () => undefined },
       jobs: { setDetached: async () => undefined }
     })
@@ -228,11 +227,11 @@ describe('saving one connection does not delete the others', () => {
   // The panel renders the ACTIVE workspace's slice. An earlier version saved by
   // handing that slice to `setCicdConnections`, which treats a bulk set as
   // authoritative — so adding a connection in workspace B told the store that
-  // workspace A's connections had been deleted, and released their vault
+  // workspace A's connections had been deleted, and released their keychain
   // entries on the way out. Irreversible, and silent.
   it('leaves another workspace untouched when one is added', () => {
-    const a = conn({ id: 'a1', workspaceId: 'ws-a', vaultEntryId: 'vault-a' })
-    const b = conn({ id: 'b1', workspaceId: 'ws-b', vaultEntryId: 'vault-b' })
+    const a = conn({ id: 'a1', workspaceId: 'ws-a' })
+    const b = conn({ id: 'b1', workspaceId: 'ws-b' })
     useApp.setState({ cicdConnections: [a, b] })
 
     // Exactly what the panel holds: one workspace's rows.

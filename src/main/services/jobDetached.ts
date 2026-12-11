@@ -1,4 +1,3 @@
-import { VAULT_LOCKED } from './credentialResolver'
 import type { JobExecRequest, JobExecResult, JobExecutor } from './jobRunner'
 import type { JobDetachedHandle, JobHostCapability, JobHostCapabilityReport } from '../../shared/jobs'
 import {
@@ -429,29 +428,16 @@ export function detachedJobExecutor(deps: DetachedDeps): DetachedExecutor {
         return { ok: false, code: null, detachedHandle: { ...handle }, finalState: 'detached' }
       }
 
-      // PARK, do not error. `credentialResolver` throws VaultLockedError and a
-      // loop that let that through would end a job which is running perfectly
-      // well on fifteen hosts, because of something local and temporary. This
-      // is fleetSampler's rule; the difference is that a parked SAMPLE loses a
-      // data point and a parked JOB loses nothing at all, because the byte
-      // offset makes the next poll pick up exactly where this one would have.
+      // PARK, do not error. A credential can be temporarily unreadable while a
+      // job is running perfectly well on fifteen hosts. This is fleetSampler's
+      // rule; the difference is that a parked SAMPLE loses a data point and a
+      // parked JOB loses nothing at all, because the byte offset makes the next
+      // poll pick up exactly where this one would have.
       if (deps.credentialReady && !deps.credentialReady(req.serverId)) {
-        /**
-         * Carries the marker, so the screen can offer the unlock.
-         *
-         * This note is prose about a state the reader can fix in one press,
-         * and it reached the panel as a plain string — so the row said "the
-         * vault is locked" and offered nothing, which means: find the vault,
-         * work out what a vault is, unlock it, come back. `isVaultLocked`
-         * matches on the marker rather than on wording, so tagging it here is
-         * what lets every renderer attach an unlock without any of them
-         * pattern-matching an English sentence.
-         */
         say(
           'detached',
-          `${VAULT_LOCKED}: Paused — this server's credential is in the vault, and the vault ` +
-            'is locked, so it cannot be polled. The job is still running on it and polling ' +
-            'resumes when the vault is unlocked.'
+          'Paused — this server’s stored credential cannot be read right now, so it cannot be ' +
+            'polled. The job is still running on it and polling resumes automatically.'
         )
         await sleep(parkMs)
         continue

@@ -135,7 +135,7 @@ import { decodeBase64 } from './access'
 import { SUDO_PROBE, resolveBinary } from './docker'
 import type { FactStatus, HostFacts } from './hostFacts'
 import { factSource } from './hostFacts'
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 
 // ---- Statuses -------------------------------------------------------------
 
@@ -435,7 +435,7 @@ export interface FirewallRuleListing {
  *
  * English, being a string fixed at import; a screen reads the key through `t()`.
  */
-export const FIREWALL_RULES_HOST_REPORTED_NOTE = englishT('shared.posture.firewallRulesHostReportedNote')
+export const FIREWALL_RULES_HOST_REPORTED_NOTE = sourceT('shared.posture.firewallRulesHostReportedNote')
 
 /** ufw and iptables/nft policy words, allow-listed because the renderer
  *  switches on them. Anything else becomes null rather than being displayed. */

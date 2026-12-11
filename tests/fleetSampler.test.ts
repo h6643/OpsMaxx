@@ -23,8 +23,7 @@ interface Harness {
   calls: string[]
   released: string[]
   setUnlocked: (v: boolean) => void
-  /** Make one server's credential unreadable, as a locked vault does to a
-   *  server that references an entry in it. */
+  /** Make one server's credential unavailable. */
   block: (id: string) => void
   /** Make the next sample (only the next) report a failure. */
   failNext: (error: string, notDialled?: true) => void
@@ -36,9 +35,9 @@ function harness(over: { slow?: boolean } = {}): Harness {
   const calls: string[] = []
   const released: string[] = []
   let unlocked = true
-  // Per-server blocking, for the case the boolean above cannot express: some
-  // targets reference the vault and some keep their credential in the OS
-  // keychain, and only the first group is stopped by a locked vault.
+  // Per-server blocking, for the case the boolean above cannot express: one
+  // target's stored credential can be missing while its neighbours remain
+  // readable.
   const blocked = new Set<string>()
   let failWith: string | null = null
   let failNotDialled: true | undefined
@@ -157,7 +156,7 @@ describe('running and not running', () => {
     expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'no-targets' })
   })
 
-  it('parks while the vault is locked instead of failing every server forever', async () => {
+  it('parks while no credential is available instead of failing every server forever', async () => {
     // The failure mode this prevents: credentials cannot resolve, so every
     // target errors, every interval, indefinitely -- with an audit entry each.
     const h = harness()
@@ -165,16 +164,14 @@ describe('running and not running', () => {
     h.sampler.configure({ enabled: true, intervalMs: 60_000, targets: [target('a'), target('b')] })
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(h.calls).toEqual([])
-    expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'vault-locked' })
+    expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'credential-unavailable' })
   })
 
-  it('samples the servers it still can when only some are vault-backed', async () => {
+  it('samples the servers it still can when only some credentials are unavailable', async () => {
     // The defect this replaces: the gate was per-APP, so one server
-    // referencing a locked vault stopped every OTHER server being sampled —
-    // including the ones whose password sits in the OS keychain and would have
-    // resolved perfectly well. The vault is where a credential belongs, so the
-    // old rule punished the recommended choice hardest: moving a credential
-    // into the vault was how you stopped its neighbours being checked.
+    // with a missing credential stopped every OTHER server being sampled.
+    // A credential is now machine-local, so one missing record must not hide
+    // the neighbours that still have theirs.
     const h = harness()
     h.block('a')
     h.sampler.configure({ enabled: true, intervalMs: 60_000, targets: [target('a'), target('b')] })
@@ -184,14 +181,14 @@ describe('running and not running', () => {
     // Skipped, never attempted: no failure and no audit entry per interval,
     // which is the posture the whole-sweep park was protecting.
     expect(h.events.some((e) => e.error)).toBe(false)
-    expect(h.sampler.status()).toMatchObject({ running: true, vaultBlockedCount: 1 })
-    // And NOT 'vault-locked' — that now means every target, which is what the
-    // status bar renders as "Checks paused".
+    expect(h.sampler.status()).toMatchObject({ running: true, credentialBlockedCount: 1 })
+    // And NOT 'credential-unavailable' — that now means every target, which is
+    // what the status bar renders as "Checks paused".
     expect(h.sampler.status().idleReason).toBeUndefined()
     h.sampler.dispose()
   })
 
-  it('reports vault-locked only when every target is blocked', async () => {
+  it('reports credential-unavailable only when every target is blocked', async () => {
     const h = harness()
     h.block('a')
     h.block('b')
@@ -200,12 +197,12 @@ describe('running and not running', () => {
     expect(h.calls).toEqual([])
     expect(h.sampler.status()).toMatchObject({
       running: false,
-      idleReason: 'vault-locked',
-      vaultBlockedCount: 2
+      idleReason: 'credential-unavailable',
+      credentialBlockedCount: 2
     })
   })
 
-  it('resumes when the vault is unlocked and it is reconfigured', async () => {
+  it('resumes when credentials return and it is reconfigured', async () => {
     const h = harness()
     h.setUnlocked(false)
     h.sampler.configure({ enabled: true, intervalMs: 60_000, targets: [target('a')] })
@@ -218,11 +215,11 @@ describe('running and not running', () => {
     expect(h.calls).toEqual(['fleet:a'])
   })
 
-  it('stops mid-sweep when the vault auto-locks', async () => {
-    // Auto-lock partway through a sweep must stop it, not produce a failure
-    // for every remaining server. Needs a sample that can be held open, or the
-    // whole sweep finishes before the lock can land and the test proves
-    // nothing — which is exactly what the first version of it did.
+  it('stops mid-sweep when credentials become unavailable', async () => {
+    // A credential disappearing partway through a sweep must stop it, not
+    // produce a failure for every remaining server. Needs a sample that can be
+    // held open, or the whole sweep finishes before the change can land and the
+    // test proves nothing — which is exactly what the first version of it did.
     const h = harness({ slow: true })
     h.sampler.configure({
       enabled: true,
@@ -232,7 +229,7 @@ describe('running and not running', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(h.calls).toEqual(['fleet:a'])
 
-    // Let the first land, then lock before the loop reaches the second.
+    // Let the first land, then block the rest before the loop reaches them.
     h.setUnlocked(false)
     h.resolveAll()
     await vi.advanceTimersByTimeAsync(0)
@@ -578,30 +575,31 @@ describe('what the sampler remembers for the MCP bridge', () => {
   })
 })
 
-// Unlocking the vault must resume checking.
+// Credentials becoming available again must resume checking.
 //
-// Found by installing 0.9.0 and unlocking: the sampler stops when the vault
-// locks — correctly, it cannot resolve a credential — but nothing told it the
-// vault had come back. It stayed stopped, and the settings pane instructed the
-// user to turn the feature off and on again. That is a workaround for a missing
-// wire, not a remedy, and shipping it as advice was worse than the bug.
-describe('coming back after the vault was locked', () => {
-  it('resumes on unlock without the user touching the setting', async () => {
+// Found by installing 0.9.0 and restoring a credential: the sampler stops when
+// no credential can be resolved — correctly — but nothing told it the credential
+// had come back. It stayed stopped, and the settings pane instructed the user to
+// turn the feature off and on again.
+describe('coming back after credentials were unavailable', () => {
+  it('resumes when credentials return without the user touching the setting', async () => {
     const h = harness()
     h.sampler.configure({ enabled: true, intervalMs: 60_000, targets: [target('a')] })
     await vi.advanceTimersByTimeAsync(0)
     expect(h.calls).toEqual([fleetKey('a')])
 
-    // Vault locks; the next scheduled sweep declines to run and stops the loop.
+    // Credentials disappear; the next scheduled sweep declines to run and
+    // stops the loop.
     h.setUnlocked(false)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'vault-locked' })
+    expect(h.sampler.status()).toMatchObject({ running: false, idleReason: 'credential-unavailable' })
     const afterLock = h.calls.length
 
-    // Unlock alone changes nothing until something tells the sampler.
+    // A credential returning alone changes nothing until something tells the
+    // sampler.
     h.setUnlocked(true)
     await vi.advanceTimersByTimeAsync(120_000)
-    expect(h.calls.length, 'a bare unlock cannot restart it by itself').toBe(afterLock)
+    expect(h.calls.length, 'a credential returning cannot restart it by itself').toBe(afterLock)
 
     h.sampler.resume()
     await vi.advanceTimersByTimeAsync(0)
@@ -621,7 +619,7 @@ describe('coming back after the vault was locked', () => {
     expect(h.calls.length).toBe(before)
   })
 
-  it('does nothing while the vault is still locked', async () => {
+  it('does nothing while credentials are still unavailable', async () => {
     const h = harness()
     h.setUnlocked(false)
     h.sampler.configure({ enabled: true, intervalMs: 60_000, targets: [target('a')] })

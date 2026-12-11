@@ -442,7 +442,7 @@ describeE2e('bundled openvpn', () => {
       // Never dereferenced here: the config body is passed to
       // `emitOvpnConfig` directly, the way the driver passes what it already
       // read out of the vault.
-      configRef: { vaultEntryId: 'e2e', field: 'configBody' },
+      configRef: { secretId: 'e2e', field: 'configBody' },
       authMode: 'userpass',
       redirectGateway: false
     }

@@ -30,10 +30,6 @@ import {
   targetToDraft,
   type CloudDraft
 } from './CloudTargetFields'
-import { useVault } from '../../store/vault'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
-import { useVaultPrompt } from '../../store/vaultPrompt'
-import type { VaultEntryDescriptor, VaultIndexResult } from '../../../../shared/vaultIndex'
 import { VpnTransportSelect } from '../vpn/VpnTransportSelect'
 import { classifyConnectionError, faultAdvice } from '../../lib/connectionError'
 import { MAX_TAGS, parseTags } from '../../lib/serverTags'
@@ -110,7 +106,6 @@ function missingField(
   keyPath: string
   certificatePath: string
   password: string
-  usingVault: boolean
   editing: boolean
   /** RDP only: there is no SSH credential to demand. */
   rdpOnly: boolean
@@ -148,14 +143,6 @@ function missingField(
    * SSH, even though both are fully separate connections".
    */
   if (f.rdpOnly) return null
-  // A key from the vault is material, not a file, so there is nothing to find
-  // a `-cert.pub` beside. Everywhere else the convention supplies the path.
-  if (f.auth === 'certificate' && f.usingVault && !f.editing && !f.certificatePath.trim()) {
-    return { field: 'certificatePath', why: t('connections.addServer.missingCertificate') }
-  }
-  // The vault entry supplies the credential, so the field below is empty on
-  // purpose and must not be reported as missing.
-  if (f.usingVault) return null
   // Editing keeps whatever was stored: a blank box means "unchanged", not
   // "cleared", which is what its own placeholder says.
   if (f.editing) return null
@@ -187,8 +174,6 @@ function credentialPlaceholder(
   switch (stored.kind) {
     case 'key':
       return stored.keyPath ? t('connections.addServer.usingPathKeep', { path: stored.keyPath }) : fresh
-    case 'vault':
-      return t('connections.addServer.keyPlaceholderVault')
     case 'password':
       return t('connections.addServer.keyPlaceholderPassword')
     case 'agent':
@@ -201,7 +186,6 @@ function credentialPlaceholder(
 export function AddServerModal(): React.JSX.Element {
   const t = useT()
   const setModal = useApp((s) => s.setModal)
-  const setActivity = useApp((s) => s.setActivity)
   const addServer = useApp((s) => s.addServer)
   const updateServer = useApp((s) => s.updateServer)
   const openServer = useApp((s) => s.openServer)
@@ -239,9 +223,6 @@ export function AddServerModal(): React.JSX.Element {
   // Blank means "leave whatever is stored", the same contract the key path box
   // has when editing — see the placeholder.
   const [agentSocket, setAgentSocket] = useState('')
-  // '' means "enter a new one"; anything else is a vault entry id.
-  const [vaultEntryId, setVaultEntryId] = useState('')
-  const [saveToVault, setSaveToVault] = useState(true)
   const [foundKeys, setFoundKeys] = useState<
     { path: string; fileName: string; algorithm: string | null; encrypted: boolean }[]
   >([])
@@ -307,26 +288,6 @@ export function AddServerModal(): React.JSX.Element {
       .then((sh) => {
         if (!live) return
         setStored(sh ?? null)
-        /**
-         * Select the credential this connection already uses.
-         *
-         * Without this the dropdown opened on "Enter a new one…" for a server
-         * with a perfectly good saved credential — which reads as a form that
-         * has forgotten its own state, and invites retyping something that was
-         * never lost. Nothing WAS lost: a blank box on save means "keep what
-         * is stored", and the save path only writes when something was typed.
-         * It looked like loss, which for a credential is bad enough.
-         *
-         * Set only when the answer names an entry, so it cannot clear a
-         * choice the user made while the read was in flight.
-         */
-        if (sh?.kind === 'vault' && sh.vaultEntryId) {
-          const entry = sh.vaultEntryId
-          // Functional, and only over the untouched initial value: this read is
-          // async and somebody can pick a different credential before it lands.
-          // Overwriting then is the form fighting the person using it.
-          setVaultEntryId((cur) => (cur === '' ? entry : cur))
-        }
       })
       .catch(() => undefined)
     return () => {
@@ -350,83 +311,6 @@ export function AddServerModal(): React.JSX.Element {
   const [hostKeyCheck, setHostKeyCheck] = useState(true)
   const [timeout, setTimeoutV] = useState('15')
   const [env, setEnv] = useState('')
-
-  const vaultUnlocked = useVault((s) => s.unlocked)
-  const vaultEntries = useVault((s) => s.entries)
-  const createVaultEntry = useVault((s) => s.createEntry)
-
-  /**
-   * The credential list, as NAMES — `vaultIndex`, not `useVault.entries`.
-   *
-   * Two reasons, and the second is the whole point of this change. The first is
-   * that a picker never needed the values: `VaultEntryDescriptor` says which
-   * slots are filled without saying what is in them, which is what
-   * shared/vaultIndex.ts exists for.
-   *
-   * The second: `useVault.entries` is empty whenever the vault is not fully
-   * open, so this modal silently collapsed to the keychain-only path fifteen
-   * minutes after the last vault click. The user was never told the vault
-   * option existed, so the credential went to the keychain — a direct cause of
-   * "not every credential ends up in the vault". Descriptors resolve while the
-   * vault is secured, so the choice is on screen whenever it can be honoured.
-   */
-  const [descriptors, setDescriptors] = useState<VaultEntryDescriptor[] | null>(null)
-  useEffect(() => {
-    let live = true
-    void (window.opsmaxx?.vaultIndex as { list?: () => Promise<VaultIndexResult> } | undefined)
-      ?.list?.()
-      .then((r) => {
-        if (live) setDescriptors(r?.ok ? r.entries : null)
-      })
-      .catch(() => {
-        if (live) setDescriptors(null)
-      })
-    return () => {
-      live = false
-    }
-    // Re-read on an unlock: the picker was showing the locked fallback and the
-    // entries are readable now.
-  }, [vaultUnlocked])
-
-  /**
-   * The two sources, collapsed into what the picker actually renders.
-   *
-   * The full entries win while the vault is open, because a descriptor
-   * deliberately carries no username VALUE — shared/vaultIndex.ts states that
-   * what is on it is everything it may ever carry, and `credentialResolver`
-   * treats an account name as a disclosure worth redacting. Widening that
-   * projection to prettify a dropdown is the trade this refuses to make.
-   *
-   * So: names and usernames when they are in hand, names alone when they are
-   * not. The option to reuse a saved credential is present either way, which is
-   * the property that matters.
-   */
-  const options: { id: string; name: string; sub: string }[] = vaultUnlocked
-    ? vaultEntries
-        .filter((e) =>
-          auth === 'key' || auth === 'certificate'
-            ? !!e.privateKey
-            : auth === 'password'
-              ? !!e.password && !e.privateKey
-              : false
-        )
-        .map((e) => ({ id: e.id, name: e.name, sub: e.username }))
-    : (descriptors ?? [])
-        .filter((d) =>
-          auth === 'key' || auth === 'certificate'
-            ? d.has.privateKey
-            : auth === 'password'
-              ? d.has.password && !d.has.privateKey
-              : false
-        )
-        .map((d) => ({ id: d.id, name: d.name, sub: '' }))
-  const usableEntries = options
-  // No `vaultUnlocked &&`. A REFERENCE is valid whatever the vault is doing —
-  // resolution happens at connect time and already prompts through
-  // `withVaultUnlock` when it cannot. Requiring the vault to be open here meant
-  // a server that was already referencing an entry silently reverted to the
-  // "type a new one" branch on an edit.
-  const usingVault = vaultEntryId !== ''
 
   /**
    * Which protocols this record describes — READ OFF THE CONNECTION TYPE.
@@ -452,7 +336,6 @@ export function AddServerModal(): React.JSX.Element {
     keyPath,
     certificatePath,
     password,
-    usingVault,
     editing: !!editId,
     rdpOnly: speaks === 'rdp',
     cloud: cloudProvider ? { provider: cloudProvider, target: cloudTarget } : null
@@ -465,7 +348,7 @@ export function AddServerModal(): React.JSX.Element {
    *
    * Held beside the path rather than instead of it: the path is what the field
    * shows and what an edit keeps meaning, while the material is what gets
-   * SAVED when the vault takes it. Cleared whenever the path changes, so a
+   * SAVED into the OS keychain. Cleared whenever the path changes, so a
    * stale body can never be written against a different file.
    */
   const [keyMaterial, setKeyMaterial] = useState<string | null>(null)
@@ -485,8 +368,7 @@ export function AddServerModal(): React.JSX.Element {
       chooseKey(picked.path, picked.material)
       return
     }
-    // Older preload without the method. The path still works; it just cannot
-    // become a vault record.
+    // Older preload without the method. The path still works.
     const p = await window.opsmaxx?.dialog.openKey()
     if (p) chooseKey(p, null)
   }
@@ -697,10 +579,8 @@ export function AddServerModal(): React.JSX.Element {
       )
     }
 
-    // What gets stored against the server is a reference wherever possible.
-    // A credential in the vault is one record — reusable across every server
-    // that uses it, and changed in one place when it rotates — whereas a copy
-    // per server is what makes rotation a hunt.
+    // What gets stored against the server lives in the operating system's
+    // credential store, keyed by the server id.
     let secret: Record<string, string | undefined> | null = null
 
     /**
@@ -717,85 +597,13 @@ export function AddServerModal(): React.JSX.Element {
       return
     }
 
-    if (usingVault) {
-      secret = { vaultEntryId }
-    } else if (auth === 'password' && password) {
-      // `saveToVault` alone. It used to be `saveToVault && vaultUnlocked`, so a
-      // secured vault silently wrote the credential to the keychain with the
-      // box still ticked — the user asked for the vault and got something else,
-      // and was told nothing. A vault WRITE does need it open, so the prompt
-      // below is how it gets opened rather than a reason to give up.
-      secret = saveToVault ? null : { password }
-      if (!secret) {
-        // Asked BEFORE the write, not retried after it.
-        //
-        // `withVaultUnlock` is the usual machinery, but it recognises a failure
-        // by its marker and `createVaultEntry` answers with `null` — the id it
-        // could not produce — so there is nothing for it to match on. Asking
-        // first is also the honest order: a vault that is shut cannot be
-        // written to, so this is a precondition rather than a failure to
-        // recover from. A declined prompt falls through to the keychain below,
-        // which is the same outcome as a refused write and loses nothing the
-        // user typed.
-        if (!vaultUnlocked) {
-          await useVaultPrompt
-            .getState()
-            .request(t('connections.addServer.vaultPromptCredential'))
-        }
-        const entryId = await createVaultEntry('login', {
-          name: `${fields.name} (${fields.username})`,
-          username: fields.username,
-          password,
-          tags: ['server']
-        })
-        // Falling back to the keychain beats losing the credential the user
-        // just typed because the vault write failed.
-        secret = entryId ? { vaultEntryId: entryId } : { password }
-        if (!entryId)
-          toast(t('connections.addServer.vaultRefusedCredential'), 'error', {
-            label: t('connections.addServer.openVault'),
-            run: () => setActivity('vault')
-          })
-      }
+    if (auth === 'password' && password) {
+      secret = { password }
     } else if (usesKeyFile && keyPath.trim()) {
-      secret = { keyPath: keyPath.trim(), passphrase: passphrase || undefined }
-
-      /**
-       * The key's MATERIAL into the vault, not a path to it.
-       *
-       * `shared/vault.ts` names this as the worst of the lot: a `keyPath` is
-       * "the one credential OpsMaxx never actually held — not in the OS
-       * keychain, not in the encrypted vault, just a filename pointing at
-       * plaintext on disk", and the one thing an encrypted backup could not
-       * carry to another machine. An `sshkey` entry holds the PEM and the
-       * passphrase together, and `applyVaultEntry` already knows how to put
-       * both on a connection.
-       *
-       * Only when the material was actually read — a key the picker could not
-       * make sense of, or an older preload with no `openKeyMaterial`, keeps
-       * the path. Falling back beats refusing to save the server.
-       */
-      if (keyMaterial && saveToVault) {
-        if (!vaultUnlocked) {
-          await useVaultPrompt
-            .getState()
-            .request(t('connections.addServer.vaultPromptKey'))
-        }
-        const entryId = await createVaultEntry('sshkey', {
-          name: `${fields.name} (${fields.username})`,
-          username: fields.username,
-          privateKey: keyMaterial,
-          // On an `sshkey` entry the secret slot IS the key passphrase — one
-          // slot whose label changes with the kind, per VAULT_KIND_FIELDS.
-          password: passphrase || '',
-          tags: ['server']
-        })
-        if (entryId) secret = { vaultEntryId: entryId }
-        else
-          toast(t('connections.addServer.vaultRefusedKey'), 'error', {
-            label: t('connections.addServer.openVault'),
-            run: () => setActivity('vault')
-          })
+      secret = {
+        keyPath: keyPath.trim(),
+        privateKey: keyMaterial ?? undefined,
+        passphrase: passphrase || undefined
       }
     } else if (auth === 'agent' && agentSocket.trim()) {
       // A socket path is not a credential, but it rides in the same per-server
@@ -806,14 +614,12 @@ export function AddServerModal(): React.JSX.Element {
     /**
      * The certificate rides beside whichever key reference was stored.
      *
-     * Named explicitly, or derived from the key's path by OpenSSH's own rule
-     * BEFORE the key's material may have moved into the vault above — after
-     * that there is no file left to put `-cert.pub` next to.
+     * Named explicitly, or derived from the key's path by OpenSSH's own rule.
      *
      * An edit that leaves the key blank and changes only the certificate has
      * no secret yet, and writing `{ certificatePath }` alone would drop the key
-     * reference. So it is rebuilt from what is stored: the vault entry, or the
-     * key path. A passphrase is not readable back, which is what the hint under
+     * reference. So it is rebuilt from what is stored: the key path and
+     * passphrase. A passphrase is not readable back, which is what the hint under
      * the certificate field says.
      */
     if (auth === 'certificate') {
@@ -824,8 +630,7 @@ export function AddServerModal(): React.JSX.Element {
         stored?.certificatePath ||
         (keyPath.trim() ? `${keyPath.trim()}-cert.pub` : '')
       if (!secret && certPath && certPath !== (stored?.certificatePath ?? '')) {
-        if (stored?.kind === 'vault' && stored.vaultEntryId) secret = { vaultEntryId: stored.vaultEntryId }
-        else if (stored?.kind === 'key' && stored.keyPath)
+        if (stored?.kind === 'key' && stored.keyPath)
           secret = { keyPath: stored.keyPath, passphrase: passphrase || undefined }
         else secret = {}
       }
@@ -1104,48 +909,6 @@ export function AddServerModal(): React.JSX.Element {
         )}
       </div>
 
-      {auth !== 'agent' && usableEntries.length > 0 && (
-        <div className="field">
-          <label className="field-label">{t('connections.addServer.credentialLabel')}</label>
-          <select className="input" value={vaultEntryId} onChange={(e) => setVaultEntryId(e.target.value)}>
-            <option value="">{t('connections.addServer.credentialNew')}</option>
-            {usableEntries.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-                {e.sub ? ` — ${e.sub}` : ''}
-              </option>
-            ))}
-          </select>
-          <span className="field-hint">
-            {usingVault
-              ? t('connections.addServer.credentialHintVault')
-              : t('connections.addServer.credentialHintReuse')}
-          </span>
-        </div>
-      )}
-
-      {auth !== 'agent' && descriptors !== null && usableEntries.length === 0 && (
-        <div className="field">
-          <span className="field-hint">
-            {usesKeyFile ? t('connections.addServer.noSavedKey') : t('connections.addServer.noSavedLogin')}
-          </span>
-        </div>
-      )}
-
-      {/* The vault is fully locked, so the names could not be read. Say so and
-          offer the unlock, rather than hiding the option: a modal that quietly
-          drops to keychain-only is how a credential ends up somewhere the user
-          did not choose, and they never find out the choice existed. */}
-      {auth !== 'agent' && descriptors === null && (
-        <div className="field">
-          <label className="field-label">{t('connections.addServer.credentialLabel')}</label>
-          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-            <span className="field-hint grow">{t('connections.addServer.vaultLocked')}</span>
-            <UnlockVaultButton reason={t('connections.addServer.unlockReason')} />
-          </div>
-        </div>
-      )}
-
       {auth === 'agent' && (
         <div className="field">
           <label className="field-label">{t('connections.addServer.agentLabel')}</label>
@@ -1197,7 +960,7 @@ export function AddServerModal(): React.JSX.Element {
         </div>
       )}
 
-      {usesKeyFile && !usingVault && (
+      {usesKeyFile && (
         <div className="field">
           <label className="field-label">{t('connections.addServer.privateKeyLabel')}</label>
           <div className="input-group">
@@ -1214,12 +977,9 @@ export function AddServerModal(): React.JSX.Element {
               /**
                * What is actually stored, in the box that would replace it.
                *
-               * Only the `key` case was covered, so a connection whose
-               * credential lives in the vault — or in the keychain as a
-               * password, or as an agent socket — showed the same empty box a
-               * brand new connection shows. That is the same sentence for
-               * "nothing is configured" and "something is, elsewhere", which
-               * is what this placeholder exists to tell apart.
+           * A connection whose credential is a password or an agent socket
+           * still shows the same empty key box a brand new connection shows;
+           * the placeholder tells those states apart.
                */
               placeholder={credentialPlaceholder(editId, stored, t)}
               value={keyPath}
@@ -1248,18 +1008,7 @@ export function AddServerModal(): React.JSX.Element {
               </div>
             </div>
           )}
-          {keyMaterial ? (
-            <label className="field-hint row" style={{ gap: 6, cursor: 'pointer', marginTop: 6 }}>
-              <input
-                type="checkbox"
-                checked={saveToVault}
-                onChange={(e) => setSaveToVault(e.target.checked)}
-              />
-              {t('connections.addServer.saveKeyToVault')}
-            </label>
-          ) : (
-            <span className="field-hint">{t('connections.addServer.keyStorageHint')}</span>
-          )}
+          <span className="field-hint">{t('connections.addServer.keyStorageHint')}</span>
           <input
             className="input"
             type="password"
@@ -1271,7 +1020,7 @@ export function AddServerModal(): React.JSX.Element {
         </div>
       )}
 
-      {auth === 'password' && !usingVault && (
+      {auth === 'password' && (
         <div className="field">
           <label className="field-label">{t('connections.addServer.passwordLabel')}</label>
           <input
@@ -1286,14 +1035,7 @@ export function AddServerModal(): React.JSX.Element {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          {vaultUnlocked ? (
-            <label className="field-hint row" style={{ gap: 6, cursor: 'pointer', marginTop: 6 }}>
-              <input type="checkbox" checked={saveToVault} onChange={(e) => setSaveToVault(e.target.checked)} />
-              {t('connections.addServer.savePasswordToVault')}
-            </label>
-          ) : (
-            <span className="field-hint">{t('connections.addServer.passwordKeychainHint')}</span>
-          )}
+          <span className="field-hint">{t('connections.addServer.passwordKeychainHint')}</span>
         </div>
       )}
 

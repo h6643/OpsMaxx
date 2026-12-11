@@ -1,5 +1,5 @@
 import type { SudoersFileReading } from './sudoers'
-import { englishT, st } from './i18n'
+import { sourceT, st } from './i18n'
 // Who can get into a host, and with which key — roadmap item 23, the read half.
 //
 // One `authorized_keys` file per user per host is the whole dataset, and no GUI
@@ -2451,7 +2451,7 @@ export const ACCESS_WRITE_ENABLED = false
 /** What the panel says beside the switch. It names the ONE unproven thing
  *  rather than gesturing at risk in general, because "this may be unsafe" is
  *  advice nobody can act on and "nobody has watched this work on RHEL 9" is. */
-export const ACCESS_WRITE_OPT_IN_NOTE = englishT('shared.access.write.optInNote')
+export const ACCESS_WRITE_OPT_IN_NOTE = sourceT('shared.access.write.optInNote')
 
 /**
  * What the panel says where the button would be. One source of words, so the
@@ -2470,7 +2470,7 @@ export const ACCESS_WRITE_OPT_IN_NOTE = englishT('shared.access.write.optInNote'
  * If a reader who never expands the detail would be misled by this sentence
  * alone, then this sentence is wrong. It is not allowed to be merely shorter.
  */
-export const ACCESS_WRITE_DISABLED_SUMMARY = englishT('shared.access.write.disabledSummary')
+export const ACCESS_WRITE_DISABLED_SUMMARY = sourceT('shared.access.write.disabledSummary')
 
 /**
  * What to say when the only thing stopping a revocation is the operator's own
@@ -2488,12 +2488,12 @@ export const ACCESS_WRITE_DISABLED_SUMMARY = englishT('shared.access.write.disab
  * turned it on, which is a different statement from "this release cannot do
  * it", on a repo where such claims get checked.
  */
-export const ACCESS_WRITE_OFF_SUMMARY = englishT('shared.access.write.offSummary')
+export const ACCESS_WRITE_OFF_SUMMARY = sourceT('shared.access.write.offSummary')
 
 /** The bridge is a fact about this install, not a decision anybody made. */
-export const ACCESS_WRITE_STALE_BRIDGE = englishT('shared.access.write.staleBridge')
+export const ACCESS_WRITE_STALE_BRIDGE = sourceT('shared.access.write.staleBridge')
 
-export const ACCESS_WRITE_DISABLED_REASON = englishT('shared.access.write.disabledReason')
+export const ACCESS_WRITE_DISABLED_REASON = sourceT('shared.access.write.disabledReason')
 
 /**
  * What the write half will and will not be able to do when it is switched back
@@ -2507,7 +2507,7 @@ export const ACCESS_WRITE_DISABLED_REASON = englishT('shared.access.write.disabl
  * sshd will say which key the session is authenticated with, which is off by
  * default.
  */
-export const ACCESS_WRITE_SCOPE = englishT('shared.access.write.scope')
+export const ACCESS_WRITE_SCOPE = sourceT('shared.access.write.scope')
 
 /** How long the host waits for a disarm before putting the old file back.
  *

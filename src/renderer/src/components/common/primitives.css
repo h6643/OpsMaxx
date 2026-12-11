@@ -404,62 +404,6 @@
   resize: vertical;
 }
 
-/* ---- Vault value ---- */
-.hc-vault-value {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-.hc-vault-value > .hc-input {
-  flex: 1;
-}
-.hc-vault-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hc-vault-name.is-missing {
-  color: var(--danger);
-}
-.hc-vault-name.is-empty,
-.hc-vault-note {
-  color: var(--text-muted);
-}
-.hc-vault-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  width: 280px;
-}
-.hc-vault-field {
-  display: flex;
-  gap: var(--sp-3);
-}
-.hc-vault-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 240px;
-  overflow: auto;
-}
-.hc-vault-entry {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  width: 100%;
-  height: 28px;
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-sm);
-  color: var(--text);
-  text-align: left;
-}
-.hc-vault-entry:hover {
-  background: var(--bg-hover);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hc-popover,
   .hc-split-sep {

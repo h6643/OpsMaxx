@@ -12,7 +12,6 @@ import ssh2 from 'ssh2'
 
 const sshUtils = ssh2.utils
 import { AGENT, EXTENSION, SIGN_FLAGS, type AgentIdentity } from '../../../shared/sshAgentHost'
-import type { VaultEntry } from '../../../shared/vault'
 import {
   EXTENSION_FAILURE,
   FAILURE,
@@ -34,7 +33,7 @@ import type { SigningPolicy } from './policy'
  * a Buffer, so every case below is a unit test with no file system in it.
  */
 
-interface LoadedKey {
+export interface LoadedKey {
   identity: AgentIdentity
   /** ssh2's parsed key. `null` when the entry could not be parsed, in which
    *  case `identity.problem` says why and the key is offered but unusable. */
@@ -48,25 +47,31 @@ export function fingerprintOf(publicKeyBlob: Buffer): string {
   return 'SHA256:' + createHash('sha256').update(publicKeyBlob).digest('base64').replace(/=+$/, '')
 }
 
+export interface StoredKey {
+  id: string
+  name: string
+  privateKey: string
+  passphrase?: string
+}
+
 /**
- * Turns vault entries into keys this agent can offer.
+ * Turns locally stored SSH key material into keys this agent can offer.
  *
  * A key that will not parse is OFFERED WITH ITS REASON rather than dropped.
- * The commonest cause is an entry whose secret slot is not the key's
- * passphrase, and a key that silently vanishes from `ssh-add -l` is a support
- * ticket; one that appears with "the passphrase does not open this key" is a
- * thing the user fixes in ten seconds.
+ * The commonest cause is a wrong passphrase, and a key that silently vanishes
+ * from `ssh-add -l` is a support ticket; one that appears with "the passphrase
+ * does not open this key" is a thing the user fixes in ten seconds.
  */
-export function loadKeys(entries: VaultEntry[]): LoadedKey[] {
+export function loadKeys(entries: StoredKey[]): LoadedKey[] {
   const out: LoadedKey[] = []
   for (const entry of entries) {
-    if (entry.kind !== 'sshkey' || !entry.privateKey) continue
+    if (!entry.privateKey) continue
 
-    const parsed = sshUtils.parseKey(entry.privateKey, entry.password || undefined)
+    const parsed = sshUtils.parseKey(entry.privateKey, entry.passphrase || undefined)
     if (parsed instanceof Error) {
       out.push({
         identity: {
-          entryId: entry.id,
+          keyId: entry.id,
           name: entry.name,
           publicKeyBase64: '',
           keyType: 'unknown',
@@ -81,7 +86,7 @@ export function loadKeys(entries: VaultEntry[]): LoadedKey[] {
     const blob = key.getPublicSSH()
     out.push({
       identity: {
-        entryId: entry.id,
+        keyId: entry.id,
         name: entry.name,
         publicKeyBase64: blob.toString('base64'),
         keyType: key.type,
@@ -100,14 +105,13 @@ export interface SessionState {
 }
 
 export interface AgentDeps {
-  /** The keys to offer, read fresh on every REQUEST_IDENTITIES: the vault can
-   *  lock, unlock or gain an entry between one request and the next, and a
-   *  list cached at startup would go on offering a key the user just deleted. */
+  /** The keys to offer, read fresh on every REQUEST_IDENTITIES: a server can
+   *  gain or lose a key between requests, and a list cached at startup would go
+   *  on offering a key the user just deleted. */
   keys(): LoadedKey[]
   policy(): SigningPolicy
-  /** False when the agent must not sign at all -- the vault is locked, or is
-   *  `secured` and the user asked for that to be enough. Checked before the
-   *  policy, so a locked vault never produces a prompt. */
+  /** False when the agent must not sign at all, such as a locked app session.
+   *  Checked before the policy, so an unusable session never produces a prompt. */
   canSign(): boolean
   log?(message: string): void
 }
@@ -159,9 +163,9 @@ export async function handleMessage(
 
       // Every key-management message. Refused, and this is the one refusal
       // worth being explicit about: an agent that accepts ADD_IDENTITY becomes
-      // a second key store beside the vault, holding material the vault never
-      // saw, surviving no restart and appearing in no backup. The vault is the
-      // store; this is a window onto it.
+      // a second key store beside the application, holding material the app
+      // never saw and appearing in no backup. The app's stored server keys are
+      // the source; this is a window onto them.
       case AGENT.ADD_IDENTITY:
       case AGENT.ADD_ID_CONSTRAINED:
       case AGENT.REMOVE_IDENTITY:
@@ -172,9 +176,9 @@ export async function handleMessage(
         deps.log?.(`refused agent message ${type}: this agent does not store keys`)
         return FAILURE
 
-      // The agent protocol's own lock. Refused because the vault's lock is the
-      // lock: a second one that could disagree with it would be a second thing
-      // to explain and a second thing to get wrong.
+      // The agent protocol's own lock. Refused because the application owns
+      // key availability; a second lock that could disagree would be a second
+      // thing to explain and a second thing to get wrong.
       case AGENT.LOCK:
       case AGENT.UNLOCK:
         return FAILURE
@@ -200,10 +204,11 @@ async function handleSign(r: Reader, session: SessionState, deps: AgentDeps): Pr
   )
   if (!key) return FAILURE
 
-  // Before the policy, so a locked vault never produces a prompt. A prompt
-  // that appears and then cannot succeed teaches people to dismiss prompts.
+  // Before the policy, so an unusable session never produces a prompt. A
+  // prompt that appears and then cannot succeed teaches people to dismiss
+  // prompts.
   if (!deps.canSign()) {
-    deps.log?.('refused a signature: the vault is not in a state that permits signing')
+    deps.log?.('refused a signature: the application session does not permit signing')
     return FAILURE
   }
 

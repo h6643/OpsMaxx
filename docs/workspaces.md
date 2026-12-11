@@ -28,7 +28,7 @@ Open the switcher in the title bar, or **Manage Workspaces** (<kbd>Ctrl</kbd>+<k
 
 Toggle **Password protect** when creating a workspace, or use the padlock on an existing one. Anything that tries to open it — the switcher, the shortcut, the manager — asks for the password first. Unlocks last for the session only; everything re-locks when the app restarts. The password is stored as a scrypt verifier, never as recoverable text.
 
-> **Scope of this feature:** a workspace password gates access **inside the app**. It does not encrypt the workspace's servers on disk. For data that must be protected at rest, use the [Vault](vault.md) or an [encrypted backup](vault.md).
+> **Scope of this feature:** a workspace password gates access **inside the app**. It does not encrypt the workspace's servers on disk. For data that must be protected at rest, use an encrypted backup.
 
 ## Organising servers with folders
 

@@ -113,8 +113,8 @@ quotes the offending line.
 ### Making your own keypair
 
 You do not need `wg` installed. The profile editor has a **Generate keypair**
-button: it mints a Curve25519 private key, stores it in the vault like any
-other credential, and shows you the matching **public key** with a copy button.
+button: it mints a Curve25519 private key, stores it in this machine's OS
+credential store, and shows you the matching **public key** with a copy button.
 
 The public key is the half you hand out — it goes in the `[Peer]` section on
 the server, or into your provider's dashboard. A private key you paste in
@@ -257,8 +257,8 @@ you explicitly turn full-tunnel on for that profile.
 A profile whose `.ovpn` uses `auth-user-pass` without inline credentials needs
 a username and password. A profile with an encrypted private key needs its
 passphrase. You can save both in the profile's dialog: **Username**,
-**Password** and **Private key passphrase**. They go into the vault, never into
-the profile itself. The import opens that dialog straight away for a profile
+**Password** and **Private key passphrase**. They are sealed in this machine's
+OS credential store, never in the profile itself. The import opens that dialog straight away for a profile
 that needs them. Leave a field blank to keep what is saved; **Forget saved
 sign-in** removes them when you press Save.
 
@@ -390,10 +390,10 @@ misleading.
 
 ## Secrets
 
-Keys, certificates, passwords and tokens live in the encrypted vault, as a `VPN
-profile` entry. They travel with an encrypted backup exactly as an SSH key does.
-Starting a profile while the vault is locked prompts you to unlock it — it never
-falls back to an unencrypted copy, because there isn't one.
+Keys, certificates, passwords and tokens live in this machine's OS credential
+store, as a `VPN profile` record. They travel with an encrypted backup exactly
+as an SSH key does. If the record is missing, starting the profile fails with a
+message naming the missing credential; it never falls back to an unstored copy.
 
 Nothing sensitive is passed on a command line, where any other process on the
 machine can read it:

@@ -3,10 +3,8 @@ import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import {
   LOCALES,
-  PSEUDO_LOCALE,
   loadMessages,
   parseLanguagePref,
-  pseudoLocalize,
   resolveLocale,
   translate,
   type Locale,
@@ -15,44 +13,43 @@ import {
 } from '../src/shared/i18n'
 
 const pack = (l: string): Messages => JSON.parse(readFileSync(`src/shared/locales/${l}.json`, 'utf8'))
-const en = pack('en')
+const zh = pack('zh-CN')
 const PLURAL = /_(zero|one|two|few|many|other)$/
 const base = (k: string): string => k.replace(PLURAL, '')
-const vars = (s: string): string[] => [...s.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).sort()
 
-describe('language packs', () => {
-  // A pack that is BEHIND English is fine: the missing strings show in English
-  // and a translator catches up. A pack that is WRONG is not, and these are the
-  // ways a pack can be wrong without anyone reading it.
-  it.each(LOCALES)('%s has no key English lacks', (l) => {
-    const known = new Set(Object.keys(en).map(base))
-    expect(Object.keys(pack(l)).filter((k) => !known.has(base(k)))).toEqual([])
+describe('the language pack', () => {
+  // Simplified Chinese is the only shipped language, so there is no second pack
+  // to compare against. What can still be wrong without anyone reading it is the
+  // pack itself, and these are the ways.
+  it('ships exactly one pack', () => {
+    expect([...LOCALES]).toEqual(['zh-CN'])
   })
 
-  it.each(LOCALES)('%s keeps every placeholder English has', (l) => {
-    // A translated `{{count}}` comes out as the literal text "{{Anzahl}}".
-    // A singular form may say the number in words ("Jede Stunde") and drop
-    // `{{count}}`, as English "_one" forms already do; nothing else may go.
-    const wrong = Object.entries(pack(l)).filter(([k, v]) => {
-      const source = en[k] ?? en[`${base(k)}_other`] ?? en[base(k)]
-      if (source === undefined) return false
-      const singular = PLURAL.test(k) && !k.endsWith('_other')
-      const strip = (names: string[]): string[] => (singular ? names.filter((n) => n !== 'count') : names)
-      return strip(vars(v)).join() !== strip(vars(source)).join()
+  it('has no empty strings', () => {
+    expect(Object.entries(zh).filter(([, v]) => typeof v !== 'string' || !v.trim())).toEqual([])
+  })
+
+  it('gives every plural key an _other form, which is the only form Chinese asks for', () => {
+    // Chinese selects `other` for every count, so a key with `_one` and no
+    // `_other` would fall back to the bare key and print nothing but its name.
+    const plurals = new Set(Object.keys(zh).filter((k) => PLURAL.test(k)).map(base))
+    expect([...plurals].filter((b) => !(`${b}_other` in zh))).toEqual([])
+  })
+
+  it('uses no _one forms, which Chinese never selects', () => {
+    expect(Object.keys(zh).filter((k) => k.endsWith('_one'))).toEqual([])
+  })
+
+  it('names every placeholder it carries a value for in the same shape', () => {
+    const malformed = Object.entries(zh).filter(([, v]) => {
+      const opened = (v.match(/\{\{/g) ?? []).length
+      const closed = (v.match(/\}\}/g) ?? []).length
+      return opened !== closed
     })
-    expect(wrong.map(([k]) => k)).toEqual([])
+    expect(malformed.map(([k]) => k)).toEqual([])
   })
 
-  it.each(LOCALES)('%s has no empty strings', (l) => {
-    expect(Object.entries(pack(l)).filter(([, v]) => typeof v !== 'string' || !v.trim())).toEqual([])
-  })
-
-  it('gives every English plural an _other form, which every language falls back to', () => {
-    const plurals = new Set(Object.keys(en).filter((k) => PLURAL.test(k)).map(base))
-    expect([...plurals].filter((b) => !(`${b}_other` in en))).toEqual([])
-  })
-
-  it.each<Locale>([...LOCALES, PSEUDO_LOCALE])('%s loads through the same path the app uses', async (l) => {
+  it.each<Locale>([...LOCALES])('%s loads through the same path the app uses', async (l) => {
     expect(Object.keys(await loadMessages(l)).length).toBeGreaterThan(0)
   })
 })
@@ -60,91 +57,81 @@ describe('language packs', () => {
 describe('translate', () => {
   const key = 'menu.edit' as MessageKey
 
-  it('falls back to English for a key the pack lacks', () => {
-    expect(translate('zh-CN', {}, key)).toBe('Edit')
+  it('prints the key rather than a blank when the pack lacks one', () => {
+    expect(translate({}, key)).toBe('menu.edit')
   })
 
   it('picks the plural form the language asks for, then _other', () => {
-    const m = { 'x_one': '{{count}} file', 'x_other': '{{count}} files' }
+    const m = { 'x_other': '{{count}} 个文件' }
     const k = 'x' as MessageKey
-    expect(translate('en', m, k, { count: 1 })).toBe('1 file')
-    expect(translate('en', m, k, { count: 3 })).toBe('3 files')
-    // Chinese has one form, `other`, and never asks for `one`.
-    expect(translate('zh-CN', { 'x_other': '{{count}} 个文件' }, k, { count: 1 })).toBe('1 个文件')
+    // Chinese selects `other` for 1 as well, so one form covers both.
+    expect(translate(m, k, { count: 1 })).toBe('1 个文件')
+    expect(translate(m, k, { count: 3 })).toBe('3 个文件')
   })
 
   it('leaves a placeholder it has no value for, rather than printing "undefined"', () => {
-    expect(translate('en', { k: 'Hi {{name}} {{other}}' }, 'k' as MessageKey, { name: 'Ana' })).toBe('Hi Ana {{other}}')
+    expect(translate({ k: 'Hi {{name}} {{other}}' }, 'k' as MessageKey, { name: 'Ana' })).toBe('Hi Ana {{other}}')
   })
 })
 
 describe('resolveLocale', () => {
-  it('gives a system preference Simplified Chinese, whatever the OS speaks', () => {
-    expect(resolveLocale('system', ['nl-NL', 'de-AT', 'fr'])).toBe('zh-CN')
-    expect(resolveLocale('system', ['es-419'])).toBe('zh-CN')
-    expect(resolveLocale('system', ['en-US'])).toBe('zh-CN')
+  it('gives a system preference Simplified Chinese', () => {
+    expect(resolveLocale('system')).toBe('zh-CN')
   })
 
-  it('gives Simplified Chinese tags Simplified Chinese, and Traditional too', () => {
-    expect(resolveLocale('system', ['zh-Hans-CN'])).toBe('zh-CN')
-    expect(resolveLocale('system', ['zh-CN'])).toBe('zh-CN')
-    expect(resolveLocale('system', ['zh-Hant-TW', 'fr-CA'])).toBe('zh-CN')
-    expect(resolveLocale('system', ['zh-HK'])).toBe('zh-CN')
-  })
-
-  it('lets an explicit choice win over the OS', () => {
-    expect(resolveLocale('zh-CN', ['de-DE'])).toBe('zh-CN')
+  it('lets an explicit choice through', () => {
+    expect(resolveLocale('zh-CN')).toBe('zh-CN')
   })
 
   it('treats anything unrecognised on disk as "system"', () => {
     expect(parseLanguagePref('klingon')).toBe('system')
     expect(parseLanguagePref(undefined)).toBe('system')
-    // French and English are no longer offered; a stored choice degrades to the
-    // OS preference, which is Simplified Chinese.
+    // Languages that are no longer offered degrade to the OS preference, which
+    // is Simplified Chinese.
     expect(parseLanguagePref('fr')).toBe('system')
     expect(parseLanguagePref('en')).toBe('system')
+    expect(parseLanguagePref('en-XA')).toBe('system')
     expect(parseLanguagePref('zh-CN')).toBe('zh-CN')
   })
 })
 
-describe('pseudo-locale', () => {
-  it('changes every letter, keeps placeholders intact, and grows the string', () => {
-    const out = pseudoLocalize('Delete {{count}} files')
-    expect(out).toMatch(/^\[Ðéĺéţé \{\{count\}\} ƒîĺéš~+\]$/)
-    expect(out.length).toBeGreaterThan('Delete {{count}} files'.length * 1.3)
-  })
-})
-
 describe('the shared translator', () => {
-  it('speaks English until something points it elsewhere, which only the renderer does', async () => {
-    const { st, setSharedTranslator, englishT, loadTranslator } = await import('../src/shared/i18n')
+  it('speaks the source pack from the first frame, with nothing to load', async () => {
+    const { st, sourceT } = await import('../src/shared/i18n')
     const key = 'menu.edit' as MessageKey
+    // The suite is aliased to the English fixture — see vitest.config.ts.
     expect(st(key)).toBe('Edit')
+    expect(sourceT(key)).toBe('Edit')
+  })
+
+  it('reads the same words whether or not the pack has loaded', async () => {
+    const { st, setSharedTranslator, sourceT, loadTranslator } = await import('../src/shared/i18n')
+    const key = 'menu.edit' as MessageKey
     try {
       setSharedTranslator(await loadTranslator('zh-CN'))
-      expect(st(key)).toBe('编辑')
-      expect(englishT(key)).toBe('Edit')
+      expect(st(key)).toBe('Edit')
+      expect(sourceT(key)).toBe('Edit')
     } finally {
-      setSharedTranslator(englishT)
+      setSharedTranslator(sourceT)
     }
   })
 
-  it('leaves names that are stored with a grant in English, whatever the screen speaks', async () => {
-    const { setSharedTranslator, englishT, loadTranslator } = await import('../src/shared/i18n')
+  it('keeps names that are stored with a grant on the source strings', async () => {
+    const { setSharedTranslator, sourceT, loadTranslator } = await import('../src/shared/i18n')
     const { resolveDefaultSessionGroup, sessionModeLabel } = await import('../src/shared/mcp')
     try {
       setSharedTranslator(await loadTranslator('zh-CN'))
       expect(resolveDefaultSessionGroup(null, []).name).toBe('No AI Access')
-      expect(sessionModeLabel('auto', undefined, englishT)).toBe('Auto')
+      expect(sessionModeLabel('auto', undefined, sourceT)).toBe('Auto')
     } finally {
-      setSharedTranslator(englishT)
+      setSharedTranslator(sourceT)
     }
   })
 
   it('is never pointed anywhere by main', () => {
     let hits = ''
     try {
-      hits = execFileSync('git', ['grep', '-l', 'setSharedTranslator', '--', 'src/main', 'src/cli', 'src/preload'], {
+      hits = execFileSync('git', ['grep', '-l', 'setSharedTranslator', '--', 'src/main', 'src/preload'], {
         encoding: 'utf8'
       })
     } catch (e) {

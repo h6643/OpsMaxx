@@ -16,12 +16,12 @@
  * dependency. Reading a wire format out of an RFC is also simply the right way
  * to get a wire format.
  *
- * WHAT THIS IS FOR. OpsMaxx already holds SSH private keys, encrypted, in its
- * own vault. Every other tool on the machine -- git, rsync, ansible, a
+ * WHAT THIS IS FOR. OpsMaxx already holds SSH private keys in the operating
+ * system keychain. Every other tool on the machine -- git, rsync, ansible, a
  * terminal the user opened themselves -- reaches keys through an agent socket.
- * Without one, a key in the vault is a key only OpsMaxx can use, so people keep
- * a second copy in `~/.ssh` and the vault protects nothing. With one, the vault
- * becomes the place the key actually lives.
+ * Without one, a key stored for OpsMaxx is a key only OpsMaxx can use, so
+ * people keep a second copy in `~/.ssh`. With one, the keychain becomes the
+ * place the key actually lives.
  *
  * It works with no addy at all, which is why the plan calls it the biggest
  * single win in the harvest and why it is not in `src/shared/addy.ts`.
@@ -42,9 +42,9 @@ export const AGENT = {
   SIGN_RESPONSE: 14,
 
   // Key management. REFUSED, every one of them, and not because they are hard.
-  // An agent that accepts ADD_IDENTITY is a second key store beside the vault,
-  // holding material the vault never saw, surviving no restart and appearing in
-  // no backup. The vault is the store; this is a window onto it.
+  // An agent that accepts ADD_IDENTITY is a second key store beside the
+  // application, holding material the app never saw and appearing in no backup.
+  // The stored server keys are the source; this is a window onto them.
   ADD_IDENTITY: 17,
   REMOVE_IDENTITY: 18,
   REMOVE_ALL_IDENTITIES: 19,
@@ -53,9 +53,9 @@ export const AGENT = {
   REMOVE_SMARTCARD_KEY: 21,
   ADD_SMARTCARD_KEY_CONSTRAINED: 26,
 
-  // Locking. Also refused: the vault's own lock is the lock, and a second one
-  // that disagreed with it would be a second thing to explain and a second
-  // thing to get wrong.
+  // Locking. Also refused: the application session owns availability, and a
+  // second lock that disagreed with it would be a second thing to explain and
+  // a second thing to get wrong.
   LOCK: 22,
   UNLOCK: 23,
 
@@ -93,7 +93,7 @@ export type ApprovalScope =
   | 'once'
   /** Every signature with this key until the window passes. */
   | 'window'
-  /** Every signature with this key until the vault locks or the app exits. */
+  /** Every signature with this key until the session locks or the app exits. */
   | 'session'
 
 /**
@@ -118,15 +118,6 @@ export interface SshAgentSettings {
    *  session. The second is for somebody who wants a key usable for one task
    *  and then inert without having to remember to revoke it. */
   onExpiry: 'ask-again' | 'refuse'
-  /** Refuse to sign when the vault is `secured` rather than `open`.
-   *
-   *  The capability axis the plan calls for, and the honest framing of it: a
-   *  background sweep resolving a credential is the app doing what it was
-   *  told, while a signature is something ELSE asking the app to authenticate
-   *  as the user. Somebody who wants the agent inert the moment they walk away
-   *  from the keyboard sets this; somebody running long unattended jobs does
-   *  not. */
-  requireOpenVault: boolean
 }
 
 export const DEFAULT_SSH_AGENT_SETTINGS: SshAgentSettings = {
@@ -136,15 +127,14 @@ export const DEFAULT_SSH_AGENT_SETTINGS: SshAgentSettings = {
   // somebody who never notices it was permissive has not.
   defaultScope: 'once',
   windowMinutes: 15,
-  onExpiry: 'ask-again',
-  requireOpenVault: false
+  onExpiry: 'ask-again'
 }
 
 /** One key the agent can offer, as the UI and the prompt see it. */
 export interface AgentIdentity {
-  /** The vault entry this key came from. */
-  entryId: string
-  /** The entry's name, which is what the approval prompt shows. A prompt that
+  /** The stored server whose key this is. */
+  keyId: string
+  /** The server's name, which is what the approval prompt shows. A prompt that
    *  said only "an SSH key" would be a prompt nobody could answer. */
   name: string
   /** OpenSSH public-key blob, base64. This is the identity on the wire. */
@@ -154,10 +144,9 @@ export interface AgentIdentity {
   /** SHA256:… as `ssh-keygen -l` prints it, so a user can compare it against
    *  what they see elsewhere rather than taking our word for which key it is. */
   fingerprint: string
-  /** Present when the key could not be loaded, e.g. a passphrase the entry's
-   *  secret slot does not match. Offered in the list with the reason rather
-   *  than silently dropped: a key that vanishes without explanation is a
-   *  support ticket. */
+  /** Present when the key could not be loaded, e.g. a wrong passphrase.
+   *  Offered in the list with the reason rather than silently dropped: a key
+   *  that vanishes without explanation is a support ticket. */
   problem?: string
 }
 

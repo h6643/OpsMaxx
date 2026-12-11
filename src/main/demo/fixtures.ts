@@ -42,7 +42,7 @@ export const WORKSPACES = [
   { id: WS_PERSONAL, name: 'Personal', color: 'cyan', hidden: false, locked: false, hasPassword: false }
 ]
 
-/** Password for the locked workspace and the vault. Invented, and printed in the docs. */
+/** Password for the locked workspace. Invented, and printed in the docs. */
 export const DEMO_PASSWORD = 'demo-password'
 
 const s = (

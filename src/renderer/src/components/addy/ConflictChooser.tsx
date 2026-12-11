@@ -90,9 +90,6 @@ export function ConflictChooser(): React.JSX.Element | null {
   }
   /** Why the last button press did not work. It used to fail silently. */
   const [actError, setActError] = useState<string | null>(null)
-  /** The master password the set-aside vault was made with. Held only while
-   *  this dialog is on that conflict. */
-  const [otherPassword, setOtherPassword] = useState('')
   const dialog = useRef<HTMLDivElement>(null)
   const later = useRef<HTMLButtonElement>(null)
 
@@ -186,8 +183,6 @@ export function ConflictChooser(): React.JSX.Element | null {
     return () => document.removeEventListener('keydown', onTab)
   }, [currentId])
 
-  useEffect(() => setOtherPassword(''), [currentId])
-
   if (!current) return null
 
   const act = (run: () => Promise<unknown>): void => {
@@ -255,7 +250,7 @@ export function ConflictChooser(): React.JSX.Element | null {
                   converges on, so keeping it changes nothing anywhere. */}
               <span className="conflict-when">{t('addy.conflict.everyDevice')}</span>
             </h3>
-            <pre>{preview(current.winning, current.collection)}</pre>
+            <pre>{preview(current.winning)}</pre>
           </section>
           <section>
             <h3>
@@ -264,15 +259,14 @@ export function ConflictChooser(): React.JSX.Element | null {
               </span>
               {/* Marked when it is only the relay's word: a copy kept by an
                   older OpsMaxx carries no sealed record of who made it, and
-                  the relay can say anything. For the vault this line is the
-                  whole basis of the choice, so it must not look checked. */}
+                  the relay can say anything, so it must not look checked. */}
               <span className="conflict-when">
                 {current.reportedByRelay
                   ? t('addy.conflict.whenReported', { when: when(current.createdAt) })
                   : when(current.createdAt)}
               </span>
             </h3>
-            <pre>{preview(current.losing, current.collection, current.reportedByRelay)}</pre>
+            <pre>{preview(current.losing)}</pre>
           </section>
         </div>
 
@@ -318,39 +312,6 @@ export function ConflictChooser(): React.JSX.Element | null {
               {t('addy.conflict.keepBoth', { count: combined })}
             </button>
           )}
-          {/* The vault cannot be shown or concatenated — it is ciphertext under
-              a master password — so choosing a whole copy was the only offer,
-              and on the evening a machine joined that meant throwing away one
-              machine's credentials. Opened with the password it was made
-              with, its entries can be added to the vault in use by id. */}
-          {current.collection === 'vault' && current.losing !== undefined && (
-            <form
-              className="conflict-vault-merge"
-              onSubmit={(e) => {
-                e.preventDefault()
-                act(() =>
-                  window.opsmaxx!.addy.mergeVaultCopy(current.id, otherPassword).then((r) => {
-                    if (!r.ok) throw new Error(r.error)
-                  })
-                )
-              }}
-            >
-              <label className="fine" htmlFor="conflict-vault-password">
-                {t('addy.conflict.vaultMerge')}
-              </label>
-              <input
-                id="conflict-vault-password"
-                type="password"
-                autoComplete="off"
-                value={otherPassword}
-                onChange={(e) => setOtherPassword(e.target.value)}
-                disabled={busy}
-              />
-              <button className="btn" type="submit" disabled={busy || otherPassword === ''}>
-                {t('addy.conflict.vaultMergeRun')}
-              </button>
-            </form>
-          )}
           {/* The way out. Nothing is written and nothing is lost: the copy
               stays on the relay and this comes back. */}
           <button
@@ -380,23 +341,9 @@ export function ConflictChooser(): React.JSX.Element | null {
 
 /** A readable summary. Full JSON, pretty-printed, capped: the user is
  *  comparing two things and a truncated one they cannot scroll is worse than
- *  no preview, but a megabyte of vault is not a comparison either. */
-function preview(value: unknown, collection?: string, reportedByRelay?: boolean): string {
+ *  no preview, but a megabyte of JSON is not a comparison either. */
+function preview(value: unknown): string {
   if (value === undefined) return tr('addy.conflict.unreadableCopy')
-  // THE VAULT TRAVELS AS CIPHERTEXT, by design — nothing in the sync path
-  // opens it. Pretty-printing it offered the user two walls of base64 and
-  // asked which one they preferred, which is not a question anybody can
-  // answer. The time and the machine beside the set-aside copy are — and only
-  // when they came from inside the sealed copy rather than from the relay.
-  if (collection === 'vault') {
-    const basis =
-      reportedByRelay === undefined
-        ? tr('addy.conflict.vaultInUse')
-        : reportedByRelay
-          ? tr('addy.conflict.vaultRelayOnly')
-          : tr('addy.conflict.vaultSealed')
-    return tr('addy.conflict.vaultHidden', { basis })
-  }
   const text = JSON.stringify(value, null, 2)
   return text.length > 8000 ? text.slice(0, 8000) + '\n' + tr('addy.conflict.truncated') : text
 }

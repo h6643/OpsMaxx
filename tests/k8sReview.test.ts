@@ -23,7 +23,7 @@ import {
 
 const DIR = fileURLToPath(new URL('./fixtures/k8s/review', import.meta.url))
 const EN = JSON.parse(
-  readFileSync(fileURLToPath(new URL('../src/shared/locales/en.json', import.meta.url)), 'utf8')
+  readFileSync(fileURLToPath(new URL('./fixtures/locales/en.json', import.meta.url)), 'utf8')
 ) as Record<string, string>
 const read = (n: string): string => readFileSync(join(DIR, n), 'utf8')
 const NOW = Date.parse('2026-09-05T21:00:00Z')

@@ -7,7 +7,6 @@ import { AGENT } from '../src/shared/sshAgentHost'
 import { Reader, Writer, frame } from '../src/main/services/sshAgent/protocol'
 import { loadKeys } from '../src/main/services/sshAgent/agent'
 import { listen, type RunningListener } from '../src/main/services/sshAgent/listener'
-import type { VaultEntry } from '../src/shared/vault'
 
 /**
  * The agent over a real socket.
@@ -23,15 +22,11 @@ const { privateKey } = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'pkcs1', format: 'pem' }
 })
 
-const entry: VaultEntry = {
+const entry = {
   id: 'v-1',
   name: 'Production key',
-  kind: 'sshkey',
-  url: '',
-  username: 'root',
-  password: '',
   privateKey
-} as VaultEntry
+}
 
 let running: RunningListener | null = null
 const sockets: Socket[] = []

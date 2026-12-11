@@ -187,7 +187,7 @@ export function WorkspaceManager(): React.JSX.Element {
         </button>
       </div>
       {confirming === id && (
-        <div className="vault-panel">
+        <div className="workspace-panel">
           <div className="row" style={{ gap: 8 }}>
             <span style={{ color: 'var(--danger)', fontSize: 12 }}>
               <Trans i18nKey="workspace.manager.deleteConfirm" values={{ name: wname }} components={{ b: <b /> }} />
@@ -392,7 +392,7 @@ function RenameForm({ id, wname, onDone }: { id: string; wname: string; onDone: 
   }
 
   return (
-    <div className="vault-panel">
+    <div className="workspace-panel">
       <div className="row" style={{ gap: 6 }}>
         <input
           className="input grow"
@@ -484,7 +484,7 @@ function PasswordForm({
   }
 
   return (
-    <div className="vault-panel" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="workspace-panel" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div className="row" style={{ gap: 6 }}>
         {hasPassword && (
           <input
@@ -548,7 +548,7 @@ function PasswordForm({
           {t('common.cancel')}
         </button>
       </div>
-      {error && <div className="vault-error">{error}</div>}
+      {error && <div className="form-error">{error}</div>}
       <div className="faint" style={{ fontSize: 11 }}>
         {t('workspace.password.note')}
       </div>

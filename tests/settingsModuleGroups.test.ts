@@ -24,7 +24,7 @@ const SRC = readFileSync(
 )
 
 const EN = JSON.parse(
-  readFileSync(join(__dirname, '../src/shared/locales/en.json'), 'utf8')
+  readFileSync(join(__dirname, './fixtures/locales/en.json'), 'utf8')
 ) as Record<string, string>
 
 /** The English blurb a group shows, through the key its entry names. */

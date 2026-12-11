@@ -45,7 +45,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const en = JSON.parse(
-  readFileSync(join(__dirname, '..', 'src', 'shared', 'locales', 'en.json'), 'utf8')
+  readFileSync(join(__dirname, 'fixtures', 'locales', 'en.json'), 'utf8')
 ) as Record<string, string>
 
 describe('the pairing panel is not a dead end and the link is consumed', () => {

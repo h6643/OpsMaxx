@@ -3,7 +3,6 @@ import { useApp } from '../../store/app'
 import { useFleetStatus, sweepBlock } from '../../store/fleetStatus'
 import { openSettings } from '../../store/nav'
 import { useT } from '../../lib/i18n'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import { SweepProgress } from './SweepProgress'
 
 /**
@@ -15,8 +14,8 @@ import { SweepProgress } from './SweepProgress'
  * off, background checking might be off — and ended by telling the reader to
  * press Check now. Four maybes and an instruction, none of which is the answer
  * on any particular day, and on the day this was found none of which was even
- * true: the vault was locked, the sweep was collecting nothing, and Check now
- * ran the same sweep that was already failing.
+ * true: a credential was unavailable, the sweep was collecting nothing, and
+ * Check now ran the same sweep that was already failing.
  *
  * So this states ONE reason and offers ONE control, chosen by sweepBlock from
  * the sampler's own idleReason. The reassurance the old copy carried — nothing
@@ -57,25 +56,6 @@ export function SweepEmpty({
         <p className="panel-empty-body">{note}</p>
       )}
       <div className="panel-empty-actions">
-        {/* Raises the app's own unlock dialog right here — Touch ID or Windows
-            Hello where the machine has it, the passphrase otherwise — rather
-            than sending the reader to Settings to do it and come back. That is
-            what store/vaultPrompt.ts exists for, in its own words: so a caller
-            can ask, "rather than the operation simply failing with advice the
-            user then has to act on manually and retry by hand."
-
-            The unlock resolves to a boolean, so a success sweeps immediately
-            and the panel fills. Two clicks from a locked vault to data, and
-            neither of them is a settings screen. */}
-        {block.action === 'unlock-vault' && (
-          <UnlockVaultButton
-            className="btn primary sm"
-            reason={t('monitor.sweep.unlockReason')}
-            // Only on success — sweeping after a cancelled prompt runs the same
-            // sweep that is still breaking on the same lock.
-            onUnlocked={onCheckNow}
-          />
-        )}
         {block.action === 'open-settings' && (
           <button className="btn primary sm" onClick={() => openSettings('monitoring')}>
             <Settings2 size={13} /> {t('monitor.common.openMonitoringSettings')}

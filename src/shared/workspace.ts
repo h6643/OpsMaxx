@@ -4,13 +4,12 @@
 // main process, and WorkspaceManager.tsx disables the form and counts the
 // characters in the renderer. Those were two copies of a `6` kept in step by
 // hand, with a comment on each saying so — the same arrangement that let the
-// vault's minimum drift to three different numbers in one session, which is
-// why VAULT_MIN_PASSWORD now lives in shared/vault.ts. One value, imported
+// minimum drift to different numbers in one session. One value, imported
 // twice.
 //
-// Deliberately NOT the vault's VAULT_MIN_PASSWORD (12), and the difference is
+// Deliberately not the backup passphrase minimum (12), and the difference is
 // the difference between the two things. The vault's password derives the AES
-// key that encrypts the vault file, so its length is the whole of the work an
+// key that encrypts a backup file, so its length is the whole of the work an
 // offline attacker has to do against a file they already hold. This password
 // derives no key and decrypts nothing: it is a scrypt verifier compared in
 // main, and what it gates is which workspaces the renderer will show. The data

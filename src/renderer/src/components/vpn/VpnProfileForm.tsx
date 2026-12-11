@@ -5,7 +5,6 @@ import { useApp } from '../../store/app'
 import { toast } from '../../store/toast'
 import { clsx } from '../../lib/format'
 import { bridgeHas } from '../../lib/bridge'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import { openVpnSecretEntries, storeOpenVpnSecrets, type TypedOpenVpnSecrets } from './openvpnSecrets'
 import { isCidr, isWireGuardKey, parseVpnEndpoint, tailscaleHostname } from '../../../../shared/vpn'
 import { userSuppliesEngine } from '../../../../shared/vpnEngines'
@@ -30,7 +29,7 @@ import type { MessageKey } from '../../../../shared/i18n'
 
 /** A keypair that exists only in this form.
  *
- *  Generating or pasting a key used to write it to the vault on the spot, which
+ *  Generating or pasting a key used to write it to the keychain on the spot, which
  *  meant opening the dialog, pressing Generate, and pressing Cancel left an
  *  entry behind that no profile referenced. Cancel has to mean cancel, so the
  *  pair is held here and written by `save()` or not at all. */
@@ -138,7 +137,7 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
   // reason as `pendingKey`: a secret on the spec is a secret in a JSON blob.
   // Empty means "leave what is stored alone".
   const [creds, setCreds] = useState<TypedOpenVpnSecrets>({})
-  // Vault entries the user asked to forget, released on Save.
+  // Stored credentials the user asked to forget, released on Save.
   const [forgotten, setForgotten] = useState<string[]>([])
 
   /**
@@ -196,7 +195,7 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
 
     // The one write this form performs, and only from here. `stageImportedSecrets`
     // by way of `wireguardKeygen` — the same road an imported key travels, so
-    // there is still exactly one way a WireGuard private key enters the vault.
+    // there is still exactly one way a WireGuard private key enters the keychain.
     //
     // Narrowed on `kind` rather than cast. Only the WireGuard field can set a
     // pending key, so a cast would be correct today and quietly wrong the day
@@ -206,19 +205,15 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
       const wg: WireGuardSpec = spec
       setSaving(true)
       try {
-        const replaces = wg.privateKeyRef?.vaultEntryId
-        const stored = await withVaultUnlock(t('vpn.profileForm.keyUnlockReason', { name }), () =>
-          Promise.resolve(
-            window.opsmaxx?.vpn.wireguardKeygen({
-              profileName: name,
-              workspaceId: draft.workspaceId,
-              privateKey: pendingKey.privateKey,
-              // Released only once the replacement is written, so a profile is
-              // never left pointing at an entry that no longer exists.
-              ...(replaces ? { replaces } : {})
-            })
-          )
-        )
+        const replaces = wg.privateKeyRef?.secretId
+        const stored = await window.opsmaxx?.vpn.wireguardKeygen({
+          profileName: name,
+          workspaceId: draft.workspaceId,
+          privateKey: pendingKey.privateKey,
+          // Released only once the replacement is written, so a profile is
+          // never left pointing at an entry that no longer exists.
+          ...(replaces ? { replaces } : {})
+        })
         if (!stored?.ok || !stored.privateKeyRef) {
           // The form stays open with the key still held, so the user can fix
           // whatever went wrong and press Save again rather than losing it.
@@ -231,8 +226,8 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
       }
     }
 
-    // Stored before the profile, so a refusal (a locked vault, most likely)
-    // leaves the form open with what the user typed still in it.
+    // Stored before the profile, so a refusal leaves the form open with what
+    // the user typed still in it.
     if (spec.kind === 'openvpn' && (creds.username || creds.password || creds.keyPassphrase)) {
       setSaving(true)
       try {
@@ -240,8 +235,7 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
           name,
           draft.workspaceId,
           spec,
-          creds,
-          t('vpn.profileForm.credentialsUnlockReason', { name })
+          creds
         )
         if (!stored.ok) {
           toast(stored.error ?? t('vpn.profileForm.credentialsNotSaved'), 'error')
@@ -798,14 +792,14 @@ interface KeyFieldProps {
  * Two things make this the shape it is.
  *
  * The private key is a secret and the profile is plain JSON, so it never lives
- * on the spec — only a `privateKeyRef` into the vault does, exactly as an
+ * on the spec — only a `privateKeyRef` into the OS keychain does, exactly as an
  * imported profile's does.
  *
  * This field writes nothing. It mints, it derives, it hands the pair up to the
  * form, and the form writes it on Save through the same `stageImportedSecrets`
  * road an import travels. That split exists because the old arrangement stored
  * on the button press: opening the dialog, pressing Generate and pressing
- * Cancel left a vault entry no profile referenced. Cancel now discards the key
+ * Cancel left a keychain record no profile referenced. Cancel now discards the key
  * along with every other unsaved edit, which is what Cancel is for.
  *
  * The public key is the whole point. A private key nobody can get the public
@@ -815,8 +809,8 @@ interface KeyFieldProps {
  * key is being pasted — including for a profile that was imported, which is the
  * one case where the answer was previously "run `wg pubkey` yourself".
  *
- * What is NOT here is the public key of a key already in the vault. The
- * renderer cannot read vault secrets, and adding a route so that it could —
+ * What is NOT here is the public key of a key already in the OS keychain. The
+ * renderer cannot read keychain secrets, and adding a route so that it could —
  * just to display a value the user can also obtain by pasting the key back in —
  * would be a much worse trade than the sentence below saying so.
  */
@@ -838,10 +832,10 @@ function InterfaceKeyField({
   const canMint = bridgeHas(bridge, 'wireguardMint')
   const canDerive = bridgeHas(bridge, 'wireguardPublicKey')
   const shaped = isWireGuardKey(privateKey)
-  const inVault = !!spec.privateKeyRef?.vaultEntryId
+  const hasStoredKey = !!spec.privateKeyRef?.secretId
   // A usable key on screen that the form is not yet holding. Compared against
-  // the pending pair rather than against the vault, because "will be saved" is
-  // now the state that matters and the vault has not been touched.
+  // the pending pair rather than against the keychain, because "will be saved"
+  // is now the state that matters and the keychain has not been touched.
   const dirty = shaped && publicKey !== '' && publicKey !== pending?.publicKey
 
   // Live `wg pubkey` while the user pastes. Cheap enough to run on a settled
@@ -912,7 +906,7 @@ function InterfaceKeyField({
           spellCheck={false}
           autoComplete="off"
           placeholder={
-            inVault
+            hasStoredKey
               ? t('vpn.profileForm.replaceKeyPlaceholder')
               : t('vpn.profileForm.pasteKeyPlaceholder')
           }
@@ -926,7 +920,7 @@ function InterfaceKeyField({
             // Otherwise the form goes on holding a pair the field no longer
             // shows, and Save writes a key the user has visibly deleted. This
             // is not the old behaviour — clearing the box could not unstore a
-            // key that was already in the vault — but nothing is in the vault
+            // key that was already in the keychain — but nothing is in it
             // yet, so the honest reading of an empty box is "not this one".
             if (next === '' && pending) onPending(null)
           }}
@@ -957,11 +951,11 @@ function InterfaceKeyField({
       {dirty && (
         <div className="row" style={{ gap: 6 }}>
           <button className="btn primary sm" disabled={busy} onClick={adopt}>
-            {inVault ? t('vpn.profileForm.replaceStoredKey') : t('vpn.profileForm.useThisKey')}
+            {hasStoredKey ? t('vpn.profileForm.replaceStoredKey') : t('vpn.profileForm.useThisKey')}
           </button>
           <span className="field-hint">
-            {inVault
-              ? t('vpn.profileForm.stillUsesVaultKey')
+            {hasStoredKey
+              ? t('vpn.profileForm.stillUsesStoredKey')
               : t('vpn.profileForm.stillUsesNoKey')}
           </span>
         </div>
@@ -973,7 +967,7 @@ function InterfaceKeyField({
         // user who generated a key and closed the window has to be able to tell
         // whether they have one.
         <span className="field-hint">
-          {inVault
+          {hasStoredKey
             ? t('vpn.profileForm.pendingReplaces')
             : t('vpn.profileForm.pendingSaves')}
         </span>
@@ -1015,15 +1009,15 @@ function InterfaceKeyField({
           ? t('vpn.profileForm.keyHintCannotMint')
           : dirty
             ? // The row above already says what to do about it; repeating
-              // "stored in the vault" here would be a straight contradiction.
+              // "stored in the keychain" here would be a straight contradiction.
               t('vpn.profileForm.keyHintDirty')
             : pending !== null
-              ? // Deliberately not "held in the vault", which is what this said
+              ? // Deliberately not "held in the keychain", which is what this said
                 // when the write happened on the button press. It is held here,
                 // in an unsaved form, and Cancel throws it away.
                 t('vpn.profileForm.keyHintPending')
-              : inVault
-                ? t('vpn.profileForm.keyHintInVault')
+              : hasStoredKey
+                ? t('vpn.profileForm.keyHintStored')
                 : t('vpn.profileForm.keyHintNone')}
       </span>
     </div>
@@ -1355,7 +1349,7 @@ function OpenVpnFields({
           <button
             className="btn sm"
             onClick={() => {
-              // Takes effect on Save, like every other edit here; the vault
+              // Takes effect on Save, like every other edit here; the keychain
               // entries are released then and not at all on Cancel.
               onForget(openVpnSecretEntries(spec))
               onCreds({})
@@ -1378,7 +1372,7 @@ function OpenVpnFields({
               </span>
             ))}
           </div>
-          {/* Read-only: they come out of the sanitised config body in the vault,
+          {/* Read-only: they come out of the sanitised config body in the keychain,
               and editing them here would desynchronise the two. */}
           <span className="field-hint">{t('vpn.profileForm.remotesHint')}</span>
         </div>
@@ -1602,7 +1596,7 @@ function FrpFields({ spec, issue, onChange, shown, focus }: FrpProps): React.JSX
                 client: spec.auth.oidc?.clientId ?? t('vpn.profileForm.clientNotSet')
               })
             : spec.auth.tokenRef
-              ? t('vpn.profileForm.tokenInVault')
+              ? t('vpn.profileForm.tokenStored')
               : t('vpn.profileForm.tokenMissing')}
         </span>
         <Issue at="auth" map={issue} shown={shown} />

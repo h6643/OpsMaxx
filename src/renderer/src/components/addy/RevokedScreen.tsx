@@ -8,7 +8,7 @@ import { useT } from '../../lib/i18n'
  *
  * A block, not a banner. It is rendered INSTEAD of the app rather than over it,
  * because everything it would sit on top of -- the sidebar, the status bar, the
- * command palette -- lists server names, workspace names and vault entries, and
+ * command palette -- lists server names, workspace names and stored secrets, and
  * the point of a revocation is that whoever is holding this machine is no
  * longer entitled to any of it. A modal that merely covers the app leaves all
  * of it one keyboard shortcut away.

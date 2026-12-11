@@ -69,7 +69,7 @@ describe('the collection registry', () => {
     // another device's data, and the second must be. Both would be a Buffer if
     // this returned `Buffer.from('[]')` for a missing key.
     expect(SOURCES.servers!.read()).toBeNull()
-    expect(SOURCES.vault!.read()).toBeNull()
+    expect(SOURCES.knownHosts!.read()).toBeNull()
   })
 
   it('knows which collections the renderer also holds in memory', () => {
@@ -84,7 +84,6 @@ describe('the collection registry', () => {
     // are told separately, from the `onApplied` handler in main — see
     // `vaultExternalChange` and `envSecretsExternalChange`. `knownHosts` is
     // the only one of the three that really does re-read every call.
-    expect(SOURCES.vault!.inRendererStore).toBeFalsy()
     expect(SOURCES.knownHosts!.inRendererStore).toBeFalsy()
   })
 })

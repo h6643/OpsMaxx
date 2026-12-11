@@ -445,9 +445,8 @@ export function shellQuote(s: string): string {
 
 const SECRET = '<secret>'
 const TEMPLATE = /\{\{[^{}]*\}\}/g
-const VAULT_REF = /vault:[A-Za-z0-9_-]{1,64}#(?:password|username)/g
 const referenceOnly = (v: string): boolean =>
-  v.replace(TEMPLATE, '').replace(VAULT_REF, '').replace(/^\s*(?:bearer|basic|token)\b/i, '').trim() === ''
+  v.replace(TEMPLATE, '').replace(/^\s*(?:bearer|basic|token)\b/i, '').trim() === ''
 
 /**
  * What a masked value is shown as: the template it came from, when that is a

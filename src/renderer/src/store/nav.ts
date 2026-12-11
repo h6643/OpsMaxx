@@ -4,23 +4,9 @@ import { type ModuleId } from '../../../shared/modules'
 import type { LogPriority } from '../../../shared/logtail'
 import type { MessageKey } from '../../../shared/i18n'
 
-// Which page of AI & MCP, and which page of Settings, is open. Both used to be
-// local `useState` inside their panel, which meant nothing outside the panel
-// could point at anything inside it.
-
-export type AiSection = 'overview' | 'agents' | 'groups' | 'sessions' | 'approvals' | 'audit' | 'security'
-
-export const AI_SECTION_LABEL_KEYS: Record<AiSection, MessageKey> = {
-  overview: 'nav.ai.overview',
-  agents: 'nav.ai.agents',
-  groups: 'nav.ai.groups',
-  sessions: 'nav.ai.sessions',
-  approvals: 'nav.ai.approvals',
-  audit: 'nav.ai.audit',
-  security: 'nav.ai.security'
-}
-
-export const AI_SECTIONS = Object.keys(AI_SECTION_LABEL_KEYS) as AiSection[]
+// Which page of Settings is open. It used to be local `useState` inside the
+// panel, which meant nothing outside the panel could point at anything inside
+// it.
 
 export type SettingsSection =
   | 'appearance'
@@ -71,44 +57,20 @@ let jumpSeq = 0
 const nextNonce = (): number => (jumpSeq += 1)
 
 interface NavState {
-  aiSection: AiSection
-  aiGroupId: string | null
-  aiSessionId: string | null
   settingsSection: SettingsSection
   monitorTab: MonitorTab
   logTailJump: LogTailJumpRequest | null
-  setAiSection: (s: AiSection) => void
   setSettingsSection: (s: SettingsSection) => void
   setMonitorTab: (t: MonitorTab) => void
-  clearAiGroup: () => void
-  clearAiSession: () => void
 }
 
 export const useNav = create<NavState>((set) => ({
-  aiSection: 'overview',
-  aiGroupId: null,
-  aiSessionId: null,
   settingsSection: 'appearance',
   monitorTab: 'overview',
   logTailJump: null,
-  setAiSection: (s) => set({ aiSection: s, aiGroupId: null }),
   setSettingsSection: (s) => set({ settingsSection: s }),
-  setMonitorTab: (t) => set({ monitorTab: t }),
-  clearAiGroup: () => set({ aiGroupId: null }),
-  clearAiSession: () => set({ aiSessionId: null })
+  setMonitorTab: (t) => set({ monitorTab: t })
 }))
-
-/** Open a page of AI & MCP, optionally on a particular access group. */
-export function openAi(section: AiSection, groupId?: string | null): void {
-  useNav.setState({ aiSection: section, aiGroupId: groupId ?? null })
-  useApp.getState().setActivity('ai')
-}
-
-/** Open Active Sessions on one agent session: its group and mode live there. */
-export function openAiSession(sessionId: string): void {
-  useNav.setState({ aiSection: 'sessions', aiGroupId: null, aiSessionId: sessionId })
-  useApp.getState().setActivity('ai')
-}
 
 /** Open the log tail on one unit on one server, and start it. */
 export function openLogTail(

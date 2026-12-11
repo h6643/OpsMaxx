@@ -25,12 +25,12 @@ export type VpnSecretField =
   | 'configBody'
   | 'proxySecretKey'
 
-// A pointer into the vault. A literal secret must never appear on a
+// A pointer into the OS keychain. A literal secret must never appear on a
 // VpnProfile: profiles are persisted by store.ts into plain JSON.
 export interface VpnSecretRef {
-  vaultEntryId: string
+  secretId: string
   field: VpnSecretField
-  // Which custom vault field holds it, for the fields that don't map onto a
+  // Which custom field holds it, for the fields that don't map onto a
   // built-in slot (per-peer preshared keys, per-proxy secret keys).
   fieldKey?: string
 }
@@ -87,7 +87,7 @@ export type OpenVpnAuthMode = 'none' | 'userpass' | 'userpass-otp'
 export interface OpenVpnSpec {
   kind: 'openvpn'
   // The SANITISED config we re-emitted, including inline <ca>/<cert>/<key>/
-  // <tls-crypt> blocks. Stored whole in the vault; it only ever reaches disk
+  // <tls-crypt> blocks. Stored whole in the keychain; it only ever reaches disk
   // inside a 0700 run directory, and on Windows only because there is no
   // /dev/stdin there.
   configRef: VpnSecretRef
@@ -113,11 +113,11 @@ export interface OpenVpnSpec {
    * It is the identity of a discovered profile, and the whole of what makes a
    * re-scan idempotent: the file stays on disk after the import, so it turns
    * up in every later scan and is skipped because this field already names
-   * it. Never read to start a tunnel — the configuration is in the vault.
+   * it. Never read to start a tunnel — the configuration is in the keychain.
    */
   sourcePath?: string
   // Summary fields kept out of the encrypted config body so the UI can show
-  // something useful without unlocking the vault.
+  // something useful without decrypting the record.
   remotes?: { host: string; port: number; proto: string }[]
   /**
    * Epoch ms at which this profile's own client certificate stops being
@@ -125,7 +125,7 @@ export interface OpenVpnSpec {
    * "fine", it is not known.
    *
    * Computed once at import from material the parser already had, so nothing
-   * unlocks the vault to draw a date. Never set for a pkcs12 profile: that is
+   * reads the secret store to draw a date. Never set for a pkcs12 profile: that is
    * a password-wrapped container, not a certificate.
    */
   clientCertNotAfter?: number
@@ -338,11 +338,10 @@ export interface NgrokTunnel {
 export interface NgrokSpec {
   kind: 'ngrok'
   /**
-   * The account authtoken, in the vault.
+   * The account authtoken, in the OS keychain.
    *
-   * A vault ref rather than a stored string: it has to travel with an encrypted
-   * backup, and the OS keychain is machine-local. It reaches the sidecar per
-   * call and is never written to disk by this app.
+   * A keychain ref rather than a stored string. It reaches the sidecar per call
+   * and is never written to disk by this app.
    */
   authtokenRef?: VpnSecretRef
   tunnels: NgrokTunnel[]
@@ -532,7 +531,7 @@ export type VpnErrorCode =
   | 'network-unreachable'
   | 'server-rejected'
   | 'crash-loop'
-  | 'vault-locked'
+  | 'secret-missing'
   | 'proxy-required'
   | 'version-mismatch'
   | 'interface-conflict'
@@ -725,7 +724,7 @@ export interface StrippedDirective {
 }
 
 // What crosses IPC. Never carries key material — the main-process handler puts
-// everything into the vault and returns refs.
+// everything into the keychain and returns refs.
 export interface VpnImportResult {
   ok: boolean
   error?: string
@@ -773,7 +772,7 @@ export interface VpnImportResultInternal extends VpnImportResult {
 //
 // `VpnMintResult` is the third: a keypair that has been made and *not* stored.
 // The distinction is in the type rather than in a boolean parameter, because
-// "did this write a secret to the vault" is exactly the question a reader
+// "did this write a secret to the keychain" is exactly the question a reader
 // should be able to answer from the call site. The absence of `privateKeyRef`
 // here is the whole point — there is no ref because there is nothing to point
 // at yet, and the form does not create one until the user presses Save.
@@ -798,14 +797,14 @@ export interface VpnKeygenResult {
   publicKey?: string
   // Where the private key was stored. Copy this onto `WireGuardSpec`.
   privateKeyRef?: VpnSecretRef
-  vaultEntryId?: string
+  secretId?: string
 }
 
 /**
- * Where an frp server token ended up in the vault.
+ * Where an frp server token ended up in the keychain.
  *
  * Named beside `VpnKeygenResult` because it is the same shape of operation —
- * a secret the renderer holds for a moment goes into the vault and only a ref
+ * a secret the renderer holds for a moment goes into the keychain and only a ref
  * comes back — and deliberately NOT the same type. A keygen result carries the
  * private key back out so the user can copy the half they have to authorise
  * somewhere else; a token has no such half. Sharing the type would put an
@@ -817,7 +816,7 @@ export interface FrpTokenResult {
   errorCode?: VpnErrorCode
   /** Copy this onto `FrpSpec.auth.tokenRef`. */
   tokenRef?: VpnSecretRef
-  vaultEntryId?: string
+  secretId?: string
 }
 
 export interface OpenVpnCredentialsResult {
@@ -829,7 +828,7 @@ export interface OpenVpnCredentialsResult {
   usernameRef?: VpnSecretRef
   passwordRef?: VpnSecretRef
   keyPassphraseRef?: VpnSecretRef
-  vaultEntryId?: string
+  secretId?: string
 }
 
 /** What the profile form and the connect prompt send to store OpenVPN

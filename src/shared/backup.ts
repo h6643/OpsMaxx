@@ -3,15 +3,15 @@ import { st, type MessageKey, type Translate, translatedTable } from './i18n'
 /**
  * Minimum length of a backup passphrase.
  *
- * Raised from 8 to 12, matching VAULT_MIN_PASSWORD. A backup bundle is the
+ * Raised from 8 to 12. A backup bundle is the
  * one artefact that carries every credential the app holds AND is designed to
  * leave the machine, so it is the last thing that should have a weaker floor
- * than the vault it contains.
+ * than the credentials it contains.
  *
  * Lives here because it had THREE independent copies -- this module's old
  * export in main/services/backup, and a `const MIN_PASSPHRASE = 8` declared
  * locally in each of two settings panels. That is precisely the drift the
- * VAULT_MIN_PASSWORD comment in shared/vault.ts warns about, and the copy that
+ * minimum-length comment warns about, and the copy that
  * disagreed downward would be the one accepting the weak passphrase.
  *
  * Existing bundles are unaffected: the floor is checked when a passphrase is
@@ -35,8 +35,6 @@ export interface BackupPayload {
   // Credentials, unsealed from the OS keychain. Only ever exists inside the
   // encrypted envelope or in memory.
   secrets: Record<string, string>
-  // Already password-encrypted by the vault itself; carried verbatim.
-  vault: unknown | null
   // Per-workspace password verifiers.
   workspaceLocks: unknown | null
   // Trusted SSH host keys.
@@ -50,7 +48,6 @@ export interface BackupSummary {
   databases: number
   workspaces: number
   secrets: number
-  hasVault: boolean
 }
 
 export interface BackupResult {
@@ -69,12 +66,11 @@ export interface BackupResult {
 /**
  * Why a due destination was not attempted, as something other than English.
  *
- * `vault-locked` is the one the UI acts on: it is the only skip with a single
+ * `no-passphrase` is the one the UI acts on: it is the only skip with a single
  * obvious remedy, and the remedy is one the user can perform from wherever they
- * are standing. Matching the sentence instead would make the status bar's
- * offer depend on wording nobody would think to keep stable.
+ * are standing.
  */
-export type BackupSkipCode = 'vault-locked' | 'no-passphrase' | 'other'
+export type BackupSkipCode = 'no-passphrase' | 'other'
 
 export const BACKUP_DESTINATION_KINDS = ['local', 'sftp', 's3', 'addy'] as const
 export type BackupDestinationKind = (typeof BACKUP_DESTINATION_KINDS)[number]
@@ -108,37 +104,10 @@ interface BackupDestinationBase {
    */
   restoreTest: boolean
   /**
-   * Vault entry whose secret is the passphrase a scheduled run encrypts with.
-   *
-   * Required for `everyHours > 0` and meaningless without it: an unattended
-   * run has nobody to type a passphrase. It is a vault reference for the same
-   * reason the S3 secret is — the settings blob is inside the bundle, so a
-   * passphrase kept there would be shipped inside the file it protects, which
-   * is the same as shipping no passphrase at all.
-   *
-   * The consequence is that scheduled runs only happen while the vault is
-   * unlocked. That is stated, and a skipped run says so; it is not a silent
-   * no-op.
+   * Where an unattended run gets its passphrase. It is kept in the OS keychain
+   * under a reserved id that `exportSecrets` refuses to put in a bundle.
    */
-  passphraseVaultEntryId?: string
-  /**
-   * Where an unattended run gets its passphrase.
-   *
-   * `vault` is the default and the safer of the two: the secret exists only
-   * while the vault is open or secured, so a backup cannot be made by anyone
-   * who merely has the machine. The cost is that a schedule stops after a
-   * restart until somebody unlocks, which for a feature whose whole promise is
-   * "stop thinking about it" is a real cost — the status bar now says so rather
-   * than letting it happen quietly.
-   *
-   * `machine` keeps it in the OS keychain instead, under a reserved id that
-   * `exportSecrets` refuses to put in a bundle. Runs then survive restarts with
-   * nobody present. What it gives up is stated where it is chosen: anyone with
-   * this machine can decrypt every bundle this destination has written — which
-   * for an off-site destination is still the attacker needing both — and a
-   * restored machine does not get the passphrase back.
-   */
-  passphraseSource?: 'vault' | 'machine'
+  passphraseSource?: 'machine'
 }
 
 export interface LocalBackupDestination extends BackupDestinationBase {
@@ -167,15 +136,12 @@ export interface S3BackupDestination extends BackupDestinationBase {
   /** Key prefix inside the bucket; '' for the bucket root. */
   prefix: string
   /**
-   * Vault entry holding the credentials: `username` is the access key id and
-   * `password` is the secret access key.
-   *
-   * A vault reference and not the key itself. The secret access key cannot
-   * live in the application settings blob, because that blob is inside every
-   * bundle this destination receives — storing it there would put the key to
-   * the bucket inside every backup sitting in the bucket.
+   * Keychain-backed record holding the credentials: `username` is the access
+   * key id and `password` is the secret access key. The secret cannot live in
+   * the application settings blob, because that blob is inside every bundle
+   * this destination receives.
    */
-  vaultEntryId: string
+  secretId: string
   /**
    * Address objects as `<endpoint>/<bucket>/<key>` rather than
    * `<bucket>.<endpoint>/<key>`. MinIO, Ceph and most S3-compatible stores
@@ -195,8 +161,7 @@ export interface S3BackupDestination extends BackupDestinationBase {
  * Nor does it hold a credential. Every other off-site destination needs one —
  * an SSH server, an access key — and this one authenticates with the device
  * key already in the keychain. There is therefore nothing here that could be
- * put inside the bundle this destination receives, which is the trap the S3
- * destination's `vaultEntryId` comment describes.
+ * put inside the bundle this destination receives.
  *
  * The bundle is sealed A SECOND TIME on the way out, under the epoch's profile
  * key, so the relay holds ciphertext it cannot read even if the passphrase
@@ -471,14 +436,8 @@ export function destinationProblem(d: BackupDestination): string | null {
     if (!d.endpoint.trim()) return st('shared.backup.problem.s3Endpoint')
     if (!d.bucket.trim()) return st('shared.backup.problem.s3Bucket')
     if (!d.region.trim()) return st('shared.backup.problem.s3Region')
-    if (!d.vaultEntryId) {
-      return st('shared.backup.problem.s3VaultEntry')
-    }
     const prefixProblem = s3PrefixProblem(d.prefix)
     if (prefixProblem) return prefixProblem
-  }
-  if (d.everyHours > 0 && !d.passphraseVaultEntryId) {
-    return st('shared.backup.problem.passphraseEntry')
   }
   return null
 }
@@ -504,7 +463,7 @@ export interface BackupTargetsFile {
    * A skip is not a failure and must not be filed as one: nothing was attempted
    * and nothing is broken. It is also not nothing, which is how it used to be
    * treated — `backupTick` wrote the reason into a result object that no caller
-   * read, so a schedule blocked by a locked vault was indistinguishable from a
+   * read, so a schedule blocked by a missing passphrase was indistinguishable from a
    * schedule that was working. That is the failure mode an unattended feature
    * can least afford.
    *

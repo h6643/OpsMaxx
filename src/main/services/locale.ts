@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import {
   LocalizedError,
-  englishT,
+  sourceT,
   loadTranslator,
   parseLanguagePref,
   resolveLocale,
@@ -16,26 +16,25 @@ import {
 // main draws are built here, before and without the renderer.
 
 let pref: LanguagePref = 'system'
-let loaded: Locale = 'en'
-let current: Translate = englishT
+let loaded: Locale = 'zh-CN'
+let current: Translate = sourceT
 
-export function currentLocale(system: readonly string[]): Locale {
-  return resolveLocale(pref, system)
+export function currentLocale(): Locale {
+  return resolveLocale(pref)
 }
 
-/** Main's translator. English until the chosen pack has loaded. */
+/** Main's translator. Source strings until the pack has loaded. */
 export const mt: Translate = (key, vars) => current(key, vars)
 
 /**
  * Read the setting out of the data blob and, when that changes the language,
  * load the pack and call `onChange` so whatever main has already drawn is drawn
- * again. `system` is the OS's preferred languages, passed in so a test can
- * choose them. Returns whether a load started, i.e. whether `onChange` is coming.
+ * again. Returns whether a load started, i.e. whether `onChange` is coming.
  */
-export function syncLanguage(data: unknown, system: readonly string[], onChange: () => void): boolean {
+export function syncLanguage(data: unknown, onChange: () => void): boolean {
   const settings = (data as { settings?: { language?: unknown } } | null)?.settings
   pref = parseLanguagePref(settings?.language)
-  const want = resolveLocale(pref, system)
+  const want = resolveLocale(pref)
   if (want === loaded) return false
   loaded = want
   void loadTranslator(want).then(
@@ -46,8 +45,9 @@ export function syncLanguage(data: unknown, system: readonly string[], onChange:
       onChange()
     },
     () => {
-      // A pack that will not load leaves main in English rather than broken.
-      if (loaded === want) current = englishT
+      // A pack that will not load leaves main on the source strings rather than
+      // broken — the same words, so nothing reads as a key.
+      if (loaded === want) current = sourceT
     }
   )
   return true

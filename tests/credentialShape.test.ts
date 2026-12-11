@@ -23,16 +23,6 @@ describe('the note under an authentication failure', () => {
     expect(note).toMatch(/Edit connection/)
   })
 
-  // A locked vault cannot supply anything, and that is a different fix from
-  // any of the others: unlock it, do not go editing the connection.
-  it('names a locked vault as the reason', () => {
-    expect(credentialNote({ kind: 'vault', vaultLocked: true })).toMatch(/vault is locked/i)
-  })
-
-  it('adds nothing for an unlocked vault, which is simply a rejected credential', () => {
-    expect(credentialNote({ kind: 'vault', vaultLocked: false })).toBeNull()
-  })
-
   /**
    * The key case names the path, because the next question is always "which
    * key?" — and a path is not a secret: the connection editor shows it.
@@ -68,14 +58,13 @@ describe('the note under an authentication failure', () => {
       { kind: 'none' },
       { kind: 'password' },
       { kind: 'agent' },
-      { kind: 'vault', vaultLocked: true },
       { kind: 'key', keyPath: '/home/u/.ssh/id_rsa' }
     ]
     for (const s of shapes) {
       const note = credentialNote(s) ?? ''
       // A path is fine — the editor shows it. A secret never appears because
       // the type has nowhere to put one.
-      expect(Object.keys(s).every((k) => ['kind', 'keyPath', 'vaultLocked'].includes(k))).toBe(true)
+      expect(Object.keys(s).every((k) => ['kind', 'keyPath', 'certificatePath'].includes(k))).toBe(true)
       expect(note).not.toMatch(/passphrase|password:/i)
     }
   })

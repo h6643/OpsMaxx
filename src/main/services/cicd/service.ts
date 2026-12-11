@@ -16,8 +16,9 @@
 import { createGithubAdapter } from './github'
 import { createGitlabAdapter, GITLAB_AUTH_HEADER } from './gitlab'
 import { createJenkinsAdapter } from './jenkins'
-import { resolveVaultField } from '../credentialResolver'
 import { fieldsOf, heldFields, SyncHeldError } from '../syncTrust'
+import { getSecret } from '../secrets'
+import { cicdSecretId } from '../secretRecord'
 import { httpRequest } from '../httpClient'
 import { LocalizedError } from '../../../shared/i18n'
 import { getCachedServer, type CachedServer } from '../mcpDataCache'
@@ -43,31 +44,20 @@ const REDIRECT_HOPS = 3
 /**
  * The connection's token, read at the moment of use and never cached here.
  *
- * `resolveVaultField` is the single read path for a stored secret, and a
- * locked vault throws `VaultLockedError` out of it. That error is deliberately
- * NOT caught: "the vault is locked" and "the CI server is unreachable" send the
- * user to two completely different places, and falling back to a stale copy of
- * a token the user has since rotated is worse than either.
- *
- * The `key` vault kind keeps its secret in `password` (`shared/vault.ts:19`),
- * so that is the slot for all three providers — what differs is the header it
- * ends up in, which is `authHeaders` below.
+ * The token lives in this machine's OS keychain under an id derived from the
+ * connection. What differs between providers is only the header it ends up in,
+ * which is `authHeaders` below.
  */
 export function resolveSecret(connection: CicdConnection): string {
   /**
    * THE ONE PLACE A CI TOKEN IS READ, so the one place a synced record is
-   * stopped from choosing where it goes. A connection names a vault entry AND
-   * the URL the token is sent to, and both arrive by sync; a device on the
-   * account could otherwise pair any entry with its own URL and have every
-   * other device post that secret to it on the next poll. Held until the
-   * person confirms it on this device — discovery and polling fail closed here,
-   * and the CI panel and Sync & devices show what is waiting. See
-   * services/syncTrust.ts.
+   * stopped from choosing where it goes: the URL arrives by sync and is held
+   * until the person confirms it on this device. See services/syncTrust.ts.
    */
   const fields = fieldsOf('cicd', connection as never)
   if (fields && heldFields('cicd', connection.id, fields).length > 0) throw new SyncHeldError(connection.name)
-  const secret = resolveVaultField({ vaultEntryId: connection.vaultEntryId, slot: 'password' })
-  if (secret === null) {
+  const secret = getSecret(cicdSecretId(connection.id))
+  if (!secret) {
     throw new LocalizedError('main.cicd.noCredential', { name: connection.name })
   }
   return secret

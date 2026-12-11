@@ -27,7 +27,7 @@ bounds that, and how to opt out of it, is in
 - SSH passwords
 - SSH private keys or passphrases
 - Database passwords or connection-string credentials
-- Vault secrets — there is no MCP tool that can read the Vault at all
+- Stored credentials — there is no MCP tool that can read the credential store at all
 - Sudo or root access — unrestricted shells (`sudo -i`, `su`, ...) are refused on every profile but one: a session you have put on Bypass (see [Permission profiles](AI-MCP.md#permission-profiles))
 
 It only ever gets a friendly server name, whatever a capability's ALLOW/ASK/DENY setting permits,

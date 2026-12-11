@@ -47,8 +47,8 @@ A URL typed without a scheme gets one:
 - **Method and URL.** Query parameters stay in step with the URL both ways. A disabled row stays in the table but is left out of the URL. `:id` and `{id}` segments are listed under **Path parameters**.
 - **Variables.** Write `{{name}}` anywhere. Hover a token, or press **⌘I** (Ctrl+I) with the caret in it, to see its value and where it comes from. If a token cannot be resolved, OpsMaxx stops before sending and names it. Add it, or choose **Send anyway** (offered unless the token is in the host part of the URL).
 - **Auth.** The types are Inherit from collection, No auth, Bearer token, Basic, and API key (header or query).
-  - A secret typed as plain text is sent but **not saved**. The field says "Not saved — kept for this session only" and offers **Move to vault…**, which creates or unlocks the [vault](../../vault.md) if needed and replaces the text with a `vault:` reference.
-  - References resolve at send time: in headers, the URL, auth fields and form rows. They **never** resolve inside a JSON, XML or text body, because a server can echo a body back.
+  - A secret typed as plain text is sent but **not saved**. The field says "Not saved — kept for this session only" and is empty again after a restart.
+  - Variables resolve at send time in headers, the URL, auth fields and form rows. They **never** resolve inside a JSON, XML or text body, because a server can echo a body back.
 - **Headers.** OpsMaxx sets some headers itself. Turn on **Auto-generated headers** in the Layout menu to see them, each with the reason it is there.
   - `User-Agent`, `Content-Type`, `Authorization` and `Cookie`: a row of your own replaces each one.
   - `Content-Length` and `Host`: set by the connection, and cannot be overridden.
@@ -64,7 +64,7 @@ A URL typed without a scheme gets one:
 - **Headers**, **Cookies** and **Timeline** are the other tabs. Timeline shows what was actually sent, with credentials masked.
 - Right-click the body for:
   - Find (**⌘F**), Wrap lines, and Fold all / Unfold all;
-  - **Copy value** and **Set as variable…**, which act on the JSON value under the caret. When the value looks like a credential (a token, or a name such as `access_token`), the dialog warns that a variable is saved and synced as plain text and offers **Store in vault…**;
+  - **Copy value** and **Set as variable…**, which act on the JSON value under the caret. When the value looks like a credential (a token, or a name such as `access_token`), the dialog warns that a variable is saved and synced as plain text;
   - **Copy response** and **Save response to file…**. Saving starts in your Downloads folder and writes the bytes unchanged.
 
 **Cookies** from responses go into a jar that lives until you quit OpsMaxx. The jar is kept per workspace **and per route**, because `localhost` through `web-01` is not the same machine as `localhost` here. A `Secure` cookie is never sent over `http://`. **Layout ▸ Cookies…** shows the jar and clears it.
@@ -131,7 +131,7 @@ A URL typed without a scheme gets one:
   - **Re-import** replaces a collection's requests, after you confirm.
 - **Generate code:** the code button in the request's toolbar opens a drawer with the request as cURL, fetch, Python (requests), Go or HTTPie. It is masked the same way as Copy as cURL, and **Include secrets…** asks first.
 - **Copy as cURL:** **⇧⌘C** (Ctrl+Shift+C), from the Send menu, or from a tree row.
-  - It **masks credentials by default**. Vault values, credential-named headers, query values and form fields, and URL passwords become `{{name}}` or `<secret>`.
+  - It **masks credentials by default**. Credential-named headers, query values and form fields, and URL passwords become `{{name}}` or `<secret>`.
   - **Copy as cURL (with secrets)…** asks first.
   - Every argument is single-quoted, so the command is safe to paste into a shell.
 
@@ -183,12 +183,12 @@ The **Layout** menu (at the right of the tab strip) offers:
 | Request history | its own file on this device | **never** synced or backed up |
 | Responses, cookies, WebSocket logs, GraphQL schemas, chosen files | memory | gone when you quit |
 
-- **Typed credentials are not kept.** Before anything is saved or synced, OpsMaxx removes these, unless they are `{{variables}}` or vault references:
+- **Typed credentials are not kept.** Before anything is saved or synced, OpsMaxx removes these, unless they are `{{variables}}`:
   - auth secret fields;
   - `Authorization`, `Proxy-Authorization` and `Cookie` header values;
   - URL passwords.
 
-  Other values that look like credentials, such as an `X-Api-Key` header or a variable holding a token, are saved as written, with a warning that offers **Move to vault…**.
+  Other values that look like credentials, such as an `X-Api-Key` header or a variable holding a token, are saved as written, with a warning.
 - **History:**
   - is sealed with your operating system's keyring. On a machine with no keyring (some Linux desktops) it is kept for the session only, and the History pane says so;
   - keeps 30 days or 2,000 entries, whichever runs out first;
@@ -203,25 +203,23 @@ The old client's collections and environments are converted the first time the n
 - A collection built from an OpenAPI description may need **Re-import**. For a file, choose the same file again: only its name was kept.
 - Old cookies are cleared.
 - Anything that could not be converted is kept aside rather than dropped, and the banner says how many.
-- Credentials typed into the old Auth panel were never saved. Re-enter them, ideally as vault references.
+- Credentials typed into the old Auth panel were never saved. Re-enter them when you need to send the request.
 - **Recover old data…** runs the conversion again from a copy of the old data. It adds collections and never overwrites existing ones.
 
 ## Verification
 
 - A request sent through a server shows "via" that server on the response's status row, and in **Timeline**.
-- **Timeline** and **Copy as cURL** show `{{name}}` or `<secret>`, never a vault value.
+- **Timeline** and **Copy as cURL** show `{{name}}` or `<secret>`, never a resolved credential value.
 - After a restart, an auth field you typed as plain text reads "Not saved — kept for this session only".
 
 If something goes wrong:
 - **Certificate errors:** add the server's CA in **Collection ▸ Connection** rather than turning verification off.
 - **"This port does not speak TLS":** the URL says `https://` but the service speaks plain HTTP. Retry with `http://`.
 - **Route missing:** the server or VPN profile was deleted. Choose another in **Send from**.
-- **Vault locked:** unlock it from the prompt, then send again.
 - **Unresolved variable:** add it to the environment, the collection or globals from the variable card.
 
 ## Related
 
-- [Vault](../../vault.md): where secrets referenced by `vault:` are kept.
 - [Tunnels](../../tunnels.md) and [VPN](../../VPN.md): the other ways traffic reaches private networks.
 - [Security](../../security.md)
 - [Features](../../features.md)

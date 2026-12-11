@@ -18,6 +18,7 @@ import type {
   ProcessStatus,
   ProcessesBridge
 } from '../../../../shared/processes'
+import { storeProcessEnvSecret } from './processEnvSecret'
 
 // Roadmap item 1 — the local half. See src/shared/processes.ts for why there
 // is no remote half, no auto-start, and no environment VALUE anywhere in this
@@ -100,6 +101,10 @@ export function ProcessesPanel(): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState<ProcessDraft>(emptyDraft)
   const [argsText, setArgsText] = useState('')
+  // Values typed for `kind: 'secret'` rows while the form is open. They are
+  // written to the OS keychain on submit and never leave this component
+  // otherwise.
+  const [secretValues, setSecretValues] = useState<Record<number, string>>({})
 
   // Held in a ref so the polling effect does not re-subscribe every time the
   // open row changes, which would restart the interval on each keystroke.
@@ -173,10 +178,33 @@ export function ProcessesPanel(): React.JSX.Element {
     }
     setError(null)
     try {
-      await bridge.create(next)
+      const env: ProcessEnvVar[] = []
+      for (const [i, e] of next.env.entries()) {
+        if (e.kind !== 'secret') {
+          env.push(e)
+          continue
+        }
+        if (!e.secretId) {
+          const value = secretValues[i] ?? ''
+          if (!value) {
+            setError(t('processes.form.secretRequired'))
+            return
+          }
+          const stored = await storeProcessEnvSecret(value)
+          if (!stored.ok) {
+            setError(t('processes.form.secretNotStored'))
+            return
+          }
+          env.push({ ...e, secretId: stored.secretId })
+        } else {
+          env.push(e)
+        }
+      }
+      await bridge.create({ ...next, env })
       setAdding(false)
       setDraft(emptyDraft())
       setArgsText('')
+      setSecretValues({})
       await refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -263,17 +291,22 @@ export function ProcessesPanel(): React.JSX.Element {
                 style={{ flex: '0 0 26%' }}
                 aria-label={t('processes.form.varSource', { n: i + 1 })}
                 value={e.kind}
-                onChange={(ev) =>
+                onChange={(ev) => {
+                  setSecretValues((v) => {
+                    const next = { ...v }
+                    delete next[i]
+                    return next
+                  })
                   setEnv(
                     i,
-                    ev.target.value === 'vault'
-                      ? { key: e.key, kind: 'vault', vaultEntryId: '', slot: 'password' }
+                    ev.target.value === 'secret'
+                      ? { key: e.key, kind: 'secret', secretId: '', slot: 'password' }
                       : { key: e.key, kind: 'literal', value: '' }
                   )
-                }
+                }}
               >
                 <option value="literal">{t('processes.form.source.literal')}</option>
-                <option value="vault">{t('processes.form.source.vault')}</option>
+                <option value="secret">{t('processes.form.source.secret')}</option>
               </select>
               {e.kind === 'literal' ? (
                 <input
@@ -286,10 +319,13 @@ export function ProcessesPanel(): React.JSX.Element {
               ) : (
                 <input
                   className="input"
-                  value={e.vaultEntryId}
-                  aria-label={t('processes.form.varVaultEntry', { n: i + 1 })}
-                  onChange={(ev) => setEnv(i, { ...e, vaultEntryId: ev.target.value })}
-                  placeholder={t('processes.form.vaultEntryPlaceholder')}
+                  type="password"
+                  value={secretValues[i] ?? ''}
+                  aria-label={t('processes.form.varSecret', { n: i + 1 })}
+                  onChange={(ev) =>
+                    setSecretValues((v) => ({ ...v, [i]: ev.target.value }))
+                  }
+                  placeholder={t('processes.form.secretPlaceholder')}
                 />
               )}
               <button
@@ -314,13 +350,6 @@ export function ProcessesPanel(): React.JSX.Element {
           </button>
           <div className="s-desc">
             {t('processes.form.secretHelp')}
-            {/* A vault entry is identified rather than PICKED, and that is a
-                boundary rather than an oversight: a module may not reach
-                `window.opsmaxx.vault` (MODULE_FORBIDDEN_BRIDGE), which
-                returns every entry with its password in it. A picker needs
-                main to offer names and ids WITHOUT values — a channel that
-                does not exist yet, and adding one is a decision about the
-                vault rather than about this panel. */}
           </div>
 
           <label className="s-label">{t('processes.form.restartLabel')}</label>
@@ -473,7 +502,7 @@ export function ProcessesPanel(): React.JSX.Element {
                 {p.env.map((e) => (
                   <span key={e.key} className="chip" style={{ marginRight: 4 }}>
                     {e.key}
-                    {e.source === 'vault' ? ` ${t('processes.fromVault')}` : ''}
+                    {e.source === 'secret' ? ` ${t('processes.fromSecret')}` : ''}
                   </span>
                 ))}
               </div>

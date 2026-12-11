@@ -490,7 +490,6 @@ export function certificateBlocks(text: string): { pem: string } | { error: stri
  *     LAST `@` before the authority ends, as RFC 3986 parsers read it;
  *   - a token as the username with no password (`ghp_…@github.com`), which
  *     is why callers mask the whole userinfo rather than only a password.
- * The `#` inside a `vault:<id>#field` reference does not end the authority.
  */
 export function userinfoSpan(url: string): { start: number; end: number } | null {
   const lead = url.length - url.trimStart().length
@@ -504,7 +503,7 @@ export function userinfoSpan(url: string): { start: number; end: number } | null
       end = i
       break
     }
-    if (ch === '#' && !/vault:[A-Za-z0-9_-]{1,64}$/.test(url.slice(start, i))) {
+    if (ch === '#') {
       end = i
       break
     }

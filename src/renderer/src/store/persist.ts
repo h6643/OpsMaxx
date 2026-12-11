@@ -53,7 +53,7 @@ interface Persisted {
   servers: unknown
   vpns: unknown
   // Absent in saves written before the CI/CD module existed. The records carry
-  // a `vaultEntryId` and never a token — see shared/cicd.ts.
+  // a keychain-derived id and never a token — see shared/cicd.ts.
   cicdConnections?: unknown
   settings: unknown
   // Absent in saves written before the window was restored across restarts.
@@ -76,7 +76,7 @@ export const saveSoon = (): void => {
 // dozens of times a session, and collapsing a Fleet Monitor group flips
 // MonitorGroup.collapsed — both change the array's reference, but neither is
 // something a backup needs to capture. Comparing without them is what keeps
-// "Backup out of date" meaning what it says: your servers, workspaces, vault
+// "Backup out of date" meaning what it says: your servers, workspaces, credentials
 // or connections changed, not that you opened a terminal or collapsed a
 // panel.
 function serversWithoutStatus(servers: Server[]): Omit<Server, 'status'>[] {
@@ -149,30 +149,6 @@ async function hydrate(): Promise<void> {
     if (!st.isWorkspaceAccessible(st.activeWorkspaceId)) st.lockWorkspace(st.activeWorkspaceId)
   }
 
-  /**
-   * Which vault entry each server logs in with, on the record.
-   *
-   * Main announces every credential saved here that names an entry, whichever
-   * screen saved it; the link then syncs, and is how the user's other devices
-   * learn which entry to use (see main/services/credentialLink.ts). Once at
-   * load, records with no link yet take the one this device stores -- every
-   * server set up before links existed. Only where there is none: a link that
-   * differs came from another device, and this device's own credential wins
-   * here without needing to overwrite it everywhere else.
-   */
-  window.opsmaxx?.secrets?.onVaultLinked?.((id, vaultEntryId) =>
-    useApp.getState().linkVaultEntries({ [id]: vaultEntryId })
-  )
-  {
-    const st = useApp.getState()
-    const unlinked = st.servers.filter((r) => !r.vaultEntryId).map((r) => r.id)
-    const links = unlinked.length ? await window.opsmaxx?.secrets?.vaultLinks?.(unlinked) : undefined
-    if (links && Object.keys(links).length) useApp.getState().linkVaultEntries(links)
-  }
-
-  // Main owns the vault's idle timer, same as the connection pool below.
-  void window.opsmaxx?.vault?.setAutoLock?.(useApp.getState().settings.vaultAutoLockMinutes)
-
   // Main owns the connection pool, so mirror the retention policy into it.
   void window.opsmaxx?.ssh.setPoolIdle(useApp.getState().settings.sshMasterIdleMinutes)
   // Main defaults this ON and only ever hears otherwise from here, so a fresh
@@ -203,9 +179,6 @@ async function hydrate(): Promise<void> {
     }
     if (state.settings.sshMasterIdleMinutes !== prev.settings.sshMasterIdleMinutes) {
       void window.opsmaxx?.ssh.setPoolIdle(state.settings.sshMasterIdleMinutes)
-    }
-    if (state.settings.vaultAutoLockMinutes !== prev.settings.vaultAutoLockMinutes) {
-      void window.opsmaxx?.vault?.setAutoLock?.(state.settings.vaultAutoLockMinutes)
     }
     const serversRefChanged = state.servers !== prev.servers
     const monitorGroupsRefChanged = state.monitorGroups !== prev.monitorGroups
@@ -272,7 +245,7 @@ async function hydrate(): Promise<void> {
     // placement is the whole decision: a theme change has to trigger a SAVE, or
     // it is forgotten again on the next launch, but it must not mark the backup
     // stale. "Backup out of date" has to keep meaning that servers, workspaces,
-    // vault entries or connections changed -- if switching to light mode raised
+    // keychain records or connections changed -- if switching to light mode raised
     // it, the warning would stop being believed, which is the failure
     // `serversWithoutStatus` above exists to prevent for a different field.
     const themeChanged = state.theme !== prev.theme
@@ -312,7 +285,7 @@ async function hydrate(): Promise<void> {
 }
 
 /** The store keys an inbound collection can land in. A collection not in here
- *  lives somewhere else on disk and needs no reload — `vault`, `knownHosts`
+ *  lives somewhere else on disk and needs no reload — `knownHosts`
  *  and `env` are read from their own files by the code that uses them. */
 const STORE_KEYS = new Set([
   'workspaces',

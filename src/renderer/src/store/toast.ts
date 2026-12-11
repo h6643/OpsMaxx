@@ -5,8 +5,8 @@ export type ToastKind = 'info' | 'ok' | 'error'
 /** The thing to do about it.
  *
  *  A message that tells someone to go and do something, without giving them a
- *  way to do it, has handed them a research task. "Unlock the vault and try
- *  again" means: find the vault, work out what a vault is, unlock it, come back,
+ *  way to do it, has handed them a research task. "Reconnect the keychain and try
+ *  again" means: work out what failed, find it, fix it, come back,
  *  and remember what you were doing. The button removes all of that. */
 export interface ToastAction {
   label: string
@@ -90,8 +90,8 @@ export const useToasts = create<ToastState>((set) => ({
  * Show a message.
  *
  * Pass an `action` whenever the message asks the user to do something — which
- * is nearly always, for an error. `toast('Unlock the vault and try again')` is
- * a dead end; `toast('...', 'error', { label: 'Unlock vault', run: unlock })`
+ * is nearly always, for an error. `toast('Fix the credential and try again')` is
+ * a dead end; `toast('...', 'error', { label: 'Open settings', run: open })`
  * is a fix.
  *
  * Errors stay until dismissed. Anything else clears itself, with a longer

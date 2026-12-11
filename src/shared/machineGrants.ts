@@ -3,7 +3,7 @@
  * master password, so that work with nobody present still happens.
  *
  * `MACHINE_ONLY_SECRET_PREFIX` (main/services/secrets.ts) puts a secret in the
- * OS keychain instead of the vault. That is what lets a 03:00 backup run after
+ * OS keychain. That is what lets a 03:00 backup run after
  * an overnight reboot, and the trade only holds because such a secret is
  * excluded from `exportSecrets` and refused by `importSecrets` — it cannot
  * leave in a bundle.
@@ -49,7 +49,7 @@ export interface MachineGrant {
 export interface GrantDestination {
   id: string
   name: string
-  passphraseSource?: 'vault' | 'machine'
+  passphraseSource?: 'machine'
 }
 
 export interface MachineGrantView {

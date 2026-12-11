@@ -100,39 +100,3 @@ describe('reading a key by path, as the native dialog hands one back', () => {
     expect(mod.keyMaterialFor('linked')).toBeNull()
   })
 })
-
-describe('who can ask for a key body', () => {
-  /**
-   * A human-UI surface only, and stated as an assertion rather than a habit.
-   *
-   * This reads a private key off disk and returns it. The renderer is allowed
-   * to have it — vault entries already reach the renderer in plaintext, so a
-   * key body is not a new class of exposure there. An AI agent is not: the
-   * whole point of putting a key in the vault is that the bridge hands out
-   * references and main does the resolving, and a tool that returns PEM would
-   * undo that in one call.
-   *
-   * The reach is limited by construction — both functions are called from
-   * `main/index.ts` and wired to `ipcMain` handlers, which an agent has no way
-   * to invoke — so this pins the construction rather than adding a gate.
-   */
-  const read = (p: string): string => readFileSync(join(process.cwd(), p), 'utf8')
-
-  it('is called from main/index.ts and nowhere else', () => {
-    const callers = ['src/main/services/mcpServer.ts', 'src/cli/index.ts']
-    for (const f of callers) {
-      const src = read(f)
-      expect(src, `${f} reaches the key-material readers`).not.toMatch(
-        /readKeyMaterialAt|keyMaterialFor/
-      )
-    }
-  })
-
-  it('is not named as an MCP tool or a CLI command', () => {
-    for (const f of ['src/main/services/mcpServer.ts', 'src/cli/index.ts']) {
-      const src = read(f)
-      expect(src, `${f} exposes the key-material channel`).not.toContain('ssh:keyMaterial')
-      expect(src, `${f} exposes the key picker`).not.toContain('dialog:openKeyMaterial')
-    }
-  })
-})

@@ -261,11 +261,9 @@ export class ComposeReader {
   /**
    * Write ONE variable into a `.env`, with a value this class is HANDED.
    *
-   * It does not reach the vault. The caller resolves the value and passes it,
+   * It does not reach the keychain. The caller resolves the value and passes it,
    * exactly as `dbSampler` is handed resolved configs and `driftReader` is
-   * denied the resolver entirely: the vault-shaped decisions stay in one place,
-   * and a reader that could open the vault to fill in a write is a reader with
-   * a reason to be given the vault.
+   * denied the resolver entirely: the credential decisions stay in one place.
    *
    * NOTHING ABOUT THE VALUE COMES BACK. The result says which line changed and
    * whether it was replaced or appended. There is no field on it that could
@@ -289,9 +287,9 @@ export class ComposeReader {
     if (typeof value !== 'string' || value === '') {
       // An empty value would write `NAME=""`, which is a real and different
       // thing from the variable the operator meant to set. It is refused rather
-      // than written, because the likeliest cause is a vault field that is
+      // than written, because the likeliest cause is a secret field that is
       // empty or a slot that does not exist on that entry.
-      return { ok: false, reason: 'that vault entry has nothing in the field you picked' }
+      return { ok: false, reason: 'that stored secret has nothing in the field you picked' }
     }
     const read = await this.readFile(cfg, req.path, opts)
     if (!read.ok || read.text === undefined) {

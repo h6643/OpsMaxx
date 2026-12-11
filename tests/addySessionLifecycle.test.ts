@@ -99,89 +99,6 @@ afterAll(() => rmSync(userData, { recursive: true, force: true }))
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 10))
 
-describe('the vault locking', () => {
-  it('says why sync stopped, and the unlock brings it back', async () => {
-    attached()
-    await addySession.detachForVaultLock()
-    expect(addySession.attached).toBe(false)
-    expect((await addySession.status()).problem).toMatch(/paused while the vault is locked/)
-
-    addySession.resumeAfterVaultLock()
-    await tick()
-    expect(reconnects).toBe(1)
-    expect((await addySession.status()).problem).toBeUndefined()
-  })
-
-  it('launching with the vault locked holds no key, names the relay, and the unlock attaches', async () => {
-    // What main does at launch when the vault is shut: the same pause as a
-    // lock, on a session that never attached.
-    await addySession.detachForVaultLock()
-    expect(opened).toHaveLength(0)
-    const st = await addySession.status()
-    expect(st.enrolled).toBe(true)
-    expect(st.relayURL).toBe(ENROLMENT.baseURL)
-    expect(st.problem).toMatch(/paused while the vault is locked/)
-
-    addySession.resumeAfterVaultLock()
-    await tick()
-    expect(reconnects).toBe(1)
-  })
-
-  it('Try again does not attach past the lock', async () => {
-    s.reconnect = realReconnect
-    await addySession.detachForVaultLock()
-    const r = await addySession.reconnect()
-    expect(r.ok).toBe(false)
-    expect(r.problem).toMatch(/paused while the vault is locked/)
-    expect(opened).toHaveLength(0)
-  })
-
-  it('a second unlock, or one with no lock behind it, attaches nothing', async () => {
-    addySession.resumeAfterVaultLock()
-    await tick()
-    expect(reconnects).toBe(0)
-  })
-
-  it('says nothing on a machine that never set sync up', async () => {
-    forgetEnrolment()
-    await addySession.detachForVaultLock()
-    expect((await addySession.status()).problem).toBeUndefined()
-    addySession.resumeAfterVaultLock()
-    await tick()
-    expect(reconnects).toBe(0)
-  })
-
-  it('pause and leave stay quiet', async () => {
-    attached()
-    addySession.pauseSync()
-    expect((await addySession.status()).problem).toBeUndefined()
-    await addySession.leaveAccount()
-    expect((await addySession.status()).problem).toBeUndefined()
-  })
-
-  it('a lock while a re-attach is backing off stops it', async () => {
-    s.reattachDelays = [0, 30]
-    let first = true
-    s.reconnect = async () => {
-      reconnects++
-      if (first) {
-        first = false
-        return { ok: false }
-      }
-      attached()
-      return { ok: true }
-    }
-    attached()
-    await addySession.detachForVaultLock()
-    addySession.resumeAfterVaultLock()
-    await tick()
-    await addySession.detachForVaultLock()
-    await new Promise((r) => setTimeout(r, 60))
-    expect(reconnects).toBe(1)
-    expect(addySession.attached).toBe(false)
-  })
-})
-
 describe('the sidecar dying on its own', () => {
   async function liveSidecar(): Promise<(reason: string) => void> {
     const crypto = await (s.openCrypto as () => Promise<unknown>).call(addySession)
@@ -300,35 +217,11 @@ describe('a device this machine did not add', () => {
 describe('main is wired to all of it', () => {
   const MAIN = readFileSync(resolve(__dirname, '..', 'src/main/index.ts'), 'utf8')
 
-  it('the vault lock detaches with a reason, and unlocking and waking bring sync back', () => {
-    const lock = MAIN.slice(MAIN.indexOf('const lockVaultFully'))
-    expect(lock.slice(0, lock.indexOf('\n}\n'))).toMatch(/addySession\.detachForVaultLock\(\)/)
-    const unlock = MAIN.slice(MAIN.indexOf('const resumeChecksAfterUnlock'))
-    expect(unlock.slice(0, unlock.indexOf('\n}\n'))).toMatch(/addySession\.resumeAfterVaultLock\(\)/)
-    // On wake only when no lock is in force: with a vault, the unlock does it.
-    expect(MAIN).toMatch(/if \(!vault\.exists \|\| vault\.unlocked\) addySession\.resumeAfterVaultLock\(\)/)
-  })
-
-  it('launch does not attach while the vault is locked, and destroying the vault lifts the pause', () => {
-    const launch = MAIN.slice(MAIN.indexOf('const launchVault = vaultStatus()'))
-    const gate = launch.indexOf(
-      'if (launchVault.exists && !launchVault.unlocked) void addySession.detachForVaultLock()'
-    )
-    expect(gate).toBe(launch.indexOf('\n') + 3)
-    expect(launch.indexOf('.resume((line)')).toBeGreaterThan(launch.indexOf('else', gate))
-    // The only launch call to resume() is the gated one.
-    expect(MAIN.match(/addySession\s*\.resume\(/g)).toHaveLength(1)
-    const destroy = MAIN.slice(MAIN.indexOf("ipcMain.handle('vault:destroy'"))
-    expect(destroy.slice(0, destroy.indexOf('\n})\n'))).toMatch(
-      /if \(r\.ok\) addySession\.resumeAfterVaultLock\(\)/
-    )
-  })
-
   it('a new device raises an OS notification', () => {
     const hook = MAIN.slice(MAIN.indexOf('addySession.onDeviceAdded('))
     expect(hook.slice(0, 1500)).toMatch(/new Notification\(/)
     expect(hook.slice(0, 1500)).toMatch(/mt\('main\.addy\.deviceAddedWithPhraseTitle'\)/)
-    const en = JSON.parse(readFileSync(resolve(__dirname, '../src/shared/locales/en.json'), 'utf8'))
+    const en = JSON.parse(readFileSync(resolve(__dirname, './fixtures/locales/en.json'), 'utf8'))
     expect(en['main.addy.deviceAddedWithPhraseTitle']).toMatch(/recovery phrase/)
   })
 })

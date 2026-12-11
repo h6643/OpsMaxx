@@ -29,7 +29,7 @@ import type {
  *
  * NO TOKEN IS EVER HELD HERE. `CicdConnection.vaultEntryId` is a pointer and
  * main merges the secret at request time — see `src/shared/cicd.ts`. This
- * module is also forbidden from importing `store/vault` or the `vault` and
+ * module is also forbidden from importing the `secrets` and
  * `secrets` bridge namespaces (`MODULE_FORBIDDEN_IMPORTS`), so it could not
  * hold one even by accident.
  */

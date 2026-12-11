@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Globe, X } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { bridgeHas } from '../../lib/bridge'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
 import { toast } from '../../store/toast'
 import type { DiscoveredVpnProfile } from '../../../../shared/vpn'
 import { t as tr, useT } from '../../lib/i18n'
@@ -149,16 +148,11 @@ export function FoundProfilesBanner({
     const failed: string[] = []
     try {
       for (const profile of clean) {
-        // Unlock is asked for ONCE, around the whole run: a prompt per profile
-        // for a batch the user pressed one button for is how a person learns
-        // to click through master-password dialogs.
-        const res = await withVaultUnlock(t('vpn.found.unlockReason'), () =>
-          window.opsmaxx.vpn.commitImportFile(
-            profile.name,
-            workspaceId,
-            profile.kind,
-            profile.sourcePath
-          )
+        const res = await window.opsmaxx.vpn.commitImportFile(
+          profile.name,
+          workspaceId,
+          profile.kind,
+          profile.sourcePath
         )
         if (res.ok && res.spec) {
           // A COMMIT RESULT IS NOT A PROFILE.

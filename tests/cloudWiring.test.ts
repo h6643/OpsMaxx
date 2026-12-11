@@ -14,7 +14,6 @@ const read = (rel: string): string =>
 
 const SSH = read('src/main/services/ssh.ts')
 const TRANSPORT = read('src/main/services/vpn/transport.ts')
-const MCP = read('src/main/services/mcpServer.ts')
 const MODAL = read('src/renderer/src/components/connections/AddServerModal.tsx')
 
 describe('a pooled cloud connection is not brokered again', () => {
@@ -55,10 +54,6 @@ describe('a cloud target and a jump chain are refused, not silently merged', () 
   it('never rewrites a hop, because there can be no chain to rewrite', () => {
     const cloudDial = SSH.slice(SSH.indexOf('async function cloudDial('), SSH.indexOf('async function vpnDial('))
     expect(cloudDial).not.toMatch(/cfg\.hops\?\.\[0\]/)
-  })
-
-  it('refuses at the agent boundary too, where it can be explained', () => {
-    expect(MCP).toMatch(/cannot also be reached through jump hosts/)
   })
 
   it('does not offer a jump chain in the form for a cloud server', () => {
@@ -115,12 +110,6 @@ describe('two cloud servers are not reported as the same machine', () => {
     vm: 'prod-server-01',
     authentication: 'entra'
   }
-
-  it('hashes the cloud target rather than the absent host', () => {
-    expect(MCP).toMatch(/function cloudIdentityParts/)
-    const fn = MCP.slice(MCP.indexOf('function dedupToken'))
-    expect(fn.slice(0, 1400)).toMatch(/server\.cloud/)
-  })
 
   it('gives different targets different identities', () => {
     // Mirrors what dedupToken now does, so the property is asserted and not

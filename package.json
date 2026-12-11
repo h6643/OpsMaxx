@@ -1,7 +1,7 @@
 {
   "name": "opsmaxx",
   "version": "0.66.3",
-  "description": "Free, open-source SSH client, SFTP browser, SSH tunnel manager, multi-engine database GUI and encrypted secrets vault in one cross-platform desktop app. A MobaXterm, PuTTY and Termius alternative for Windows, macOS and Linux.",
+  "description": "Free, open-source SSH client, SFTP browser, SSH tunnel manager and multi-engine database GUI in one cross-platform desktop app. A MobaXterm, PuTTY and Termius alternative for Windows, macOS and Linux.",
   "keywords": [
     "ssh",
     "ssh-client",
@@ -27,7 +27,6 @@
     "clickhouse",
     "sql-server",
     "password-manager",
-    "secrets-vault",
     "devops",
     "devops-tools",
     "electron",
@@ -53,9 +52,6 @@
   "license": "MIT",
   "main": "./out/main/index.js",
   "type": "module",
-  "bin": {
-    "opsmaxx": "./out/cli/index.js"
-  },
   "scripts": {
     "postinstall": "patch-package && npm rebuild ssh2 cpu-features",
     "install:ci": "npm ci --ignore-scripts && patch-package && npm rebuild",
@@ -66,17 +62,15 @@
     "demo": "node scripts/demo.mjs",
     "demo:shots": "node scripts/demo.mjs --shots",
     "start": "electron-vite preview",
-    "build": "electron-vite build && npm run build:cli",
-    "build:cli": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --outfile=out/cli/index.js --external:electron",
+    "build": "electron-vite build",
     "build:sidecar": "bash scripts/build-sidecar.sh",
     "build:openvpn": "bash scripts/build-openvpn.sh",
     "fetch:wintun": "bash scripts/fetch-wintun.sh",
     "build:engines": "npm run build:sidecar && npm run build:addyd && npm run build:openvpn && npm run fetch:wintun",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
-    "typecheck:cli": "tsc --noEmit -p tsconfig.cli.json",
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:cli && npm run typecheck:tests",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:tests",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "dist": "npm run build && electron-builder",
@@ -133,6 +127,7 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.7",

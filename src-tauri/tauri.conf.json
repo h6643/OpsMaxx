@@ -15,11 +15,12 @@
         "label": "main",
         "create": false,
         "title": "OpsMaxx",
-        "width": 1400,
-        "height": 900,
+        "width": 1200,
+        "height": 760,
         "minWidth": 800,
         "minHeight": 600,
         "resizable": true,
+        "decorations": false,
         "center": true,
         "backgroundColor": "#1a1a1a"
       }

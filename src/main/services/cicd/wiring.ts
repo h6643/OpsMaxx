@@ -30,11 +30,9 @@ import { createCicdAdapter, makeCicdHttp, resolveSecret, type CicdHttpDeps } fro
 import { httpRequest } from '../httpClient'
 import { loadData } from '../store'
 import type { HttpResult } from '../../../shared/httpClient'
-import { randomUUID } from 'node:crypto'
-import { vaultList, vaultSave } from '../vault'
-import { VAULT_LOCKED } from '../../../shared/vault'
 import { LocalizedError } from '../../../shared/i18n'
-import type { VaultEntry } from '../../../shared/vault'
+import { deleteSecret, setSecret } from '../secrets'
+import { cicdSecretId } from '../secretRecord'
 import type {
   CicdCapacity,
   CicdConfigSource,
@@ -69,11 +67,10 @@ import { triggerGithub, rerunGithub, cancelGithub } from './github'
  * ---------------------------------------------------------------------------
  *
  * An earlier version took the records straight off `cicd:configure`. That let
- * a compromised renderer name a `vaultEntryId` it had never been given and a
- * `baseUrl` it chose: main would resolve whatever entry that id pointed at —
- * an SSH server's password, a database credential — and put it in an
+ * a compromised renderer name a stored secret it had never been given and a
+ * `baseUrl` it chose: main would resolve that secret and put it in an
  * `Authorization` header aimed at an arbitrary host. No approval, no audit, no
- * user gesture, once per vault entry.
+ * user gesture.
  *
  * `shared/httpClient.ts` already states the rule for SSH: "Credentials are
  * deliberately absent: main merges them from the encrypted store by `serverId`
@@ -112,7 +109,6 @@ export function reload(data?: unknown): CicdConnection[] {
       typeof c.id === 'string' &&
       typeof c.workspaceId === 'string' &&
       typeof c.baseUrl === 'string' &&
-      typeof c.vaultEntryId === 'string' &&
       typeof c.provider === 'string' &&
       PROVIDERS.has(c.provider)
   ) as unknown as CicdConnection[]
@@ -526,21 +522,10 @@ export async function getLog(
   return { ...chunk, text: cleanCicdLog(chunk.text) }
 }
 
-/**
- * Drop the vault entry a deleted connection owned.
- *
- * Same shape as `deleteVpnSecrets`: read, filter, save. An id that is not
- * there is not an error — a delete that raced a delete is the normal way this
- * gets called twice.
- */
-export async function deleteSecrets(vaultEntryId: string): Promise<void> {
-  if (!vaultEntryId) return
-  const listed = vaultList()
-  if (!listed.ok || !listed.entries) return
-  const remaining = listed.entries.filter((e) => e.id !== vaultEntryId)
-  if (remaining.length === listed.entries.length) return
-  const saved = vaultSave(remaining)
-  if (!saved.ok) throw saved.error ? new Error(saved.error) : new LocalizedError('main.cicd.vaultRefused')
+/** Drop the keychain token a deleted connection owned. */
+export async function deleteSecrets(connectionId: string): Promise<void> {
+  if (!connectionId) return
+  deleteSecret(cicdSecretId(connectionId))
 }
 
 
@@ -555,46 +540,14 @@ export async function getRun(
   return createCicdAdapter(c, secret).getRun(pipelineRef, runId, attempt)
 }
 
-/**
- * Store a token and hand back the id that points at it.
- *
- * The connect modal is the one place a token exists in the renderer, and this
- * is where it stops existing there: the renderer sends it once, main writes the
- * vault entry, and what comes back is an id. The module itself is banned from
- * importing the vault (`MODULE_FORBIDDEN_IMPORTS`), which is exactly why this
- * lives in main rather than beside the form.
- */
-export async function createSecret(label: string, token: string): Promise<string> {
+/** Store a connection token in this machine's OS keychain. */
+export async function setToken(connectionId: string, token: string): Promise<{ ok: boolean; error?: string }> {
+  if (!connectionId) throw new LocalizedError('main.cicd.noConnection')
   if (!token) throw new LocalizedError('main.cicd.noToken')
-  const listed = vaultList()
-  if (!listed.ok || !listed.entries) {
-    // `vaultList`'s own refusal, marker and all, rather than a sentence of our
-    // own. This used to throw a bare Error, so the connect modal printed "the
-    // vault is locked" and offered nothing to press — `isVaultLocked` matches
-    // on the marker, not on wording.
-    //
-    // A vault WRITE genuinely needs the vault fully open, unlike a resolve:
-    // saving a token is a person doing something, and `vaultList` is the read
-    // path that says so.
-    throw listed.error ? new Error(listed.error) : new LocalizedError('main.cicd.vaultLocked')
+  if (!setSecret(cicdSecretId(connectionId), token)) {
+    return { ok: false, error: 'The operating system credential store refused to save this token.' }
   }
-  const now = new Date().toISOString()
-  const entry: VaultEntry = {
-    id: randomUUID(),
-    kind: 'key',
-    name: label,
-    username: '',
-    password: token,
-    url: '',
-    fields: [],
-    notes: '',
-    tags: [],
-    createdAt: now,
-    updatedAt: now
-  }
-  const saved = vaultSave([...listed.entries, entry])
-  if (!saved.ok) throw saved.error ? new Error(saved.error) : new LocalizedError('main.cicd.vaultRefused')
-  return entry.id
+  return { ok: true }
 }
 
 
@@ -859,39 +812,6 @@ async function rediscoverOne(connectionId: string): Promise<void> {
   if (!c || !c.enabled || !broadcast) return
   await discoverOne(c, broadcast)
   poller?.configure(connections, allTargets())
-}
-
-/**
- * Read again the accounts a locked vault stopped.
- *
- * The fourth member of the family `resumeChecksAfterUnlock` already holds, and
- * it was missing for the same reason the other three were: something stops
- * when the vault shuts, correctly, and nothing tells it the vault came back.
- *
- * WHY IT HAS TO BE DISCOVERY AND NOT A POLL. The poller's targets are built
- * from the pipelines already held, so an account whose FIRST discovery died on
- * the lock has none — no pipelines, no targets, nothing for a poll to read.
- * And discovery has no timer behind it. Such an account stays dark for the
- * life of the process, whatever the panel does, which is why the renderer's
- * own unlock button could not fix it from that side alone.
- *
- * Scoped to the accounts that actually failed on the lock. Rediscovering the
- * estate because somebody typed a password is a folder walk of every
- * controller and, on GitHub, a YAML fetch per workflow — the same reason
- * `rediscoverOne` above is scoped to one connection.
- *
- * Idempotent and safe to call from every unlock path, like its three
- * siblings: an account with no recorded vault failure is not touched.
- */
-export function resumeAfterVaultUnlock(): void {
-  if (!broadcast) return
-  for (const [id, state] of discovery) {
-    if (!state.error?.includes(VAULT_LOCKED)) continue
-    // Not awaited, and failures are swallowed: this is a background nudge from
-    // a password prompt, and an account that fails again simply keeps the
-    // error it already had.
-    void rediscoverOne(id).catch(() => undefined)
-  }
 }
 
 export function configure(emit: (event: CicdPanelState) => void): void {

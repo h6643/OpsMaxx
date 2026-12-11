@@ -348,7 +348,7 @@ describe('the wiring', () => {
   // The trend above it is the ROOT filesystem only, which is the gap this read
   // closes. Saying so is the point of putting them together.
   // The sentences live in en.json now; the panel names them by key.
-  const en = JSON.parse(code('../src/shared/locales/en.json')) as Record<string, string>
+  const en = JSON.parse(code('./fixtures/locales/en.json')) as Record<string, string>
 
   it('says on screen that the trend beside it is root only', () => {
     const panel = code('../src/renderer/src/components/monitor/CapacityPanel.tsx')

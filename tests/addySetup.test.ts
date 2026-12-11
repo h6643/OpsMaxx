@@ -13,7 +13,6 @@ const stored: { kind: string; scope: string }[] = []
 const sent: Record<string, unknown>[] = []
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/addy-test' }, BrowserWindow: { getAllWindows: () => [] } }))
-vi.mock('../src/main/services/vault', () => ({ vaultEntriesForResolve: () => [], vaultStatus: () => ({ unlocked: true, stage: 'open' }) }))
 vi.mock('../src/main/services/addy/keys', () => ({
   storeAddySecret: (kind: string, scope: string) => {
     stored.push({ kind, scope })

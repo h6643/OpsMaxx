@@ -22,7 +22,6 @@ const connection = (over: Partial<CicdConnection> = {}): CicdConnection => ({
   name: 'Platform GitHub',
   provider: 'github',
   baseUrl: 'https://github.com',
-  vaultEntryId: 'v1',
   route: { kind: 'direct' },
   enabled: true,
   ...over
@@ -165,7 +164,7 @@ describe('the poll probe', () => {
 })
 
 describe('where the connection list comes from', () => {
-  // The renderer does not get to name a vault entry or a destination. An
+  // The renderer does not get to name a secret id or a destination. An
   // earlier version took the records straight off `cicd:configure`, which let
   // a compromised renderer point ANY stored credential — an SSH password, a
   // database secret — at a host it chose, with no approval and no audit.
@@ -180,7 +179,6 @@ describe('where the connection list comes from', () => {
           name: 'Platform',
           provider: 'github',
           baseUrl: 'https://github.com',
-          vaultEntryId: 'v1',
           route: { kind: 'direct' },
           enabled: true
         }
@@ -192,13 +190,13 @@ describe('where the connection list comes from', () => {
   it('drops a record whose provider no adapter can serve', () => {
     const list = reload({
       cicdConnections: [
-        { id: 'x', workspaceId: 'ws-1', provider: 'buildkite', baseUrl: 'https://x', vaultEntryId: 'v' }
+        { id: 'x', workspaceId: 'ws-1', provider: 'buildkite', baseUrl: 'https://x' }
       ]
     })
     expect(list).toEqual([])
   })
 
-  it('drops a record with no vault reference rather than dialling it anonymously', () => {
+  it('drops a record with no id rather than dialling it anonymously', () => {
     const list = reload({
       cicdConnections: [
         { id: 'x', workspaceId: 'ws-1', provider: 'github', baseUrl: 'https://github.com' }

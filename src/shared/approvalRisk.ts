@@ -36,7 +36,7 @@
 // unrecognised command does not get a soothing paraphrase, and a missing reason
 // is printed as a missing reason.
 
-import { englishT, st, type Translate } from './i18n'
+import { sourceT, st, type Translate } from './i18n'
 import type { AiCapability, ContentPreview, StructuralChange } from './mcp'
 
 /**
@@ -452,7 +452,7 @@ export function sanitizeAgentIntent(raw: unknown): string | null {
  * that most deserved a second look. Saying "I cannot describe this" is itself a
  * risk signal, so it renders as loudly as any other line here.
  */
-export const NO_CONSEQUENCE_TEXT = englishT('shared.approvalRisk.noConsequence')
+export const NO_CONSEQUENCE_TEXT = sourceT('shared.approvalRisk.noConsequence')
 
 export interface Consequence {
   /** Always a sentence. NO_CONSEQUENCE_TEXT when `known` is false. */

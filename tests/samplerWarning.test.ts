@@ -3,7 +3,7 @@ import { samplerWarning } from '../src/renderer/src/store/fleetStatus'
 import type { FleetSamplerStatus } from '../src/shared/fleet'
 
 // Found by running the app against a real estate, not by reading it. Background
-// checking was switched on, the vault had auto-locked, the sampler had been
+// checking was switched on, a credential was unavailable, the sampler had been
 // paused for an unknown length of time, and a failed systemd unit sat
 // undelivered the whole while. `fleet.status()` was called from exactly one
 // file — the Settings pane — so the only surface that said so was a screen an
@@ -16,10 +16,7 @@ import type { FleetSamplerStatus } from '../src/shared/fleet'
 const status = (over: Partial<FleetSamplerStatus> = {}): FleetSamplerStatus => ({
   running: true,
   targetCount: 2,
-  // Nothing blocked unless a case says so. The partial-block cases below set
-  // it; every other case is about a state that has nothing to do with the
-  // vault and should keep reading as it did.
-  vaultBlockedCount: 0,
+  credentialBlockedCount: 0,
   ...over
 })
 
@@ -28,11 +25,11 @@ describe('when the status bar warns that nothing is being checked', () => {
     expect(samplerWarning(status(), true)).toBeNull()
   })
 
-  it('warns when the vault has locked, which is the case that prompted this', () => {
-    const w = samplerWarning(status({ running: false, idleReason: 'vault-locked' }), true)
-    expect(w?.kind).toBe('vault-locked')
-    // The tooltip has to say what STOPPED, not just name the state. "Vault
-    // locked" alone does not tell anyone their alerting is off.
+  it('warns when no credential can be resolved, which is the case that prompted this', () => {
+    const w = samplerWarning(status({ running: false, idleReason: 'credential-unavailable' }), true)
+    expect(w?.kind).toBe('credential-unavailable')
+    // The tooltip has to say what STOPPED, not just name the state. "No
+    // credential" alone does not tell anyone their alerting is off.
     expect(w?.detail).toMatch(/no alerts can be raised/i)
   })
 
@@ -47,7 +44,7 @@ describe('when the status bar warns that nothing is being checked', () => {
 
   it('stays silent when the user has switched checking off', () => {
     // A choice, not a fault. Warning about it would train people to ignore the
-    // chip, and then it is not there for the vault-locked case either.
+    // chip, and then it is not there for the credential-unavailable case either.
     expect(samplerWarning(status({ running: false, idleReason: 'disabled' }), false)).toBeNull()
     expect(samplerWarning(status({ running: false }), false)).toBeNull()
   })
@@ -64,8 +61,8 @@ describe('when the status bar warns that nothing is being checked', () => {
     // this resolves it toward warning on purpose. The premise of the whole
     // feature is that silence from a monitoring tool reads as good news, so a
     // false chip costs a glance and a false silence costs the incident.
-    expect(samplerWarning(status({ running: true, idleReason: 'vault-locked' }), true)?.kind).toBe(
-      'vault-locked'
+    expect(samplerWarning(status({ running: true, idleReason: 'credential-unavailable' }), true)?.kind).toBe(
+      'credential-unavailable'
     )
     // 'disabled' is the exception: it means the user switched it off, and that
     // is never worth a chip whatever else the status claims.
@@ -78,7 +75,7 @@ describe('when the status bar warns that nothing is being checked', () => {
 
   it('gives every warning a label short enough for the bar', () => {
     for (const s of [
-      status({ running: false, idleReason: 'vault-locked' }),
+      status({ running: false, idleReason: 'credential-unavailable' }),
       status({ running: false, idleReason: 'no-targets' }),
       status({ running: false })
     ]) {
@@ -91,17 +88,12 @@ describe('when the status bar warns that nothing is being checked', () => {
     }
   })
 
-  it('offers the unlock itself, not a route to the screen with the button on it', () => {
-    // The chip is the most visible "something is wrong" control in the app,
-    // and a locked vault is a dialog to answer rather than a setting to change.
-    // Sending it to Settings made it a signpost to another button.
-    const w = samplerWarning(status({ running: false, idleReason: 'vault-locked' }), true)
-    expect(w!.detail).toMatch(/Click to unlock/)
-    expect(w!.detail).not.toMatch(/Monitoring settings/)
-  })
-
-  it('still routes the settings-shaped warnings to settings', () => {
-    for (const s of [status({ running: false, idleReason: 'no-targets' }), status({ running: false })]) {
+  it('routes every warning to monitoring settings', () => {
+    for (const s of [
+      status({ running: false, idleReason: 'credential-unavailable' }),
+      status({ running: false, idleReason: 'no-targets' }),
+      status({ running: false })
+    ]) {
       expect(samplerWarning(s, true)!.detail).toMatch(/Click to open Monitoring settings/)
     }
   })

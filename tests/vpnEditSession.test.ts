@@ -2,29 +2,34 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 // The main-process half of editing a stored `.ovpn`.
 //
-// The vault and the parser are the real ones' shapes but not the real ones:
+// The keychain store and the parser are the real ones' shapes but not the real ones:
 // what is under test is the SESSION -- that the certificates and keys stay in
 // this process between the two calls, that a lock forgets them, and that the
-// old vault entry is handed back for deletion AFTER the save rather than
+// old secret id is handed back for deletion AFTER the save rather than
 // deleted here.
 
 const staged = vi.hoisted(() => ({ calls: [] as unknown[] }))
-const vault = vi.hoisted(() => ({ body: '' , locked: false }))
+const stored = vi.hoisted(() => ({ body: '', missing: false }))
 
-vi.mock('../src/main/services/credentialResolver', () => ({
-  isVaultLockedError: (e: unknown) => (e as { code?: string })?.code === 'vault-locked',
-  resolveVpnSecrets: async () => {
-    if (vault.locked) throw Object.assign(new Error('locked'), { code: 'vault-locked' })
-    return { configBody: vault.body, all: [] }
+vi.mock('../src/main/services/credentialResolver', async () => {
+  const { VpnError } =
+    await vi.importActual<typeof import('../src/main/services/vpn/errors')>(
+      '../src/main/services/vpn/errors'
+    )
+  return {
+    resolveVpnSecrets: async () => {
+      if (stored.missing) throw new VpnError('secret-missing')
+      return { configBody: stored.body, all: [] }
+    }
   }
-}))
+})
 
-vi.mock('../src/main/services/vpn/vaultBridge', () => ({
+vi.mock('../src/main/services/vpn/secretStore', () => ({
   stageImportedSecrets: async (...args: unknown[]) => {
     staged.calls.push(args)
     return {
-      vaultEntryId: 'new-entry',
-      refs: { configBody: { vaultEntryId: 'new-entry', field: 'configBody' } }
+      secretId: 'new-entry',
+      refs: { configBody: { secretId: 'new-entry', field: 'configBody' } }
     }
   }
 }))
@@ -67,7 +72,7 @@ const profile = (over: Record<string, unknown> = {}): Parameters<typeof vpnEditR
   workspaceId: 'ws',
   spec: {
     kind: 'openvpn',
-    configRef: { vaultEntryId: 'old-entry', field: 'configBody' },
+    configRef: { secretId: 'old-entry', field: 'configBody' },
     authMode: 'cert',
     redirectGateway: false,
     strippedDirectives: [],
@@ -78,8 +83,8 @@ const profile = (over: Record<string, unknown> = {}): Parameters<typeof vpnEditR
 
 beforeEach(() => {
   staged.calls = []
-  vault.body = BODY
-  vault.locked = false
+  stored.body = BODY
+  stored.missing = false
   forgetVpnEdits()
 })
 
@@ -105,14 +110,14 @@ describe('what the renderer is handed', () => {
   })
 
   it('refuses an empty configuration rather than editing one into existence', async () => {
-    vault.body = '   \n'
+    stored.body = '   \n'
     expect((await vpnEditRead(profile())).ok).toBe(false)
   })
 
-  it('says to unlock the vault rather than reporting a broken profile', async () => {
-    vault.locked = true
+  it('reports a missing stored credential rather than a broken profile', async () => {
+    stored.missing = true
     const r = await vpnEditRead(profile())
-    expect(r.ok ? '' : r.errorCode).toBe('vault-locked')
+    expect(r.ok ? '' : r.errorCode).toBe('secret-missing')
   })
 })
 
@@ -129,8 +134,8 @@ describe('the session holds what the renderer must not', () => {
     expect(secrets.configBody).toContain(KEY)
   })
 
-  // Key material does not outlive the unlock that made it readable.
-  it('forgets every edit when the vault locks', async () => {
+  // Key material does not outlive the session that made it readable.
+  it('forgets every edit when the window is locked', async () => {
     const r = await vpnEditRead(profile())
     forgetVpnEdits()
     expect(vpnEditSessionCountForTests()).toBe(0)
@@ -178,17 +183,17 @@ describe('committing', () => {
     const c = await vpnEditCommit(r.editId, 'office', 'ws', r.text)
     expect(c.ok).toBe(true)
     if (!c.ok) return
-    expect(c.vaultEntryId).toBe('new-entry')
+    expect(c.secretId).toBe('new-entry')
     // Handed back, NOT deleted here. Save-then-delete leaves a recoverable
     // orphan; delete-then-save leaves a profile pointing at nothing.
-    expect(c.replacedVaultEntryId).toBe('old-entry')
+    expect(c.replacedSecretId).toBe('old-entry')
   })
 
   it('points the new spec at the new entry', async () => {
     const r = await vpnEditRead(profile())
     if (!r.ok) return
     const c = await vpnEditCommit(r.editId, 'office', 'ws', r.text)
-    expect(c.ok && (c.spec as { configRef: { vaultEntryId: string } }).configRef.vaultEntryId).toBe(
+    expect(c.ok && (c.spec as { configRef: { secretId: string } }).configRef.secretId).toBe(
       'new-entry'
     )
   })

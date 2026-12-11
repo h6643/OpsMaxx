@@ -13,9 +13,7 @@ import {
 } from 'lucide-react'
 import { EmptyState } from '../common/EmptyState'
 import { useApp } from '../../store/app'
-import { useVault } from '../../store/vault'
 import { toast } from '../../store/toast'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import {
   BACKUP_DESTINATION_EXPOSURE,
   BACKUP_DESTINATION_KINDS,
@@ -57,7 +55,7 @@ function blank(kind: BackupDestinationKind): BackupDestination {
     region: '',
     bucket: '',
     prefix: '',
-    vaultEntryId: '',
+    secretId: '',
     pathStyle: true
   }
 }
@@ -106,8 +104,6 @@ function outcome(
 export function BackupDestinations(): React.JSX.Element {
   const t = useT()
   const servers = useApp((s) => s.servers)
-  const vaultUnlocked = useVault((s) => s.unlocked)
-  const vaultEntries = useVault((s) => s.entries)
 
   const [file, setFile] = useState<BackupTargetsFile | null>(null)
   const [editing, setEditing] = useState<BackupDestination | null>(null)
@@ -422,7 +418,7 @@ export function BackupDestinations(): React.JSX.Element {
               {browsing === dest.id && (
                 <div style={{ marginTop: 10 }}>
                   {browseError && (
-                    <div className="vault-error">{browseError}</div>
+                    <div className="form-error">{browseError}</div>
                   )}
                   {!browseError && generations.length === 0 && (
                     <div className="s-desc">{t('settings.backupDest.browse.empty')}</div>
@@ -462,14 +458,13 @@ export function BackupDestinations(): React.JSX.Element {
                           {t('settings.backupPanel.summary.servers', { count: staged.summary.servers })} ·{' '}
                           {t('settings.backupPanel.summary.databases', { count: staged.summary.databases })} ·{' '}
                           {t('settings.backupPanel.summary.credentials', { count: staged.summary.secrets })}
-                          {staged.summary.hasVault ? ` · ${t('settings.backupPanel.summary.vaultIncluded')}` : ''}
                         </div>
                       </div>
                       <button className="btn secondary size-28" onClick={cancelStaged}>
                         {t('common.cancel')}
                       </button>
                       {/* Filled rather than outlined: this replaces every
-                          workspace, server, credential and vault entry on the
+                          workspace, server and credential on the
                           machine with what is in that file, and there is no way
                           back from it. */}
                       <button
@@ -492,8 +487,6 @@ export function BackupDestinations(): React.JSX.Element {
         <DestinationEditor
           value={editing}
           servers={servers.map((s) => ({ id: s.id, name: s.name }))}
-          vaultUnlocked={vaultUnlocked}
-          vaultEntries={vaultEntries.map((e) => ({ id: e.id, name: e.name }))}
           onCancel={() => setEditing(null)}
           onSave={(next) => {
             const others = destinations.filter((d) => d.id !== next.id)
@@ -517,8 +510,6 @@ export function BackupDestinations(): React.JSX.Element {
 interface EditorProps {
   value: BackupDestination
   servers: { id: string; name: string }[]
-  vaultUnlocked: boolean
-  vaultEntries: { id: string; name: string }[]
   onCancel: () => void
   onSave: (dest: BackupDestination) => void
 }
@@ -536,6 +527,9 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
    */
   const [machineSet, setMachineSet] = useState(false)
   const [machinePw, setMachinePw] = useState('')
+  const [s3AccessKey, setS3AccessKey] = useState('')
+  const [s3SecretKey, setS3SecretKey] = useState('')
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let live = true
     void window.opsmaxx?.backup
@@ -562,6 +556,33 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
   const patch = (p: Partial<BackupDestination>): void =>
     setDest((d) => ({ ...d, ...p }) as BackupDestination)
   const problem = destinationProblem(dest)
+  const s3CredentialsReady =
+    dest.kind !== 's3' ||
+    !!dest.secretId ||
+    (s3AccessKey.trim() !== '' && s3SecretKey.trim() !== '')
+
+  const save = async (): Promise<void> => {
+    if (problem || !s3CredentialsReady || saving) return
+    setSaving(true)
+    if (dest.kind === 's3' && s3AccessKey.trim() && s3SecretKey.trim()) {
+      const stored = await window.opsmaxx?.backup.setS3Credentials?.(
+        dest.id,
+        s3AccessKey.trim(),
+        s3SecretKey.trim()
+      )
+      if (!stored?.ok) {
+        toast(t('settings.backupDest.editor.credentialsRefused'), 'error')
+        setSaving(false)
+        return
+      }
+      setS3AccessKey('')
+      setS3SecretKey('')
+    }
+    const next =
+      dest.kind === 's3' && !dest.secretId ? ({ ...dest, secretId: dest.id } as BackupDestination) : dest
+    setSaving(false)
+    props.onSave(next)
+  }
 
   return (
     <div className="backup-banner warn" style={{ alignItems: 'flex-start', marginTop: 10 }}>
@@ -681,28 +702,30 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
               </label>
             </div>
             <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-              <select
+              <input
                 className="input grow"
-                value={dest.vaultEntryId}
-                disabled={!props.vaultUnlocked}
-                onChange={(e) => patch({ vaultEntryId: e.target.value })}
-              >
-                <option value="">{t('settings.backupDest.editor.accessKeyEntry')}</option>
-                {props.vaultEntries.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                  </option>
-                ))}
-              </select>
+                placeholder={
+                  dest.secretId
+                    ? t('settings.backupDest.editor.accessKeyStoredPlaceholder')
+                    : t('settings.backupDest.editor.accessKeyPlaceholder')
+                }
+                value={s3AccessKey}
+                onChange={(e) => setS3AccessKey(e.target.value)}
+              />
+              <input
+                className="input grow"
+                type="password"
+                placeholder={
+                  dest.secretId
+                    ? t('settings.backupDest.editor.secretKeyStoredPlaceholder')
+                    : t('settings.backupDest.editor.secretKeyPlaceholder')
+                }
+                value={s3SecretKey}
+                onChange={(e) => setS3SecretKey(e.target.value)}
+              />
             </div>
             <div className="s-desc" style={{ marginBottom: 6 }}>
               {t('settings.backupDest.editor.accessKeyNote')}
-              {!props.vaultUnlocked && (
-                <>
-                  {' '}
-                  <UnlockVaultButton reason={t('settings.backupDest.editor.unlockReason')} />
-                </>
-              )}
             </div>
           </>
         )}
@@ -754,85 +777,37 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
 
         {dest.everyHours > 0 && (
           <>
-            {/* The choice, stated as the trade it is. Neither option is the
-                right one for everybody, and the previous version simply did
-                not offer the second — so a schedule that stopped after every
-                restart was the only shape available. */}
             <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-              <label className="s-desc" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <input
-                  type="radio"
-                  checked={(dest.passphraseSource ?? 'vault') === 'vault'}
-                  onChange={() => patch({ passphraseSource: 'vault' })}
-                />
-                {t('settings.backupDest.editor.passphraseFromVault')}
-              </label>
-              <label className="s-desc" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <input
-                  type="radio"
-                  checked={dest.passphraseSource === 'machine'}
-                  onChange={() => patch({ passphraseSource: 'machine' })}
-                />
-                {t('settings.backupDest.editor.passphraseOnMachine')}
-              </label>
+              <input
+                className="input grow"
+                type="password"
+                placeholder={
+                  machineSet
+                    ? t('settings.backupDest.editor.machineStoredPlaceholder')
+                    : t('settings.backupDest.editor.machinePlaceholder')
+                }
+                value={machinePw}
+                onChange={(e) => setMachinePw(e.target.value)}
+              />
+              <button
+                className="btn secondary size-28"
+                disabled={machinePw.length < 8}
+                onClick={() => void saveMachinePw()}
+              >
+                {machineSet
+                  ? t('settings.backupDest.editor.replace')
+                  : t('settings.backupDest.editor.store')}
+              </button>
             </div>
-
-            {(dest.passphraseSource ?? 'vault') === 'vault' ? (
-              <>
-                <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-                  <select
-                    className="input grow"
-                    value={dest.passphraseVaultEntryId ?? ''}
-                    disabled={!props.vaultUnlocked}
-                    onChange={(e) => patch({ passphraseVaultEntryId: e.target.value || undefined })}
-                  >
-                    <option value="">{t('settings.backupDest.editor.passphraseEntry')}</option>
-                    {props.vaultEntries.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="s-desc" style={{ marginBottom: 6 }}>
-                  {t('settings.backupDest.editor.vaultNote')}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-                  <input
-                    className="input grow"
-                    type="password"
-                    placeholder={
-                      machineSet
-                        ? t('settings.backupDest.editor.machineStoredPlaceholder')
-                        : t('settings.backupDest.editor.machinePlaceholder')
-                    }
-                    value={machinePw}
-                    onChange={(e) => setMachinePw(e.target.value)}
-                  />
-                  <button
-                    className="btn secondary size-28"
-                    disabled={machinePw.length < 8}
-                    onClick={() => void saveMachinePw()}
-                  >
-                    {machineSet
-                      ? t('settings.backupDest.editor.replace')
-                      : t('settings.backupDest.editor.store')}
-                  </button>
-                </div>
-                {/* Said here, where the choice is made, and not in a document
-                    nobody opens. Both sentences are consequences the operator
-                    cannot discover later by looking at the panel. */}
-                <div className="s-desc" style={{ marginBottom: 6 }}>
-                  <Trans
-                    i18nKey="settings.backupDest.editor.machineNote"
-                    components={{ strong: <strong /> }}
-                  />
-                </div>
-              </>
-            )}
+            {/* Said here, where the choice is made, and not in a document
+                nobody opens. Both sentences are consequences the operator
+                cannot discover later by looking at the panel. */}
+            <div className="s-desc" style={{ marginBottom: 6 }}>
+              <Trans
+                i18nKey="settings.backupDest.editor.machineNote"
+                components={{ strong: <strong /> }}
+              />
+            </div>
           </>
         )}
 
@@ -845,15 +820,20 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
             they scrolled down to finish typing. */}
         <div className="inline-panel-footer">
           {problem && <span className="footer-note field-error">{problem}</span>}
+          {!problem && !s3CredentialsReady && (
+            <span className="footer-note field-error">
+              {t('settings.backupDest.editor.credentialsRequired')}
+            </span>
+          )}
           <button className="btn secondary size-28" onClick={props.onCancel}>
             {t('common.cancel')}
           </button>
           <button
             className="btn primary size-28"
-            disabled={problem !== null}
-            onClick={() => props.onSave(dest)}
+            disabled={problem !== null || !s3CredentialsReady || saving}
+            onClick={() => void save()}
           >
-            {t('settings.backupDest.editor.save')}
+            {saving ? t('common.saving') : t('settings.backupDest.editor.save')}
           </button>
         </div>
       </div>

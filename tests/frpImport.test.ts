@@ -116,7 +116,7 @@ describe('a v1 TOML profile', () => {
 
   it('holds the token and every per-proxy secret apart from the spec', () => {
     expect(r.secrets?.token).toBe('s3cr3t-token')
-    expect(spec.auth.tokenRef).toEqual({ vaultEntryId: '', field: 'token' })
+    expect(spec.auth.tokenRef).toEqual({ secretId: '', field: 'token' })
     expect(r.secrets?.proxySecretKeys?.['secret-ssh']).toBe('peer-shared-secret')
     expect(r.secrets?.proxySecretKeys?.['plugin:socks']).toBe('hunter2')
     const json = JSON.stringify(spec)
@@ -129,7 +129,7 @@ describe('a v1 TOML profile', () => {
     expect(spec.proxies[3].plugin).toEqual({
       name: 'socks5',
       username: 'bob',
-      passwordRef: { vaultEntryId: '', field: 'proxySecretKey', fieldKey: 'plugin:socks' }
+      passwordRef: { secretId: '', field: 'proxySecretKey', fieldKey: 'plugin:socks' }
     })
     expect(r.warnings.join(' ')).toContain('runs a SOCKS5 proxy')
   })
@@ -142,7 +142,7 @@ describe('a v1 TOML profile', () => {
         serverName: 'secret-ssh',
         bindAddr: '127.0.0.1',
         bindPort: 6000,
-        secretKeyRef: { vaultEntryId: '', field: 'proxySecretKey', fieldKey: 'secret-ssh-visitor' }
+        secretKeyRef: { secretId: '', field: 'proxySecretKey', fieldKey: 'secret-ssh-visitor' }
       }
     ])
   })

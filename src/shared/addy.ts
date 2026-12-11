@@ -36,15 +36,6 @@ export const SYNCED_COLLECTIONS = [
   'manifest',
   'monitorGroups',
   'servers',
-  /**
-   * The vault travels as OPAQUE BYTES -- `opsmaxx-vault.json` verbatim, already
-   * ciphertext under the user's master password.
-   *
-   * Nothing in the sync path ever opens it, so `locked`, `secured` and `open`
-   * are all irrelevant to syncing, and the recovery phrase is not a skeleton
-   * key for it. Two secrets, each doing the job it was designed for.
-   */
-  'vault',
   'vpns',
   'workspaces',
 ] as const
@@ -153,7 +144,6 @@ export const NOT_SYNCED: Readonly<Record<string, string>> = {
   inspectCA:
     'device-local: a certificate authority installed into THIS machine OS trust store; syncing it would install one machine interception CA on every other',
   rdpCerts: 'device-local: trusted RDP host certificates, per-machine like known hosts',
-  vaultBio: 'device-local: a biometric enrolment bound to this machine secure enclave',
   vpnState:
     'device-local: engine key material, including a tsnet node identity that IS this device on the tailnet',
   externalEdit: 'device-local: scratch copies of remote files opened in the user own editor',
@@ -165,7 +155,7 @@ export const NOT_SYNCED: Readonly<Record<string, string>> = {
    * all four, and the reason is the point.
    */
   secrets:
-    'device-local: safeStorage credentials for servers. A password, key path or connection string kept here does NOT reach another device. A credential that is a vault entry does, by another route: the record carries the entry id (`Server.vaultEntryId`), the vault syncs, and a second device uses the link once a person there confirms it -- see main/services/credentialLink.ts. The blob itself travels only in a backup bundle -- a sync path carrying unsealed credentials would be a second way to lose them',
+    'device-local: safeStorage credentials for servers and stored service secrets. They do not reach another device through sync. The blob itself travels only in a backup bundle -- a sync path carrying unsealed credentials would be a second way to lose them',
   wslocks:
     'device-local: workspace lock passwords protect a workspace on THIS machine; syncing them would make one machine unlock decision apply everywhere',
   mcpSessions:
@@ -191,7 +181,7 @@ export const NOT_SYNCED: Readonly<Record<string, string>> = {
  * The two optional UI surfaces, and the only parts of addy that are modules.
  *
  * SYNC IS CORE, NOT A MODULE, and there was no choice about that: it must
- * import `services/vault` and `services/secrets`, both of which are in
+ * import `services/secrets`, which is in
  * MODULE_FORBIDDEN_IMPORTS and MODULE_FORBIDDEN_BRIDGE, enforced by a real
  * import-closure walk. A module would have turned `main` red on its first
  * commit. The precedent is already set and is right anyway -- VPN, tunnels and
@@ -255,8 +245,8 @@ export type AddyErrorCode =
  * One conflict copy, as the chooser sees it.
  *
  * Declared here rather than in the main-process service because the renderer
- * needs it and must not import a main module -- that pulls Electron, the vault
- * and the sidecar into the renderer's bundle for the sake of four fields.
+ * needs it and must not import a main module -- that pulls Electron and the
+ * sidecar into the renderer's bundle for the sake of four fields.
  */
 /** 'bulk-removal': another device removed most of this list, and this is
  *  the copy from before, kept in case that was not meant. */
@@ -272,8 +262,8 @@ export interface ConflictCopy {
    * True when `device` and `createdAt` are only the relay's word: a copy kept
    * by OpsMaxx 0.59.0, or one that could not be opened. False when both came
    * from inside the sealed copy, where neither the relay nor a removed device
-   * can have written them. The chooser says which, because for the vault they
-   * are the whole basis of the choice.
+   * can have written them. The chooser says which, because they are part of
+   * the basis of the choice.
    */
   reportedByRelay: boolean
   /** Why the copy was set aside, when it was not an ordinary race. Sealed

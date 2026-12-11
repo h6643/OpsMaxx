@@ -66,22 +66,20 @@ import { mt } from './locale'
 // names as well as on the import closure.
 //
 // ---------------------------------------------------------------------------
-// EVERYTHING IS INJECTED, INCLUDING THE VAULT
+// EVERYTHING IS INJECTED, INCLUDING THE SECRET STORE
 // ---------------------------------------------------------------------------
 //
 // Same discipline as RuleEngine, and for the same second reason: this module
-// must not import `services/vault` or `services/secrets`, because that would
-// put the OS keychain and the master key inside the reach of the one module in
+// must not import `services/secrets`, because that would put the OS keychain
+// inside the reach of the one module in
 // this app that talks to third-party hosts. It is handed a `resolveCredential`
 // that returns a value or a reason, and it can do nothing its host did not
 // give it.
 
-/** What a credential lookup produced. A discriminated result rather than a
- *  thrown `VaultLockedError`, so this module never has to import the resolver
- *  that defines it. main/index.ts does the mapping. */
+/** What a credential lookup produced. */
 export type CredentialResolution =
   | { ok: true; value: string }
-  | { ok: false; reason: 'vault-locked' | 'credential-missing' }
+  | { ok: false; reason: 'credential-missing' }
 
 /** The file, as it is written. Versioned because it holds routing decisions
  *  about where credentials go, and those have to keep meaning what they meant. */
@@ -104,7 +102,7 @@ export interface CredProxyDeps {
   write(file: CredProxyFile): void
   /** Resolves one rule's credential to plaintext, at request time. Never
    *  cached here: the value lives as long as one request and no longer, so
-   *  nothing in this module holds a copy of a key after the vault re-locks. */
+   *  nothing in this module holds a copy of a key afterwards. */
   resolveCredential(ref: CredProxyCredentialRef): CredentialResolution
   /** Every token that exists, revoked and expired ones included. The records
    *  are kept after revocation so the call log can still name them. */
@@ -274,7 +272,7 @@ export class CredProxy {
     if (!rule) {
       return {
         ok: false,
-        error: 'That rule needs a name, an https:// destination, a vault entry and a way to send it.'
+        error: 'That rule needs a name, an https:// destination, a stored secret and a way to send it.'
       }
     }
     const clash = this.ruleCache.find((r) => r.origin === rule.origin && r.id !== rule.id)

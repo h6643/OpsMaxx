@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VaultEntry } from '../src/shared/vault'
 import type { VpnProfile } from '../src/shared/vpn'
 
 // The OpenVPN username and password the profile form collects.
@@ -7,41 +6,32 @@ import type { VpnProfile } from '../src/shared/vpn'
 // Reported: an `.ovpn` that needs a login had nowhere to enter one during
 // setup, so every connect raised a username prompt and then a password prompt.
 // The form now stores them once; this is the write behind it, over the real
-// vaultBridge and resolver with only the vault store faked (see
-// tests/frpSetupToken.test.ts for why the bridge is not stubbed).
+// keychain record store and resolver with only the OS keychain faked (see
+// tests/frpSetupToken.test.ts for why the store is not stubbed).
 
-let vaultEntries: VaultEntry[] = []
-let vaultUnlocked = true
+const secrets = new Map<string, string>()
+let keychainWritable = true
 
 vi.mock('../src/main/services/secrets', () => ({
-  getSecret: () => null,
-  setSecret: () => undefined
-}))
-
-vi.mock('../src/main/services/vault', () => ({
-  vaultStatus: () => ({
-    exists: true,
-    unlocked: vaultUnlocked,
-    stage: vaultUnlocked ? 'open' : 'locked',
-    entryCount: vaultEntries.length
-  }),
-  vaultEntriesForResolve: () => (vaultUnlocked ? vaultEntries : null),
-  vaultList: () =>
-    vaultUnlocked ? { ok: true, entries: vaultEntries } : { ok: false, error: 'Vault is locked.' },
-  vaultSave: (entries: VaultEntry[]) => {
-    if (!vaultUnlocked) return { ok: false, error: 'Vault is locked.' }
-    vaultEntries = entries
-    return { ok: true }
-  }
+  getSecret: (id: string) => secrets.get(id) ?? null,
+  setSecret: (id: string, value: string) => {
+    if (!keychainWritable) return false
+    secrets.set(id, value)
+    return true
+  },
+  deleteSecret: (id: string) => void secrets.delete(id)
 }))
 
 const { storeOpenVpnCredentials } = await import('../src/main/services/vpn/openvpnCredentials')
 const { resolveVpnSecrets } = await import('../src/main/services/credentialResolver')
 
 beforeEach(() => {
-  vaultEntries = []
-  vaultUnlocked = true
+  secrets.clear()
+  keychainWritable = true
 })
+
+const storedRecords = (): { id: string; name: string; tags?: string[]; fields: { key: string; value: string }[] }[] =>
+  [...secrets.entries()].map(([id, raw]) => ({ ...(JSON.parse(raw) as object), id }) as never)
 
 describe('storing OpenVPN credentials from the profile form', () => {
   it('returns refs, not the secrets, and the driver can resolve them', async () => {
@@ -54,8 +44,8 @@ describe('storing OpenVPN credentials from the profile form', () => {
 
     expect(r.ok).toBe(true)
     expect(JSON.stringify(r)).not.toContain('p@ss')
-    expect(vaultEntries).toHaveLength(1)
-    expect(vaultEntries[0].tags).toEqual(['vpn', 'openvpn'])
+    expect(storedRecords()).toHaveLength(1)
+    expect(storedRecords()[0].tags).toEqual(['vpn', 'openvpn'])
 
     const profile = {
       id: 'p1',
@@ -65,12 +55,15 @@ describe('storing OpenVPN credentials from the profile form', () => {
       spec: {
         kind: 'openvpn',
         authMode: 'userpass',
-        configRef: { vaultEntryId: 'cfg', field: 'configBody' },
+        configRef: { secretId: 'cfg', field: 'configBody' },
         usernameRef: r.usernameRef,
         passwordRef: r.passwordRef
       }
     } as unknown as VpnProfile
-    vaultEntries.push({ ...vaultEntries[0], id: 'cfg', password: '', fields: [], privateKey: 'client\n' })
+    secrets.set(
+      'cfg',
+      JSON.stringify({ id: 'cfg', name: 'cfg', fields: [{ key: 'configBody', value: 'client\n' }] })
+    )
     const resolved = await resolveVpnSecrets(profile)
     // The username is trimmed; the password is not — a space in it is part of it.
     expect(resolved.username).toBe('alice')
@@ -80,7 +73,7 @@ describe('storing OpenVPN credentials from the profile form', () => {
   it('refuses to store nothing at all', async () => {
     const r = await storeOpenVpnCredentials({ profileName: 'Office', workspaceId: 'ws-1', password: '' })
     expect(r.ok).toBe(false)
-    expect(vaultEntries).toHaveLength(0)
+    expect(storedRecords()).toHaveLength(0)
   })
 
   it('releases the entry it replaces once the new one is written', async () => {
@@ -89,15 +82,16 @@ describe('storing OpenVPN credentials from the profile form', () => {
       profileName: 'Office',
       workspaceId: 'ws-1',
       password: 'b',
-      replaces: [first.vaultEntryId!]
+      replaces: [first.secretId!]
     })
-    expect(vaultEntries.map((e) => e.id)).toEqual([second.vaultEntryId])
+    expect([...secrets.keys()]).toEqual([second.secretId])
   })
 
-  it('says to unlock the vault when it is locked', async () => {
-    vaultUnlocked = false
+  it('says the OS keychain refused the write', async () => {
+    keychainWritable = false
     const r = await storeOpenVpnCredentials({ profileName: 'Office', workspaceId: 'ws-1', password: 'a' })
-    expect(r).toMatchObject({ ok: false, errorCode: 'vault-locked' })
+    expect(r).toMatchObject({ ok: false, errorCode: 'internal' })
+    expect(r.error).toContain('credential store refused')
   })
 })
 
@@ -116,13 +110,14 @@ describe('changing only the password', () => {
       workspaceId: 'ws-1',
       password: 'new',
       keep: { username: first.usernameRef },
-      replaces: [first.vaultEntryId!]
+      replaces: [first.secretId!]
     })
     expect(second.ok).toBe(true)
-    expect(vaultEntries.map((e) => e.id)).toEqual([second.vaultEntryId])
-    expect(second.usernameRef?.vaultEntryId).toBe(second.vaultEntryId)
-    expect(vaultEntries[0].username).toBe('alice')
-    expect(vaultEntries[0].password).toBe('new')
+    expect([...secrets.keys()]).toEqual([second.secretId])
+    expect(second.usernameRef?.secretId).toBe(second.secretId)
+    const record = storedRecords()[0]
+    expect(record.fields.find((f) => f.key === 'username')?.value).toBe('alice')
+    expect(record.fields.find((f) => f.key === 'password')?.value).toBe('new')
   })
 })
 
@@ -135,16 +130,16 @@ describe('an encrypted private key', () => {
       password: 'pw',
       keyPassphrase: 'kp'
     })
-    expect(first.keyPassphraseRef?.vaultEntryId).toBe(first.vaultEntryId)
+    expect(first.keyPassphraseRef?.secretId).toBe(first.secretId)
 
     const second = await storeOpenVpnCredentials({
       profileName: 'Office',
       workspaceId: 'ws-1',
       keyPassphrase: 'kp2',
       keep: { username: first.usernameRef, password: first.passwordRef },
-      replaces: [first.vaultEntryId!]
+      replaces: [first.secretId!]
     })
-    expect(vaultEntries.map((e) => e.id)).toEqual([second.vaultEntryId])
+    expect([...secrets.keys()]).toEqual([second.secretId])
     const profile = {
       id: 'p1',
       workspaceId: 'ws-1',
@@ -153,13 +148,16 @@ describe('an encrypted private key', () => {
       spec: {
         kind: 'openvpn',
         authMode: 'userpass',
-        configRef: { vaultEntryId: 'cfg', field: 'configBody' },
+        configRef: { secretId: 'cfg', field: 'configBody' },
         usernameRef: second.usernameRef,
         passwordRef: second.passwordRef,
         keyPassphraseRef: second.keyPassphraseRef
       }
     } as unknown as VpnProfile
-    vaultEntries.push({ ...vaultEntries[0], id: 'cfg', password: '', username: '', fields: [], privateKey: 'client\n' })
+    secrets.set(
+      'cfg',
+      JSON.stringify({ id: 'cfg', name: 'cfg', fields: [{ key: 'configBody', value: 'client\n' }] })
+    )
     const resolved = await resolveVpnSecrets(profile)
     expect(resolved).toMatchObject({ username: 'alice', password: 'pw', keyPassphrase: 'kp2' })
   })

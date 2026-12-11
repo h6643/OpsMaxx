@@ -9,7 +9,6 @@ import {
   listCachedVpns,
   listCachedWorkspaces
 } from './mcpDataCache'
-import { getMcpConfig } from './mcpAuth'
 import { isLocalTerminalEnabled } from './localGate'
 import { isAccessWriteEnabled } from './accessWriteGate'
 import { secretsAvailable, secretsBackend } from './secretsBackend'
@@ -27,7 +26,7 @@ import type { Diagnostics, DiagnosticsCrash } from '../../shared/diagnostics'
 // WHAT THIS MODULE MAY IMPORT
 //
 // Not secrets.ts (its `exportSecrets` returns every stored credential in
-// plaintext), not vault.ts, credentialResolver.ts, backup.ts, biometrics.ts,
+// plaintext), not credentialResolver.ts, backup.ts,
 // history.ts, sftp.ts or dbOps.ts. tests/diagnosticsImports.test.ts walks this
 // file's real import closure and fails if any of them is reachable, so the rule
 // is checked rather than remembered.
@@ -156,7 +155,7 @@ export function collectDiagnostics(
       'webhook.enabled': probes.webhook.enabled,
       'webhook.hasUrl': probes.webhook.hasUrl,
       'webhook.notifyOnResolved': probes.webhook.notifyOnResolved,
-      'aiBridge.enabled': getMcpConfig().enabled,
+      'aiBridge.enabled': false,
       'aiBridge.running': probes.aiBridgeRunning,
       'update.autoCheck': updates.autoCheck,
       'update.autoDownload': updates.autoDownload,

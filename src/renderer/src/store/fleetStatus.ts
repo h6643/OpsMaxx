@@ -27,7 +27,11 @@ export const useFleetStatus = create<FleetStatusState>((set) => ({
   setStatus: (status) => set({ status })
 }))
 
-export type SamplerWarningKind = 'vault-locked' | 'vault-partial' | 'no-targets' | 'stalled'
+export type SamplerWarningKind =
+  | 'credential-unavailable'
+  | 'credential-partial'
+  | 'no-targets'
+  | 'stalled'
 
 export interface SamplerWarning {
   kind: SamplerWarningKind
@@ -38,17 +42,17 @@ export interface SamplerWarning {
 }
 
 const WARNINGS: Record<SamplerWarningKind, { label: MessageKey; detail: MessageKey }> = {
-  'vault-locked': {
-    label: 'store.fleetStatus.warning.vaultLocked.label',
-    detail: 'store.fleetStatus.warning.vaultLocked.detail'
+  'credential-unavailable': {
+    label: 'store.fleetStatus.warning.credentialUnavailable.label',
+    detail: 'store.fleetStatus.warning.credentialUnavailable.detail'
   },
-  // The partial case, which used to be reported as the total one. A vault with
-  // one credential in it made the chip say every check had stopped, when in
+  // The partial case, which used to be reported as the total one. One
+  // unresolvable credential made the chip say every check had stopped, when in
   // fact one server had. Saying "paused" about an estate that is still being
   // watched is the same class of wrong as silence about one that is not.
-  'vault-partial': {
-    label: 'store.fleetStatus.warning.vaultPartial.label',
-    detail: 'store.fleetStatus.warning.vaultPartial.detail'
+  'credential-partial': {
+    label: 'store.fleetStatus.warning.credentialPartial.label',
+    detail: 'store.fleetStatus.warning.credentialPartial.detail'
   },
   'no-targets': {
     label: 'store.fleetStatus.warning.noTargets.label',
@@ -83,12 +87,12 @@ export function samplerWarning(
 ): SamplerWarning | null {
   if (!enabled || !status) return null
   if (status.idleReason === 'disabled') return null
-  if (status.idleReason === 'vault-locked') return warning('vault-locked')
+  if (status.idleReason === 'credential-unavailable') return warning('credential-unavailable')
   // Deliberately NOT gated on `!status.running`: a sweep that is running and
   // skipping four hosts is precisely the case this exists for.
-  if (status.vaultBlockedCount > 0) return warning('vault-partial')
+  if (status.credentialBlockedCount > 0) return warning('credential-partial')
   if (status.idleReason === 'no-targets') return warning('no-targets')
-  // Enabled, targets present, vault open, and still not looping.
+  // Enabled, targets present, credentials available, and still not looping.
   if (!status.running) return warning('stalled')
   return null
 }
@@ -114,8 +118,8 @@ export function samplerWarning(
 // ---------------------------------------------------------------------------
 
 export type SweepBlockKind =
-  | 'vault-locked'
-  | 'vault-partial'
+  | 'credential-unavailable'
+  | 'credential-partial'
   | 'checks-off'
   | 'no-targets'
   | 'stalled'
@@ -128,7 +132,7 @@ export interface SweepBlock {
   /** The single thing that fixes it. */
   fix: string
   /** Which control the panel should offer. Exactly one. */
-  action: 'unlock-vault' | 'open-settings' | 'check-now'
+  action: 'open-settings' | 'check-now'
 }
 
 /**
@@ -161,14 +165,14 @@ export function sweepBlock(status: FleetSamplerStatus | null, enabled: boolean):
       action: 'check-now'
     }
   }
-  if (status.idleReason === 'vault-locked') {
+  if (status.idleReason === 'credential-unavailable') {
     return {
-      kind: 'vault-locked',
-      reason: t('store.fleetStatus.sweep.vaultLocked.reason'),
+      kind: 'credential-unavailable',
+      reason: t('store.fleetStatus.sweep.credentialUnavailable.reason'),
       // Said plainly because the alternative wastes the press: Check now calls
-      // the same sweep that is breaking on the lock.
-      fix: t('store.fleetStatus.sweep.vaultLocked.fix'),
-      action: 'unlock-vault'
+      // the same sweep that is breaking on the same missing secret.
+      fix: t('store.fleetStatus.sweep.credentialUnavailable.fix'),
+      action: 'open-settings'
     }
   }
   if (status.idleReason === 'disabled') {
@@ -195,7 +199,7 @@ export function sweepBlock(status: FleetSamplerStatus | null, enabled: boolean):
       action: 'open-settings'
     }
   }
-  if (status.vaultBlockedCount > 0) {
+  if (status.credentialBlockedCount > 0) {
     /**
      * Ceiling, stated: this does not know whether THIS panel's hosts are among
      * the blocked ones. `sweepBlock` is pure and takes no server ids, and
@@ -205,10 +209,10 @@ export function sweepBlock(status: FleetSamplerStatus | null, enabled: boolean):
      * sends the reader to press a button that will not help.
      */
     return {
-      kind: 'vault-partial',
-      reason: t('store.fleetStatus.sweep.vaultPartial.reason'),
-      fix: t('store.fleetStatus.sweep.vaultPartial.fix'),
-      action: 'unlock-vault'
+      kind: 'credential-partial',
+      reason: t('store.fleetStatus.sweep.credentialPartial.reason'),
+      fix: t('store.fleetStatus.sweep.credentialPartial.fix'),
+      action: 'open-settings'
     }
   }
   return {

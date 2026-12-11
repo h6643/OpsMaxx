@@ -13,9 +13,9 @@ import {
 
 // Optional first-party modules — plugin system part (a), and only (a).
 //
-// The rule the roadmap states and this enforces: a module may not read the
-// vault, resolve credentials, register an MCP tool without a policy entry, or
-// reach the local terminal. Those four are what the security model is made of.
+// The rule the roadmap states and this enforces: a module may not resolve
+// credentials, read the OS keychain, or reach the local terminal. Those three
+// are what the security model is made of.
 //
 // Enforced by walking the real import closure rather than trusting a
 // convention, the same way tests/localTerminalNotExposed.test.ts does. A
@@ -27,7 +27,7 @@ const ROOT = resolve(__dirname, '..')
 // here, deliberately, in a diff a reviewer sees.
 const MODULE_FILES: Record<string, string[]> = {
   // Item 1's successor: reads what a server's own systemd supervises for this
-  // account. It must not reach the vault or the local terminal — it is a
+  // account. It must not reach credentials or the local terminal — it is a
   // read-only view of somebody else's supervisor, and the boundary is the
   // point of building it this way rather than as a remote supervisor.
   services: [
@@ -81,7 +81,7 @@ const MODULE_FILES: Record<string, string[]> = {
   // The main half is also the one most worth walking. It is the only module
   // file in the repo that handles the CONTENTS of a configuration file, and it
   // passes because the only thing it reaches for is `services/secretRedaction`:
-  // no vault, no credential resolver, no secret store. Handing it known secret
+  // no credential resolver, no secret store. Handing it known secret
   // values to redact against would have improved the redaction and put the
   // vault inside a background sweep, which is the trade this list exists to
   // make visible.
@@ -150,10 +150,10 @@ const MODULE_FILES: Record<string, string[]> = {
   // needs the closure walked: it is the only module file in the repo that
   // SPAWNS A PROGRAM ON THIS MACHINE. It passes because everything it acts
   // with is injected — the supervisor, the file reader and writer, and the
-  // vault lookup are handed to it by main — so it imports no credential
+  // secret lookup is handed to it by main — so it imports no credential
   // resolver and no secret store of its own, exactly as `rules` and the
-  // credential proxy do. Reaching for `services/vault` to read an environment
-  // variable's value would have put the master key inside the one module that
+  // credential proxy do. Reaching for `services/secrets` to read an
+  // environment variable's value would have put the keychain inside the one module that
   // can start a program, which is the trade this list exists to make visible.
   //
   // Worth writing down beside the file list: what this module's toggle gates
@@ -384,36 +384,22 @@ describe('the walker itself', () => {
       'bridge.ts',
       [
         '// window.opsmaxx.secrets is described here and never called.',
-        'export const read = () => window.opsmaxx?.vault.list()',
+        'export const read = () => window.opsmaxx?.secrets.get("id")',
         'export const shell = () => window.opsmaxx.local.open()'
       ].join('\n')
     )
-    expect(bridgeUses(offender).sort()).toEqual(['local', 'vault'])
+    expect(bridgeUses(offender).sort()).toEqual(['local', 'secrets'])
     expect(bridgeUses(join(DIR, 'dynamic.ts'))).toEqual([])
   })
 })
 
 describe('the forbidden-import matcher', () => {
-  // This became a function, from a bare `f.includes(forbidden)`, because that
-  // substring also matched store/vaultPrompt.ts — a file with no secret in it,
-  // whose whole job is raising the app's own unlock dialog. Blocking it left
-  // the monitoring panels naming a locked vault and sending the reader to a
-  // settings screen to go and fix it by hand.
-  //
-  // A precision change to a security guard has to prove it kept what mattered,
-  // so both halves are asserted here rather than assumed.
+  // This became a function, from a bare `f.includes(forbidden)`, so a sibling
+  // whose name merely starts with a forbidden one is not caught. A precision
+  // change to a security guard has to prove it kept what mattered.
 
-  it('still forbids the renderer vault store, which holds the passwords', () => {
-    expect(isForbiddenModuleImport('src/renderer/src/store/vault.ts')).toBe(true)
-  })
-
-  it('still forbids anything nested under it', () => {
-    expect(isForbiddenModuleImport('src/renderer/src/store/vault/entries.ts')).toBe(true)
-  })
-
-  it('still forbids all four main-process paths', () => {
+  it('still forbids all three main-process paths', () => {
     for (const f of [
-      'src/main/services/vault.ts',
       'src/main/services/credentialResolver.ts',
       'src/main/services/localPty.ts',
       'src/main/services/secrets.ts'
@@ -422,25 +408,21 @@ describe('the forbidden-import matcher', () => {
     }
   })
 
-  it('no longer catches the unlock PROMPT, which carries no credential', () => {
-    expect(isForbiddenModuleImport('src/renderer/src/store/vaultPrompt.ts')).toBe(false)
-  })
-
   it('does not let a lookalike name through the boundary either way', () => {
-    // The tightening is a boundary, not an allowlist: a real vault file with a
-    // longer path is still caught, and an unrelated sibling still is not.
-    expect(isForbiddenModuleImport('src/renderer/src/store/vaultThings.ts')).toBe(false)
-    expect(isForbiddenModuleImport('src/main/services/vault.helpers.ts')).toBe(true)
+    // The matching is a boundary, not an allowlist: a file under the forbidden
+    // name is still caught, and an unrelated sibling still is not.
+    expect(isForbiddenModuleImport('src/main/services/secretsBackend.ts')).toBe(false)
+    expect(isForbiddenModuleImport('src/main/services/secrets.helpers.ts')).toBe(true)
   })
 
   it('matches windows separators, since the closure walk yields real paths', () => {
-    expect(isForbiddenModuleImport('src\\renderer\\src\\store\\vault.ts')).toBe(true)
+    expect(isForbiddenModuleImport('src\\main\\services\\secrets.ts')).toBe(true)
   })
 })
 
 describe('what a module may not reach', () => {
   for (const [id, files] of Object.entries(MODULE_FILES)) {
-    it(`${id} cannot reach the vault, credentials, secrets or the local terminal`, () => {
+    it(`${id} cannot reach credentials, secrets or the local terminal`, () => {
       const reachable = new Set<string>()
       for (const f of files) {
         const abs = join(ROOT, f)
@@ -451,22 +433,21 @@ describe('what a module may not reach', () => {
       }
       const violations = [...reachable].filter((f) => isForbiddenModuleImport(f))
       // If you are here because this failed: the failure is the feature. The
-      // four things listed are what the security model is made of, and part (a)
+      // three things listed are what the security model is made of, and part (a)
       // exists precisely so it does not drift into part (b).
       expect(violations, `${id} reaches: ${violations.join(', ')}`).toEqual([])
     })
 
     it(`${id} does not reach them through the preload bridge either`, () => {
-      // The import closure is blind to a global. `window.opsmaxx.vault.list()`
-      // returns every entry with its password in it, from a file whose imports
-      // are spotless — and the renderer half of every module is exactly where
-      // that is easy to write.
+      // The import closure is blind to a global. `window.opsmaxx.secrets.*`
+      // reads the OS keychain from a file whose imports are spotless — and the
+      // renderer half of every module is exactly where that is easy to write.
       //
       // Scoped to the module's OWN files rather than its closure, deliberately.
       // A module component imports the app store, the app store legitimately
       // drives the local terminal, and a closure-wide check would therefore
       // forbid every module from importing the store every other view uses.
-      // The limit is real and worth stating: routing a vault read through a new
+      // The limit is real and worth stating: routing a keychain read through a new
       // shared helper would pass this. It would also be a file added to a shared
       // directory in a diff a reviewer sees, which is the case this cannot cover
       // and review can.
@@ -481,7 +462,7 @@ describe('what a module may not reach', () => {
   // miss, and it misses it for a defensible reason: it is deliberately not a
   // module, so it has no entry in MODULE_FILES and nothing walked it. Being
   // outside the registry is not the same as being outside the rule — it renders
-  // in the same shell, beside panels that are checked, and a `store/vault`
+  // in the same shell, beside panels that are checked, and a `services/secrets`
   // import added to it would pass every test in this file.
   //
   // A list rather than a directory sweep, so adding a panel here is a decision
@@ -489,7 +470,7 @@ describe('what a module may not reach', () => {
   const FIXED_PANEL_FILES = ['src/renderer/src/components/monitor/AlertsPanel.tsx']
 
   for (const f of FIXED_PANEL_FILES) {
-    it(`${f} cannot reach the vault, credentials, secrets or the local terminal`, () => {
+    it(`${f} cannot reach credentials, secrets or the local terminal`, () => {
       const abs = join(ROOT, f)
       expect(existsSync(abs), `${f} is listed as a fixed panel but does not exist`).toBe(true)
       const reachable = [...closure(abs)].map((r) => relative(ROOT, r))

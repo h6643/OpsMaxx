@@ -32,7 +32,7 @@ const FILES = walk(ROOT).map((f) => ({ file: f, text: readFileSync(f, 'utf8') })
 // Placeholders are catalog keys now: a quoted value that names a key is read as
 // the English it stands for, so the mask is still found wherever it is written.
 const EN: Record<string, string> = JSON.parse(
-  readFileSync(join(__dirname, '..', 'src', 'shared', 'locales', 'en.json'), 'utf8')
+  readFileSync(join(__dirname, 'fixtures', 'locales', 'en.json'), 'utf8')
 )
 const resolveKey = (v: string): string => EN[v] ?? v
 

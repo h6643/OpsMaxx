@@ -86,13 +86,27 @@ describe('stripLiteralSecrets', () => {
   const row = (key: string, value: string, i = 0) => ({ id: `row_${i}`, enabled: true, key, value })
 
   it('keeps references and strips literals in credential slots', () => {
-    const kept = ['', '   ', '{{token}}', 'vault:abc#password', 'Bearer {{t}}', 'Basic vault:abc#password', 'Token {{a}}{{b}}']
+    const kept = ['', '   ', '{{token}}', 'Bearer {{t}}', 'Token {{a}}{{b}}']
     for (const token of kept) {
       const { value, stripped } = stripLiteralSecrets(req({ auth: { type: 'bearer', token } }))
       expect(value.auth, token).toEqual({ type: 'bearer', token })
       expect(stripped).toEqual([])
     }
-    for (const token of ['eyJhbGc', 'Bearer eyJ…{{x}}', '{{x}}suffix', 'prefix{{x}}', 'vault:abc#password extra']) {
+    // `vault:abc#password` used to sit in `kept`: it was a reference to an entry
+    // the vault resolved on send, so stripping it would have broken the request.
+    // The vault is gone, and a `vault:` word is now just a literal someone typed
+    // into a credential field — which is exactly what this pass exists to remove.
+    // `Bearer vault:…` strips too: only the scheme word is recognised, and what
+    // follows it has to be a `{{}}` to survive.
+    for (const token of [
+      'eyJhbGc',
+      'Bearer eyJ…{{x}}',
+      '{{x}}suffix',
+      'prefix{{x}}',
+      'vault:abc#password',
+      'Basic vault:abc#password',
+      'vault:abc#password extra'
+    ]) {
       const { value, stripped } = stripLiteralSecrets(req({ auth: { type: 'bearer', token } }))
       expect(value.auth, token).toEqual({ type: 'bearer', token: '' })
       expect(stripped).toEqual(['auth.token'])

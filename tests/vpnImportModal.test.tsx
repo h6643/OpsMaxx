@@ -47,8 +47,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   useApp.setState({ vpns: [] })
   vpnImport.mockResolvedValue(okReport)
-  commitImport.mockResolvedValue({ ok: true, spec: { kind: 'openvpn', authMode: 'none' }, vaultEntryId: 'v1' })
-  commitImportFile.mockResolvedValue({ ok: true, spec: { kind: 'openvpn', authMode: 'none' }, vaultEntryId: 'v1' })
+  commitImport.mockResolvedValue({ ok: true, spec: { kind: 'openvpn', authMode: 'none' }, secretId: 'v1' })
+  commitImportFile.mockResolvedValue({ ok: true, spec: { kind: 'openvpn', authMode: 'none' }, secretId: 'v1' })
   discoverProfiles.mockResolvedValue([])
   pathFor.mockReturnValue('/Users/x/Downloads/work.ovpn')
   stubBridge({
@@ -143,7 +143,7 @@ describe('a profile found on this machine', () => {
     const stored = useApp.getState().vpns[0]
     expect(stored.name).toBe('work')
     expect(stored.id).toMatch(/^vpn-/)
-    expect(stored).not.toHaveProperty('vaultEntryId')
+    expect(stored).not.toHaveProperty('secretId')
   })
 
   it('shows what was stripped, and will not import until it has been seen', async () => {
@@ -170,8 +170,8 @@ describe('a profile that signs in', () => {
     discoverProfiles.mockResolvedValue([found()])
     commitImportFile.mockResolvedValue({
       ok: true,
-      spec: { kind: 'openvpn', authMode: 'userpass', configRef: { vaultEntryId: 'v1', field: 'configBody' } },
-      vaultEntryId: 'v1'
+      spec: { kind: 'openvpn', authMode: 'userpass', configRef: { secretId: 'v1', field: 'configBody' } },
+      secretId: 'v1'
     })
     const onClose = vi.fn()
     render(<VpnImportModal kind="openvpn" onClose={onClose} />)
@@ -191,9 +191,9 @@ describe('a profile that signs in', () => {
         kind: 'openvpn',
         authMode: 'none',
         keyEncrypted: true,
-        configRef: { vaultEntryId: 'v1', field: 'configBody' }
+        configRef: { secretId: 'v1', field: 'configBody' }
       },
-      vaultEntryId: 'v1'
+      secretId: 'v1'
     })
     render(<VpnImportModal kind="openvpn" onClose={() => {}} />)
     await userEvent.click(await screen.findByText('Review'))

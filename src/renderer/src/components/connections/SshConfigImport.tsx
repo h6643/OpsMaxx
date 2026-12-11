@@ -163,7 +163,7 @@ export function SshConfigImport(): React.JSX.Element {
 
       {error && (
         <>
-          <div className="vault-error">{error}</div>
+          <div className="form-error">{error}</div>
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
             <button className="btn primary" onClick={() => setModal('add-server')}>
               {t('connections.sshImport.addManually')}

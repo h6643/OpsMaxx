@@ -20,7 +20,7 @@
 // be withholding the useful half. So a reading can carry a rate with no
 // crossing, and the two are separate fields rather than one nullable date.
 
-import { englishT, st, type MessageKey } from './i18n'
+import { sourceT, st, type MessageKey } from './i18n'
 
 export interface BytesPoint {
   ts: number
@@ -58,7 +58,7 @@ const REFUSAL_KEY: Record<BytesRefusal, MessageKey> = {
 }
 
 export const BYTES_REFUSAL_WORDS = Object.fromEntries(
-  Object.entries(REFUSAL_KEY).map(([r, k]) => [r, englishT(k)])
+  Object.entries(REFUSAL_KEY).map(([r, k]) => [r, sourceT(k)])
 ) as Record<BytesRefusal, string>
 
 const HOUR_MS = 3_600_000

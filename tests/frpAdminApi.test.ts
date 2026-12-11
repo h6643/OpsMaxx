@@ -46,7 +46,7 @@ function makeSpec(proxies: FrpProxy[]): FrpSpec {
     kind: 'frp',
     serverAddr: 'frp.example.com',
     serverPort: 7000,
-    auth: { method: 'token', tokenRef: { vaultEntryId: 'v1', field: 'token' } },
+    auth: { method: 'token', tokenRef: { secretId: 'v1', field: 'token' } },
     transport: { protocol: 'tcp', tlsEnable: true },
     proxies,
     visitors: []

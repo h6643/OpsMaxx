@@ -20,8 +20,6 @@ import type {
   CredProxySlot,
   CredProxyStatus
 } from '../../../../shared/credproxy'
-import type { VaultEntry } from '../../../../shared/vault'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import { Switch } from '../common/Switch'
 
 // The API credential proxy — roadmap item 7, settings half.
@@ -76,7 +74,8 @@ interface Draft {
   id?: string
   name: string
   origin: string
-  vaultEntryId: string
+  secretId: string
+  secretValue: string
   slot: CredProxySlot
   fieldKey: string
   kind: CredProxyInjectionKind
@@ -86,7 +85,8 @@ interface Draft {
 const emptyDraft = (): Draft => ({
   name: '',
   origin: '',
-  vaultEntryId: '',
+  secretId: '',
+  secretValue: '',
   slot: 'password',
   fieldKey: '',
   kind: 'bearer',
@@ -106,7 +106,6 @@ export function CredProxyPanel(): React.JSX.Element {
   // are coming, which is a definite answer rather than a pending one.
   const [unavailable, setUnavailable] = useState(false)
   const [calls, setCalls] = useState<CredProxyCall[]>([])
-  const [entries, setEntries] = useState<VaultEntry[]>([])
   // `null` until read, like every other list in this app that says an absence.
   const [tokens, setTokens] = useState<CredProxyToken[] | null>(null)
   const [newTokenName, setNewTokenName] = useState('')
@@ -187,15 +186,6 @@ export function CredProxyPanel(): React.JSX.Element {
     void loadTokens()
   }, [refresh, loadTokens])
 
-  // The vault list is read only to name entries in the picker. Its VALUES are
-  // never used here — a rule stores an entry id, and main reads the credential
-  // at request time.
-  useEffect(() => {
-    void window.opsmaxx?.vault?.list().then((res) => {
-      if (res?.ok && res.entries) setEntries(res.entries)
-    })
-  }, [])
-
   // Polled while the pane is open. Calls happen on the proxy's own path, which
   // has nothing to tell a settings screen, and they move on the order of a
   // request rather than a frame. The interval dies with the pane.
@@ -225,12 +215,32 @@ export function CredProxyPanel(): React.JSX.Element {
   const save = async (): Promise<void> => {
     if (!draft) return
     setMsg(null)
+    const ruleId = draft.id ?? `rule-${crypto.randomUUID()}`
+    const secretId = draft.secretId || `credproxy:${ruleId}`
+    if (draft.secretValue.trim()) {
+      const record = {
+        id: secretId,
+        name: draft.name,
+        kind: 'generic',
+        ...(draft.slot === 'field'
+          ? { fields: [{ key: draft.fieldKey, value: draft.secretValue, secret: true }] }
+          : { [draft.slot]: draft.secretValue })
+      }
+      const stored = await window.opsmaxx?.secrets.set(secretId, JSON.stringify(record))
+      if (stored === false) {
+        setMsg({ tone: 'danger', text: t('settings.credProxy.draft.secretNotStored') })
+        return
+      }
+    } else if (!draft.secretId) {
+      setMsg({ tone: 'danger', text: t('settings.credProxy.draft.secretRequired') })
+      return
+    }
     const res = await window.opsmaxx?.credproxy?.saveRule({
-      id: draft.id,
+      id: ruleId,
       name: draft.name,
       origin: draft.origin,
       credential: {
-        vaultEntryId: draft.vaultEntryId,
+        secretId,
         slot: draft.slot,
         ...(draft.slot === 'field' ? { fieldKey: draft.fieldKey } : {})
       },
@@ -252,7 +262,7 @@ export function CredProxyPanel(): React.JSX.Element {
   }
 
   const entryName = (id: string): string =>
-    entries.find((e) => e.id === id)?.name ?? t('settings.credProxy.entryMissing')
+    id ? t('settings.credProxy.storedCredential') : t('settings.credProxy.entryMissing')
 
   const needsKey = INJECTIONS.find((i) => i.kind === draft?.kind)?.needsKey
   const needs = needsKey ? t(needsKey) : null
@@ -299,20 +309,10 @@ export function CredProxyPanel(): React.JSX.Element {
 
       {status?.parked && (
         <div className="s-note warn" role="status">
-          {status.parked.reason === 'vault-locked'
-            ? (
-                <>
-                  {t('settings.credProxy.parked.vaultLocked', {
-                    count: status.parked.calls,
-                    time: new Date(status.parked.since).toLocaleTimeString()
-                  })}{' '}
-                  <UnlockVaultButton reason={t('settings.credProxy.parked.unlockReason')} />
-                </>
-              )
-            : t('settings.credProxy.parked.entryEmpty', {
-                count: status.parked.calls,
-                time: new Date(status.parked.since).toLocaleTimeString()
-              })}
+          {t('settings.credProxy.parked.entryEmpty', {
+            count: status.parked.calls,
+            time: new Date(status.parked.since).toLocaleTimeString()
+          })}
         </div>
       )}
 
@@ -444,7 +444,7 @@ export function CredProxyPanel(): React.JSX.Element {
               <div className="rule-detail">
                 {t(r.enabled ? 'settings.credProxy.rules.detail' : 'settings.credProxy.rules.detailOff', {
                   origin: r.origin,
-                  entry: entryName(r.credential.vaultEntryId),
+                  entry: entryName(r.credential.secretId),
                   injection: describeInjection(r.injection)
                 })}
               </div>
@@ -466,7 +466,8 @@ export function CredProxyPanel(): React.JSX.Element {
                     id: r.id,
                     name: r.name,
                     origin: r.origin,
-                    vaultEntryId: r.credential.vaultEntryId,
+                    secretId: r.credential.secretId,
+                    secretValue: '',
                     slot: r.credential.slot,
                     fieldKey: r.credential.fieldKey ?? '',
                     kind: r.injection.kind,
@@ -501,19 +502,18 @@ export function CredProxyPanel(): React.JSX.Element {
             onChange={(e) => setDraft({ ...draft, origin: e.target.value })}
           />
           <div className="s-desc">{t('settings.credProxy.draft.originHint')}</div>
-          <select
+          <input
             className="input"
-            aria-label={t('settings.credProxy.draft.vaultEntryAria')}
-            value={draft.vaultEntryId}
-            onChange={(e) => setDraft({ ...draft, vaultEntryId: e.target.value })}
-          >
-            <option value="">{t('settings.credProxy.draft.chooseEntry')}</option>
-            {entries.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
-          </select>
+            type="password"
+            aria-label={t('settings.credProxy.draft.secretAria')}
+            placeholder={
+              draft.secretId
+                ? t('settings.credProxy.draft.secretStoredPlaceholder')
+                : t('settings.credProxy.draft.secretPlaceholder')
+            }
+            value={draft.secretValue}
+            onChange={(e) => setDraft({ ...draft, secretValue: e.target.value })}
+          />
           <select
             className="input"
             aria-label={t('settings.credProxy.draft.slotAria')}

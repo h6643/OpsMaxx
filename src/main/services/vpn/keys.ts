@@ -19,10 +19,9 @@
 // back. Two names, no argument to get wrong.
 
 import type { VpnKeygenResult, VpnMintResult } from '../../../shared/vpn'
-import { isVaultLockedError } from '../credentialResolver'
 import { wireguardDriver } from './drivers/wireguard'
 import { toVpnResult } from './errors'
-import { deleteVpnSecrets, stageImportedSecrets } from './vaultBridge'
+import { deleteVpnSecrets, stageImportedSecrets } from './secretStore'
 
 export interface StoreKeypairRequest {
   /** Names the vault entry, so key material stays recognisable from the vault
@@ -81,7 +80,7 @@ export async function storeKeypair(req: StoreKeypairRequest): Promise<VpnKeygenR
     const staged = await stageImportedSecrets(name, req.workspaceId, 'wireguard', { privateKey })
     // Only once the replacement is safely written. Releasing first would lose
     // the old key to a vault write that then failed.
-    if (req.replaces && req.replaces !== staged.vaultEntryId) {
+    if (req.replaces && req.replaces !== staged.secretId) {
       await deleteVpnSecrets(req.replaces).catch(() => undefined)
     }
     return {
@@ -91,16 +90,9 @@ export async function storeKeypair(req: StoreKeypairRequest): Promise<VpnKeygenR
       privateKey,
       publicKey: pair.publicKey,
       privateKeyRef: staged.refs.privateKey,
-      vaultEntryId: staged.vaultEntryId
+      secretId: staged.secretId
     }
   } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before saving this key — this is where it will be stored.',
-        errorCode: 'vault-locked'
-      }
-    }
     return toVpnResult(e)
   }
 }

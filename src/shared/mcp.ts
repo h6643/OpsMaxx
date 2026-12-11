@@ -5,7 +5,7 @@
 // Group for the target server, and every capability that group grants is one
 // of ALLOW / ASK / DENY rather than a blanket yes/no.
 
-import { st, type MessageKey, type Translate, englishT } from './i18n'
+import { st, type MessageKey, type Translate, sourceT } from './i18n'
 
 export type PermissionValue = 'allow' | 'ask' | 'deny'
 
@@ -43,7 +43,7 @@ const PROFILE_LABEL_KEY: Record<SessionMode, MessageKey> = {
   ask: 'shared.mcp.mode.ask.label',
   auto: 'shared.mcp.mode.auto.label',
   bypass: 'shared.mcp.mode.bypass.label',
-  custom: 'ai.modePicker.custom'
+  custom: 'shared.mcp.mode.custom.label'
 }
 
 const profile = (id: SessionMode, shortcut: string) => ({
@@ -88,7 +88,7 @@ export function sessionModeOf(session: { mode?: SessionMode } | null | undefined
   return session?.mode ?? 'custom'
 }
 
-/** `t` is for a caller that stores or sends the label on: pass englishT. */
+/** `t` is for a caller that stores or sends the label on: pass sourceT. */
 export function sessionModeLabel(mode: SessionMode | undefined, groupName?: string | null, t: Translate = st): string {
   const label = t(PROFILE_LABEL_KEY[mode ?? DEFAULT_SESSION_MODE] ?? PROFILE_LABEL_KEY.auto)
   return mode === 'custom' && groupName ? t('shared.mcp.modeWithGroup', { profile: label, group: groupName }) : label
@@ -387,7 +387,7 @@ export function resolveDefaultSessionGroup(
   const wanted = config?.defaultSessionGroupId?.trim() || fallbackGroupId
   const found = wanted ? groups.find((g) => g.id === wanted) : undefined
   // The name is stored with the grant, so it is English whoever is looking.
-  return found ? { id: found.id, name: found.name } : { id: null, name: englishT('ai.connect.noAccess') }
+  return found ? { id: found.id, name: found.name } : { id: null, name: sourceT('shared.mcp.connect.noAccess') }
 }
 
 export interface WorkspaceRef {

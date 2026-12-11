@@ -22,7 +22,7 @@ import type {
 import { isVpnRunning } from '../../../shared/vpn'
 import { ipv6LeakCheck } from '../../../shared/vpnChecks'
 import { normalizeCidr, routeManagerFor } from './routing/index'
-import { isVaultLockedError, resolveVpnSecrets } from '../credentialResolver'
+import { resolveVpnSecrets } from '../credentialResolver'
 import { listCachedVpns } from '../mcpDataCache'
 import { redactOutput } from '../secretRedaction'
 import { loadData } from '../store'
@@ -373,13 +373,10 @@ async function doStart(profile: VpnProfile): Promise<VpnStartResult> {
   }
 
   try {
-    // Resolved fresh at every start and never cached: the vault can be locked
-    // between two starts, and holding plaintext in a module map would quietly
-    // defeat that.
+    // Resolved fresh at every start and never cached.
     secrets = await resolveVpnSecrets(profile)
   } catch (e) {
     await disposeRunDir(runId).catch(() => undefined)
-    if (isVaultLockedError(e)) return fail(profile, 'vault-locked')
     return fail(profile, e instanceof VpnError ? e.code : 'internal', describe(e))
   }
 
@@ -778,56 +775,7 @@ export async function vpnInit(): Promise<void> {
     if (!p.autoStart) continue
     // Auto-start is best effort: one profile that cannot come up must not stop
     // the app from finishing its startup.
-    //
-    // The RESULT is inspected, not just the rejection. `vpnStart` reports a
-    // locked vault by resolving `{ ok: false, errorCode: 'vault-locked' }` —
-    // see the resolveVpnSecrets branch — so a `.catch` alone never saw it, and
-    // a profile whose key is in the vault failed here and was never heard from
-    // again. The vault is routinely shut at launch, so for those profiles that
-    // was every cold start.
-    void vpnStart(p.id)
-      .then((r) => {
-        if (r.errorCode === 'vault-locked') vaultBlockedAutostarts.add(p.id)
-      })
-      .catch((e) => console.error(`[vpn] autostart ${p.name} failed:`, e))
-  }
-}
-
-/**
- * Auto-start profiles that could not start because the vault was shut.
- *
- * Only those. A profile with a bad config or a missing engine fails for a
- * reason unlocking cannot fix, and retrying it on every unlock would be a
- * pointless start attempt, an error event and a log line each time.
- */
-const vaultBlockedAutostarts = new Set<string>()
-
-/**
- * Retry the auto-starts a locked vault prevented, now that it is open.
- *
- * Called from the unlock path in main, beside the samplers' `resume()`. Those
- * had the same defect and only one of them had ever been wired: something
- * stops because a credential cannot be read, and nothing tells it the
- * credential came back.
- *
- * Idempotent and safe to call when nothing is waiting — the set is empty in
- * the ordinary case, which is every install that does not keep a VPN key in
- * the vault.
- */
-export function vpnRetryVaultBlockedAutostarts(): void {
-  if (vaultBlockedAutostarts.size === 0) return
-  for (const id of [...vaultBlockedAutostarts]) {
-    // Dropped from the set before the attempt, not after. A retry that fails
-    // for a NEW reason must not stay queued against every future unlock, and
-    // one that fails on the vault again re-adds itself below.
-    vaultBlockedAutostarts.delete(id)
-    const profile = vpnProfile(id)
-    if (!profile?.autoStart) continue
-    void vpnStart(id)
-      .then((r) => {
-        if (r.errorCode === 'vault-locked') vaultBlockedAutostarts.add(id)
-      })
-      .catch((e) => console.error(`[vpn] autostart retry ${profile.name} failed:`, e))
+    void vpnStart(p.id).catch((e) => console.error(`[vpn] autostart ${p.name} failed:`, e))
   }
 }
 

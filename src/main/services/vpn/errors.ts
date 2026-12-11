@@ -1,4 +1,4 @@
-import { LocalizedError, englishT } from '../../../shared/i18n'
+import { LocalizedError, sourceT } from '../../../shared/i18n'
 import type { VpnErrorCode } from '../../../shared/vpn'
 
 // Every failure the VPN layer can surface carries a code, and every code maps
@@ -71,7 +71,7 @@ export const VPN_ERROR_HINT: Record<VpnErrorCode, string> = {
   'network-unreachable': 'Check that you are online.',
   'server-rejected': 'Check the server address and port.',
   'crash-loop': 'Open the log to see why it stopped.',
-  'vault-locked': 'Unlock the vault to continue.',
+  'secret-missing': 'A stored credential this profile needs is no longer on this machine.',
   'proxy-required': 'Set a proxy in the profile.',
   'version-mismatch': 'Update OpsMaxx, or ask the server operator which version to use.',
   'interface-conflict': 'Stop the other tunnel using that interface first.',
@@ -88,11 +88,21 @@ export const VPN_ERROR_HINT: Record<VpnErrorCode, string> = {
 // user's language. A test asserts every VpnErrorCode has an entry, so adding a
 // code without a message fails CI rather than reaching a user as "undefined";
 // the catalog key is checked by the compiler.
-export const VPN_ERROR_MESSAGE = Object.fromEntries(
-  (Object.keys(VPN_ERROR_HINT) as VpnErrorCode[]).map((c) => [
-    c,
-    englishT(`main.vpn.error.${c}`, { detail: '' })
-  ])
+// Resolved on read, not at import. A table baked at module load freezes
+// whatever language was current when this file was first imported, which is
+// invisible in a single-language build and wrong in a test harness that swaps
+// the pack.
+export const VPN_ERROR_MESSAGE = Object.defineProperties(
+  {} as Record<VpnErrorCode, string>,
+  Object.fromEntries(
+    (Object.keys(VPN_ERROR_HINT) as VpnErrorCode[]).map((c) => [
+      c,
+      {
+        get: () => sourceT(`main.vpn.error.${c}`, { detail: '' }),
+        enumerable: true
+      }
+    ])
+  )
 ) as Record<VpnErrorCode, string>
 
 /** Full user-facing text: what happened, then what to do. */

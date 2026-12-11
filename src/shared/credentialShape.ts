@@ -25,26 +25,11 @@ export type CredentialKind =
   | 'password'
   /** An agent socket; the agent holds the key. */
   | 'agent'
-  /** A vault entry, which supplies whichever of the above it holds. */
-  | 'vault'
 
 export interface CredentialShape {
   kind: CredentialKind
   /** Present for `key` only. Already shown in the editor, so not a secret. */
   keyPath?: string
-  /** True when the vault holds it and the vault is currently locked. */
-  vaultLocked?: boolean
-  /**
-   * Which vault entry, for `vault` only.
-   *
-   * An id, not a value — the same id the editor's credential list already
-   * shows and the same one it writes back, so it discloses nothing the form
-   * does not already have. It is here because without it the editor could not
-   * SELECT the credential a connection already uses: the dropdown opened on
-   * "Enter a new one…" for a server with a perfectly good saved credential,
-   * which reads as a form that has forgotten its own state.
-   */
-  vaultEntryId?: string
   /**
    * The certificate file a Certificate-auth server was saved with, for `key`
    * and `vault`. A path, shown in the editor like `keyPath`, so not a secret.
@@ -79,10 +64,6 @@ export function credentialNote(shape: CredentialShape | null): string | null {
       // The second sentence is for a synced server: its credential sits in the
       // keychain of the device that saved it, which this one cannot read.
       return st('shared.credentialShape.none')
-    case 'vault':
-      return shape.vaultLocked === true
-        ? st('shared.credentialShape.vaultLocked')
-        : null
     case 'key':
       return shape.keyPath
         ? st('shared.credentialShape.key', { path: shape.keyPath })
@@ -94,13 +75,3 @@ export function credentialNote(shape: CredentialShape | null): string | null {
   }
 }
 
-/** What moving keychain-only credentials into the vault did. See
- *  main/services/credentialMove.ts. */
-export interface CredentialMoveResult {
-  ok: boolean
-  /** Set when nothing was moved because the vault is not open. Carries the
-   *  VAULT_LOCKED marker, which the renderer answers with the unlock prompt. */
-  error?: string
-  moved: { id: string; vaultEntryId: string }[]
-  skipped: { id: string; reason: string }[]
-}

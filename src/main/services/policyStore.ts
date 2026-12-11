@@ -18,7 +18,7 @@ import { getCachedServer } from './mcpDataCache'
 import { pendingWorkspace } from './syncTrust'
 
 // Access groups, server/workspace assignments and AI aliases. Same
-// temp-then-rename write pattern as store.ts/vault.ts/knownhosts.ts. No
+// temp-then-rename write pattern as store.ts/knownhosts.ts. No
 // secrets live in this file — credentials never enter the AI policy layer.
 const FILE = join(app.getPath('userData'), 'opsmaxx-ai-policy.json')
 

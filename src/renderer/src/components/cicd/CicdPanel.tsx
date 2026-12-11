@@ -2,8 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Activity, KeyRound, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { PanelShell } from '../monitor/PanelShell'
 import { EmptyState } from '../common/EmptyState'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
-import { isVaultLocked, withVaultUnlock } from '../../lib/withVaultUnlock'
 import { clsx, duration } from '../../lib/format'
 import { remoteText } from '../../../../shared/remoteText'
 import { useApp } from '../../store/app'
@@ -274,19 +272,8 @@ export function CicdPanel({
     : undefined
   const openConnection = open ? connections.find((c) => c.id === open.connectionId) : undefined
 
-  /**
-   * Store the token, then the connection that points at it — in that order.
-   *
-   * The token exists in this component for exactly as long as this function
-   * runs. `createSecret` hands it to main, main writes the vault entry, and
-   * what comes back is an id; the record that reaches the store and then
-   * `opsmaxx-data.json` carries the id and never the secret.
-   *
-   * Order matters and is not cosmetic. Saving the connection first would leave
-   * a row pointing at a vault entry that does not exist if the vault is locked
-   * — a connection that cannot dial and cannot explain why. Failing here
-   * leaves nothing saved at all, which is the honest outcome.
-   */
+  /** Store the token, then the connection. The token exists in this component
+   *  for exactly as long as this function runs. */
   const save = async (connection: CicdConnection, token: string): Promise<void> => {
     if (onSaveConnection) {
       await onSaveConnection(connection, token)
@@ -295,39 +282,15 @@ export function CicdPanel({
       return
     }
     if (seed) return
-    let record = connection
-    // The entry the account pointed at BEFORE this save. Re-saving an existing
-    // account with a new token writes a new vault entry, and without this the
-    // old one stays in the vault with nothing left pointing at it — a stored
-    // credential for an account that no longer uses it, invisible to everything.
-    const replaced = connection.vaultEntryId
-    if (token !== '' && cicdBridgeHas(bridge, 'createSecret')) {
-      // Through `withVaultUnlock`, because a vault WRITE needs the vault fully
-      // open and `createSecret` says so by refusing. Without the offer, the only
-      // thing standing between a verified account and a saved one was a locked
-      // vault the user was never asked to open. Declining still throws, and the
-      // modal now says so on the button rather than swallowing it.
-      const vaultEntryId = await withVaultUnlock(
-        t('cicd.panel.unlockToStore', { name: connection.name }),
-        () => bridge!.createSecret(`CI/CD — ${connection.name}`, token)
-      )
-      record = { ...connection, vaultEntryId }
+    if (token !== '' && cicdBridgeHas(bridge, 'setToken')) {
+      const stored = await bridge!.setToken(connection.id, token)
+      if (!stored.ok) throw new Error(stored.error ?? 'Could not store the token.')
     }
     // `upsert`, not a bulk set: `connections` here is the ACTIVE workspace's
     // slice, and handing that to `setCicdConnections` would tell the store
     // every other workspace's connections had been deleted — releasing their
     // vault entries on the way out.
-    upsert(record)
-    // AFTER the upsert, never before: dropping the old entry first would leave
-    // the account pointing at a vault entry that no longer exists for as long
-    // as the write took, and permanently if the write then failed.
-    if (
-      replaced !== '' &&
-      replaced !== record.vaultEntryId &&
-      cicdBridgeHas(bridge, 'deleteSecrets')
-    ) {
-      void bridge!.deleteSecrets(replaced).catch(() => undefined)
-    }
+    upsert(connection)
   }
 
   /** Every other account's name, so the form can refuse a duplicate. See the
@@ -866,14 +829,6 @@ function Freshness({
         const stale = isStale(s?.readAt, every, now)
         const limited = isRateLimited(s)
         const expired = s?.error !== undefined && /401|unauthor|expired|invalid token/i.test(s.error)
-        // A locked vault is not a CI failure, and it has a button rather than a
-        // retry. The poller's error string already carries the marker all the
-        // way from `cicd/service.ts resolveSecret`, and this panel was printing
-        // it — so the row read `OPSMAXX_VAULT_LOCKED: …` at the user and
-        // offered "Retry", which cannot succeed until something else happens
-        // somewhere else. Checked BEFORE `expired`: a marker-carrying message
-        // that happens to contain the word "token" is still a locked vault.
-        const vaultShut = isVaultLocked(s?.error)
         // Held by main until confirmed on this device: its address, user,
         // vault entry or certificate settings arrived or changed by sync. The
         // reason no request goes out, so it outranks every other banner.
@@ -917,39 +872,6 @@ function Freshness({
                   {t('cicd.freshness.review')}
                 </button>
               </div>
-            ) : vaultShut ? (
-              /**
-               * A read already in flight outranks this banner, for the same
-               * reason "reading now…" outranks the two complaints in the line
-               * above: it is the newer fact.
-               *
-               * The banner's claim is present tense — "are not being refreshed"
-               * — and while main is refreshing, it is false. That is the whole
-               * of the sticky-banner report: the bar is rendered off the LAST
-               * STORED ERROR, main deliberately keeps that error attached
-               * through a retry (see `discoverOne` in cicd/wiring.ts), and so
-               * the bar outlived the lock by however long the next read took.
-               *
-               * Nothing is assumed here. `reading` is main's own flag, set
-               * before the request goes out; if this read fails on the lock
-               * again the error comes back with it and so does the banner.
-               */
-              s?.reading === true ? (
-                <Reading label={t('cicd.freshness.readingName', { name: c.name })} />
-              ) : (
-              <div className="panel-note is-alarm">
-                <span className="grow">{t('cicd.freshness.vaultLocked', { name: c.name })}</span>
-                <UnlockVaultButton
-                  reason={t('cicd.freshness.unlockReason', { name: c.name })}
-                  // The press was made to fix THIS screen. Waiting out the rest
-                  // of a 60-second poll with the red bar still up is the same
-                  // bug with a timer on it. `onUnlocked` runs only on a
-                  // successful unlock — a cancelled prompt leaves the banner
-                  // exactly where it was, which is correct: nothing changed.
-                  onUnlocked={() => readNow(bridge, states, [c.id])}
-                />
-              </div>
-              )
             ) : expired ? (
               <div className="panel-note is-alarm">
                 <span className="grow">{t('cicd.freshness.expired', { name: c.name })}</span>

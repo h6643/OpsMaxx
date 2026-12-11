@@ -21,6 +21,9 @@ tauri = { version = "2", features = ["devtools", "tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# `ssh:defaultKeys` has to read the OpenSSH key container to tell an encrypted
+# key from an unencrypted one; see src/ssh.rs.
+base64 = "0.22"
 
 [features]
 default = []
@@ -49,3 +52,10 @@ strip = true
 # cargo resolves a single ICoreWebView2Controller type (Helix pins the same).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"
+# DPAPI (`CryptProtectData`), which is what Electron's `safeStorage` is on this
+# platform. Already in the tree as a webview2-com dependency, so this adds a
+# feature rather than a crate. See src/secrets.rs.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }

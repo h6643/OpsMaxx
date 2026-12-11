@@ -64,7 +64,7 @@ function bridge(over: Partial<ProcessesBridge> = {}): {
     logs: async () => [],
     ...over
   }
-  stubBridge({ processes: stub })
+  stubBridge({ processes: stub, secrets: { set: async () => true } })
   return { stub, calls }
 }
 
@@ -104,14 +104,14 @@ describe('what the panel shows', () => {
         view({
           env: [
             { key: 'NODE_ENV', source: 'literal' },
-            { key: 'DB_URL', source: 'vault', vaultEntryId: 'v-1', slot: 'password' }
+            { key: 'DB_URL', source: 'secret', secretId: 'v-1', slot: 'password' }
           ]
         })
       ]
     })
     const { container } = render(<ProcessesPanel />)
     await screen.findByText(/NODE_ENV/)
-    expect(screen.getByText(/DB_URL · from the vault/)).toBeTruthy()
+    expect(screen.getByText(/DB_URL · from the keychain/)).toBeTruthy()
     expect(container.textContent).not.toContain('v-1')
   })
 
@@ -184,7 +184,7 @@ describe('the buttons', () => {
     expect(calls.created).toEqual([])
   })
 
-  it('accepts the same name once it comes from the vault instead', async () => {
+  it('accepts the same name once it is stored as a secret instead', async () => {
     const { calls } = bridge({ list: async () => [] })
     render(<ProcessesPanel />)
     await userEvent.click(screen.getByRole('button', { name: /Add a process/ }))
@@ -193,13 +193,13 @@ describe('the buttons', () => {
     await userEvent.type(screen.getByPlaceholderText('/srv/api'), '/srv/worker')
     await userEvent.click(screen.getByRole('button', { name: /Add a variable/ }))
     await userEvent.type(screen.getByLabelText('Variable 1 name'), 'STRIPE_API_KEY')
-    await userEvent.selectOptions(screen.getByLabelText('Variable 1 source'), 'vault')
-    await userEvent.type(screen.getByLabelText('Variable 1 vault entry'), 'v-9')
+    await userEvent.selectOptions(screen.getByLabelText('Variable 1 source'), 'secret')
+    await userEvent.type(screen.getByLabelText('Variable 1 secret value'), 'sk_live_abcdef')
     await userEvent.click(screen.getByRole('button', { name: 'Add process' }))
 
     await waitFor(() => expect(calls.created).toHaveLength(1))
     expect(calls.created[0]).toMatchObject({
-      env: [{ key: 'STRIPE_API_KEY', kind: 'vault', vaultEntryId: 'v-9', slot: 'password' }]
+      env: [{ key: 'STRIPE_API_KEY', kind: 'secret', slot: 'password', secretId: expect.any(String) }]
     })
   })
 

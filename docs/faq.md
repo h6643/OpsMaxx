@@ -12,7 +12,7 @@ Common questions about installing, trusting, and using OpsMaxx.
 
 OpsMaxx is a free, open-source, cross-platform desktop application that combines an SSH
 terminal, an SFTP file browser, an SSH tunnel manager, a multi-engine database client, an
-encrypted secrets vault and a secure MCP bridge for AI coding agents (Claude Code, Claude
+OS-keychain credential store and a secure MCP bridge for AI coding agents (Claude Code, Claude
 Desktop, Codex and others) in a single window. It runs on Windows, macOS and Linux, is released
 under the MIT licence, and needs no account.
 
@@ -97,8 +97,8 @@ treated as untrusted wherever it is shown or handed to an agent.
 ### How are my passwords and SSH keys stored?
 
 In your operating system's own credential store through Electron `safeStorage` — DPAPI on
-Windows, Keychain on macOS, libsecret on Linux. Nothing is written in plaintext. The vault
-and encrypted backups add AES-256-GCM with scrypt key derivation on top of that.
+Windows, Keychain on macOS, libsecret on Linux. Nothing is written in plaintext. Encrypted
+backups add AES-256-GCM with scrypt key derivation on top of that.
 
 ### Does OpsMaxx send any data anywhere?
 
@@ -198,7 +198,7 @@ Yes — see [AI Agent Access](ai-agents.md). OpsMaxx runs a local
 [MCP](https://modelcontextprotocol.io) server that Claude Code, Claude Desktop, Codex, Gemini CLI
 and other MCP-compatible clients can connect to, each session scoped to the workspace(s) and
 permission profile chosen for it. The agent never sees a password, private key, database credential or
-Vault secret — it only ever gets a friendly server name and whatever that session's profile
+stored secret — it only ever gets a friendly server name and whatever that session's profile
 allows.
 
 ### Is it safe to let an AI agent run commands on my servers?
@@ -218,7 +218,7 @@ Audit Log with secrets redacted, including which ones only ran because of Bypass
 ### How do I move my setup to another machine?
 
 Settings → Backup & Restore writes a single passphrase-encrypted file containing workspaces,
-servers, databases, tunnels, credentials, the vault and trusted host keys. Restore it on the
+servers, databases, tunnels, stored credentials and trusted host keys. Restore it on the
 new machine with the same passphrase.
 
 ### How can I help?

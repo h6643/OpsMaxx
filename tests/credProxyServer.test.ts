@@ -140,7 +140,7 @@ const rule = (over: Partial<CredProxyRule>): CredProxyRule => ({
   id: 'r1',
   name: 'Example API',
   origin: 'http://127.0.0.1:1',
-  credential: { vaultEntryId: 'v1', slot: 'password' },
+  credential: { secretId: 'v1', slot: 'password' },
   injection: { kind: 'bearer' },
   enabled: true,
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -497,23 +497,21 @@ describe('a redirect to another origin does not carry the credential', () => {
   })
 })
 
-describe('a locked vault parks rather than forwarding bare', () => {
+describe('a missing credential parks rather than forwarding bare', () => {
   it('sends nothing, says why, and does not blame the far end', async () => {
     const up = await upstream()
     cleanups.push(up.close)
     const h = await harness([rule({ origin: up.origin })], {
-      resolveCredential: () => ({ ok: false, reason: 'vault-locked' })
+      resolveCredential: () => ({ ok: false, reason: 'credential-missing' })
     })
 
     const res = await call(h, `${up.origin}/v1/x`)
 
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: string; message: string }
-    expect(body.error).toBe('vault-locked')
+    expect(body.error).toBe('credential-missing')
     expect(body.message).toBe(
-      'The vault is locked, so the credential for that rule could not be read. The request was ' +
-        'parked, not sent — an unauthenticated request would have failed at the far end and looked ' +
-        'like a permissions problem there.'
+      'The rule points at a stored secret or field that no longer holds anything. Nothing was sent.'
     )
     // The thing that would have been worst: a request going out unauthenticated.
     expect(up.hits).toEqual([])
@@ -523,7 +521,7 @@ describe('a locked vault parks rather than forwarding bare', () => {
     const up = await upstream()
     cleanups.push(up.close)
     const h = await harness([rule({ origin: up.origin })], {
-      resolveCredential: () => ({ ok: false, reason: 'vault-locked' })
+      resolveCredential: () => ({ ok: false, reason: 'credential-missing' })
     })
 
     await call(h, `${up.origin}/a`)
@@ -531,7 +529,7 @@ describe('a locked vault parks rather than forwarding bare', () => {
     await call(h, `${up.origin}/c`)
 
     const parked = h.proxy.status().parked
-    expect(parked?.reason).toBe('vault-locked')
+    expect(parked?.reason).toBe('credential-missing')
     expect(parked?.calls).toBe(3)
     expect(typeof parked?.since).toBe('string')
   })
@@ -542,11 +540,11 @@ describe('a locked vault parks rather than forwarding bare', () => {
     let locked = true
     const h = await harness([rule({ origin: up.origin })], {
       resolveCredential: () =>
-        locked ? { ok: false, reason: 'vault-locked' } : { ok: true, value: SECRET }
+        locked ? { ok: false, reason: 'credential-missing' } : { ok: true, value: SECRET }
     })
 
     await call(h, `${up.origin}/a`)
-    expect(h.proxy.status().parked?.reason).toBe('vault-locked')
+    expect(h.proxy.status().parked?.reason).toBe('credential-missing')
 
     locked = false
     await call(h, `${up.origin}/b`)
@@ -554,7 +552,7 @@ describe('a locked vault parks rather than forwarding bare', () => {
     expect(up.hits).toHaveLength(1)
   })
 
-  it('parks the same way when the vault entry has simply gone', async () => {
+  it('parks the same way when the stored secret has simply gone', async () => {
     const up = await upstream()
     cleanups.push(up.close)
     const h = await harness([rule({ origin: up.origin })], {
@@ -707,7 +705,7 @@ describe('saving a rule', () => {
     const saved = h.proxy.saveRule({
       name: 'Example',
       origin: 'HTTPS://API.Example.com/v1/ignored',
-      credential: { vaultEntryId: 'v1', slot: 'password' },
+      credential: { secretId: 'v1', slot: 'password' },
       injection: { kind: 'header', name: 'X-Api-Key' }
     })
     expect(saved.ok).toBe(true)
@@ -724,7 +722,7 @@ describe('saving a rule', () => {
     const res = h.proxy.saveRule({
       name: 'Second',
       origin: 'https://api.example.com:443',
-      credential: { vaultEntryId: 'v2', slot: 'password' },
+      credential: { secretId: 'v2', slot: 'password' },
       injection: { kind: 'bearer' }
     })
     expect(res.ok).toBe(false)
@@ -740,7 +738,7 @@ describe('saving a rule', () => {
     const res = h.proxy.saveRule({
       name: 'Bad',
       origin: 'https://api.example.com',
-      credential: { vaultEntryId: 'v1', slot: 'password' },
+      credential: { secretId: 'v1', slot: 'password' },
       injection: { kind: 'header', name: 'Host' }
     })
     expect(res.ok).toBe(false)

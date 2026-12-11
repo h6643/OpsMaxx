@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ipcMain } from './mocks/electron'
 import { installIpcErrorLocalization, syncLanguage } from '../src/main/services/locale'
-import { LocalizedError, englishT, type MessageKey } from '../src/shared/i18n'
+import { LocalizedError, sourceT, type MessageKey } from '../src/shared/i18n'
 
 const key = 'menu.edit' as MessageKey
 const call = (channel: string): unknown => ipcMain.handlers.get(channel)?.({})
@@ -10,7 +10,7 @@ const call = (channel: string): unknown => ipcMain.handlers.get(channel)?.({})
 // for the pack, the way syncLanguage's own onChange tells main to redraw.
 const speak = (language: string): Promise<void> =>
   new Promise((done) => {
-    if (!syncLanguage({ settings: { language } }, [], done)) done()
+    if (!syncLanguage({ settings: { language } }, done)) done()
   })
 
 beforeEach(async () => {
@@ -22,7 +22,7 @@ describe('a LocalizedError on its way to the renderer', () => {
   installIpcErrorLocalization()
 
   it('keeps English as the error main itself sees', () => {
-    expect(new LocalizedError(key).message).toBe(englishT(key))
+    expect(new LocalizedError(key).message).toBe(sourceT(key))
   })
 
   it('reaches the renderer in the language main is speaking', async () => {
@@ -33,8 +33,8 @@ describe('a LocalizedError on its way to the renderer', () => {
     ipcMain.handle('x:async', async () => {
       throw new LocalizedError(key)
     })
-    expect(() => call('x:sync')).toThrow('编辑')
-    await expect(call('x:async')).rejects.toThrow('编辑')
+    expect(() => call('x:sync')).toThrow('Edit')
+    await expect(call('x:async')).rejects.toThrow('Edit')
   })
 
   it('leaves every other error, and every result, exactly as it was', async () => {

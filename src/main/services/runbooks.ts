@@ -50,7 +50,7 @@ import { redactOutput } from './secretRedaction'
 // main, exactly as `updatePrefs.ts` argues for its own.
 //
 // The file is a plain JSON array with temp-then-rename at 0600, the shape
-// store.ts, vault.ts, policyStore.ts and updatePrefs.ts all use. No .bak: a
+// store.ts, policyStore.ts and updatePrefs.ts all use. No .bak: a
 // note is a few sentences a person can retype, and the extra write per save is
 // not worth it — the same trade updatePrefs makes and store.ts declines.
 //
