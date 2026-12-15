@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import { useUpdater } from '../../store/updater'
-import { openSettings } from '../../store/nav'
 import { clsx } from '../../lib/format'
 import type { UpdaterStatus } from '../../../../shared/updater'
 import { useT } from '../../lib/i18n'
@@ -68,6 +67,7 @@ export function UpdateIndicator(): React.JSX.Element | null {
   const init = useUpdater((s) => s.init)
   const status = useUpdater((s) => s.status)
   const capabilities = useUpdater((s) => s.capabilities)
+  const check = useUpdater((s) => s.check)
   // Re-evaluated on every store change, which is what keeps the chip in step
   // with both the status and a dismissal made in Settings.
   const notify = useUpdater((s) => s.shouldNotify())
@@ -87,7 +87,8 @@ export function UpdateIndicator(): React.JSX.Element | null {
     <button
       className={clsx('item update-indicator', c && `pending ${c.tone}`)}
       title={describe(status, capabilities.currentVersion, beta, t)}
-      onClick={() => openSettings('advanced')}
+      // The label promises a check; opening a settings page was never it.
+      onClick={() => check()}
     >
       <span>v{capabilities.currentVersion}</span>
       {beta && <span className="build-tag">{t('layout.update.betaTag')}</span>}

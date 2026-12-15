@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import type { CloudTarget } from '../../../../shared/cloud'
 import { useApp } from '../../store/app'
-import { useVault } from '../../store/vault'
 import { toast } from '../../store/toast'
 import { bridgeOn } from '../../lib/bridge'
 import { agentServerFields } from '../../lib/agentServerPatch'
@@ -236,19 +235,6 @@ export function AgentConfigWatcher(): null {
            * toast below says which, because "where did my credential go" should
            * not need a support thread.
            */
-          let intoVault = false
-          if (req.auth === 'password' && req.password && useVault.getState().stage === 'open') {
-            const entryId = await useVault.getState().createEntry('login', {
-              name: `${req.name} (${req.username})`,
-              username: req.username,
-              password: req.password,
-              tags: ['server', 'agent']
-            })
-            if (entryId) {
-              secret = { vaultEntryId: entryId }
-              intoVault = true
-            }
-          }
           if (secret && (secret.password || secret.keyPath || secret.vaultEntryId)) {
             const ok = await window.opsmaxx?.secrets.set(serverId, JSON.stringify(secret))
             if (ok === false) {
@@ -269,15 +255,7 @@ export function AgentConfigWatcher(): null {
             }
           }
 
-          // Says which store the credential landed in. The two are not
-          // interchangeable — a vault entry is reusable and travels in a
-          // backup, a keychain copy is neither — so leaving it unsaid is
-          // leaving the reader to find out later and wonder.
-          toast(
-            intoVault
-              ? t('ai.agentConfig.serverAddedVault', { name: req.name })
-              : t('ai.agentConfig.serverAdded', { name: req.name }),
-            'ok',
+          toast(t('ai.agentConfig.serverAdded', { name: req.name }), 'ok',
             {
               label: t('ai.agentConfig.showIt'),
               run: () => useApp.getState().setActivity('connections')

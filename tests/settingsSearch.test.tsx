@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { stubBridge } from './setup/renderer'
 import { Settings, searchSettings } from '../src/renderer/src/components/settings/Settings'
-import { useNav } from '../src/renderer/src/store/nav'
+import { SETTINGS_SECTIONS, useNav } from '../src/renderer/src/store/nav'
 
 // Reported from the running app: "there is no background checking settings and
 // no way to search it in the monitoring settings panel".
@@ -83,6 +83,19 @@ describe('the settings screen can be searched', () => {
   it('offers a search box', () => {
     render(<Settings />)
     expect(screen.getByLabelText('Search settings')).not.toBeNull()
+  })
+
+  // Settings opens on Appearance, and it used to be the one section the nav did
+  // not list: the page showed on arrival while the sidebar claimed you were
+  // nowhere, and there was no way back to it after visiting another section.
+  // Every declared section is a page, so every declared section needs an entry.
+  it('lists every section, appearance included and first', () => {
+    render(<Settings />)
+    const items = [...document.querySelectorAll('.settings-nav .nav-item')].map((b) =>
+      (b.textContent ?? '').trim()
+    )
+    expect(items).toHaveLength(SETTINGS_SECTIONS.length)
+    expect(items[0]).toBe('Appearance')
   })
 
   it('lists the background-checking toggle, with the page it is on', async () => {

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { GitBranch, Wifi, WifiOff, AlertTriangle, ShieldAlert } from 'lucide-react'
 import { useApp } from '../../store/app'
-import { offerUnlockForBackups, useBackupRuns } from '../../store/backupRuns'
+import { useBackupRuns } from '../../store/backupRuns'
 import { openSettings } from '../../store/nav'
 import { resumeApprovals, startApprovalQueue, useApprovalFuse, useApprovalQueue } from '../../store/approvalQueue'
-import { colorVar } from './WorkspaceSwitcher'
+import { colorVar } from '../../lib/workspaceColor'
 import { UpdateIndicator } from './UpdateIndicator'
 import { useT } from '../../lib/i18n'
 
@@ -99,14 +99,6 @@ export function StatusBar(): React.JSX.Element {
   const tabs = useApp((s) => s.tabs)
   const backupDirty = useApp((s) => s.settings.backupDirty)
   const paused = useBackupRuns((s) => s.paused)
-  /**
-   * The only pause with a remedy this chip can perform.
-   *
-   * A missing passphrase needs the destination editor; a locked vault needs one
-   * unlock, which `VaultUnlockModal` raises Touch ID for on its own. Read off a
-   * code rather than the sentence, so the offer does not depend on wording.
-   */
-  const vaultPaused = paused.some((p) => p.code === 'vault-locked')
 
   return (
     <div className="statusbar">
@@ -134,20 +126,14 @@ export function StatusBar(): React.JSX.Element {
         <button
           className="item backup-warn"
           title={
-            // The remedy in the sentence, and the click performs it. A chip
-            // that says "backups have stopped" and then opens a page which
-            // cannot restart them is a chip that has reported a problem and
-            // moved on.
-            vaultPaused
-              ? t('layout.status.backupPausedVaultTitle', { name: paused[0].destinationName, reason: paused[0].reason })
-              : paused.length === 1
-                ? t('layout.status.backupPausedTitle', { name: paused[0].destinationName, reason: paused[0].reason })
-                : t('layout.status.backupsPausedTitle', { count: paused.length, reason: paused[0].reason })
+            paused.length === 1
+              ? t('layout.status.backupPausedTitle', { name: paused[0].destinationName, reason: paused[0].reason })
+              : t('layout.status.backupsPausedTitle', { count: paused.length, reason: paused[0].reason })
           }
-          onClick={() => (vaultPaused ? void offerUnlockForBackups() : openSettings('backup'))}
+          onClick={() => openSettings('backup')}
         >
           <AlertTriangle size={12} />
-          <span>{t(vaultPaused ? 'layout.status.backupsPausedUnlock' : 'layout.status.backupsPaused')}</span>
+          <span>{t('layout.status.backupsPaused')}</span>
         </button>
       ) : (
       backupDirty && (

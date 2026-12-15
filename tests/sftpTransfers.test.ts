@@ -25,6 +25,7 @@ interface RemoteNode {
   uid: number
   gid: number
   link?: string
+  dir?: boolean
 }
 let remote = new Map<string, RemoteNode>()
 // Folders the uploader may not create files in.
@@ -35,10 +36,11 @@ let chownDenied = false
 let attrError: Error | null = null
 const ME = { uid: 1000, gid: 1000 }
 const sftpError = (code: number, message: string): Error => Object.assign(new Error(message), { code })
-const statsOf = (n: RemoteNode): object => ({
-  mode: (n.link ? 0o120000 : 0o100000) | n.mode,
+const statsOf = (n: RemoteNode): { mode: number; uid: number; gid: number; isDirectory: () => boolean; isSymbolicLink: () => boolean } => ({
+  mode: (n.link ? 0o120000 : n.dir ? 0o040000 : 0o100000) | n.mode,
   uid: n.uid,
   gid: n.gid,
+  isDirectory: () => !!n.dir,
   isSymbolicLink: () => !!n.link
 })
 const parent = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/'
@@ -102,6 +104,25 @@ class FakeSftp {
     if (n) cb(null, statsOf(n))
     else cb(sftpError(2, 'No such file'))
   }
+  mkdir(path: string, cb: Cb): void {
+    if (remote.has(path)) return cb(sftpError(4, 'Failure'))
+    remote.set(path, { mode: 0o755, dir: true, ...ME })
+    this.madeDirs.push(path)
+    cb(null)
+  }
+  madeDirs: string[] = []
+  readdir(path: string, cb: (err: Error | null, list?: object[]) => void): void {
+    if (!remote.has(path)) return cb(sftpError(2, 'No such file'))
+    const list: object[] = [
+      { filename: '.', attrs: { mode: 0o040755 } },
+      { filename: '..', attrs: { mode: 0o040755 } }
+    ]
+    for (const [p, n] of remote) {
+      if (parent(p) !== path) continue
+      list.push({ filename: p.slice(p.lastIndexOf('/') + 1), attrs: { mode: statsOf(n).mode } })
+    }
+    cb(null, list)
+  }
   readlink(path: string, cb: (err: Error | null, l?: string) => void): void {
     cb(null, remote.get(path)?.link)
   }
@@ -154,6 +175,14 @@ class FakeSftp {
     remote.delete(path)
     cb(null)
   }
+  rmdir(path: string, cb: Cb): void {
+    // As SFTP's own rmdir does: a folder with anything in it is refused.
+    if ([...remote.keys()].some((p) => p.startsWith(`${path}/`))) {
+      return cb(sftpError(4, 'Failure'))
+    }
+    remote.delete(path)
+    cb(null)
+  }
   end(): void {
     this.ended = true
     if (!this.stalled) for (const cb of this.pending.splice(0)) cb(new Error('No response from server'))
@@ -178,7 +207,7 @@ vi.mock('../src/main/services/ssh', () => ({
   release: vi.fn()
 }))
 
-const { sftpConnect, sftpDownload, sftpUpload, sftpCancel, sftpDisposeAll } = await import(
+const { sftpConnect, sftpDownload, sftpUpload, sftpCancel, sftpDelete, sftpDisposeAll } = await import(
   '../src/main/services/sftp'
 )
 const { safeLocalName, reserveLocalFile, tempName } = await import('../src/main/services/transferName')
@@ -381,6 +410,71 @@ describe('cancel touches only the transfer', () => {
     await started()
     sftpCancel(KEY)
     expect((await first).data?.cancelled).toBe(true)
+  })
+})
+
+describe('folders', () => {
+  it('uploads a folder recursively, creating the tree on the server', async () => {
+    mkdirSync(join(dir, 'proj', 'sub'), { recursive: true })
+    writeFileSync(join(dir, 'proj', 'a.txt'), 'a')
+    writeFileSync(join(dir, 'proj', 'sub', 'b.txt'), 'b')
+
+    const run = sftpUpload(wc, KEY, [join(dir, 'proj')], '/srv')
+    await started()
+    transferCh().pending.shift()?.(null)
+    await vi.waitFor(() => expect(transferCh().put.length).toBe(2))
+    transferCh().pending.shift()?.(null)
+    const r = await run
+
+    expect(r.ok).toBe(true)
+    expect([...(r.data?.uploaded ?? [])].sort()).toEqual(['proj/a.txt', 'proj/sub/b.txt'])
+    expect(transferCh().madeDirs).toEqual(expect.arrayContaining(['/srv/proj', '/srv/proj/sub']))
+    expect(remote.has('/srv/proj/a.txt')).toBe(true)
+    expect(remote.has('/srv/proj/sub/b.txt')).toBe(true)
+  })
+
+  it('downloads a folder recursively, recreating the tree locally', async () => {
+    remote.set('/srv/proj', { mode: 0o755, dir: true, ...ME })
+    remote.set('/srv/proj/a.txt', { mode: 0o644, ...ME })
+    remote.set('/srv/proj/sub', { mode: 0o755, dir: true, ...ME })
+    remote.set('/srv/proj/sub/b.txt', { mode: 0o644, ...ME })
+
+    const run = sftpDownload(wc, KEY, ['/srv/proj'], dir)
+    await started()
+    transferCh().pending.shift()?.(null)
+    await vi.waitFor(() => expect(transferCh().got.length).toBe(2))
+    transferCh().pending.shift()?.(null)
+    const r = await run
+
+    expect(r.ok).toBe(true)
+    expect([...(r.data?.saved ?? [])].sort()).toEqual(['proj/a.txt', 'proj/sub/b.txt'])
+    expect(readFileSync(join(dir, 'proj', 'a.txt'), 'utf8')).toBe('partial')
+    expect(readFileSync(join(dir, 'proj', 'sub', 'b.txt'), 'utf8')).toBe('partial')
+  })
+})
+
+describe('deleting a folder', () => {
+  it('removes the folder and its contents instead of failing on a non-empty rmdir', async () => {
+    remote.set('/srv/proj', { mode: 0o755, dir: true, ...ME })
+    remote.set('/srv/proj/a.txt', { mode: 0o644, ...ME })
+    remote.set('/srv/proj/sub', { mode: 0o755, dir: true, ...ME })
+    remote.set('/srv/proj/sub/b.txt', { mode: 0o644, ...ME })
+
+    const r = await sftpDelete(KEY, '/srv/proj', true)
+
+    expect(r.ok).toBe(true)
+    expect([...remote.keys()].filter((p) => p.startsWith('/srv/proj'))).toEqual([])
+  })
+
+  it('unlinks a link inside the folder rather than following it', async () => {
+    remote.set('/srv/proj', { mode: 0o755, dir: true, ...ME })
+    remote.set('/srv/proj/link', { mode: 0o777, ...ME, link: '/etc/passwd' })
+
+    const r = await sftpDelete(KEY, '/srv/proj', true)
+
+    expect(r.ok).toBe(true)
+    expect(cached().unlinked).toContain('/srv/proj/link')
+    expect(remote.has('/etc/passwd')).toBe(false)
   })
 })
 

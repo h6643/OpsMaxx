@@ -5,7 +5,7 @@ import { useApp } from '../../store/app'
 import { RouteHops } from './RouteHops'
 import { toast } from '../../store/toast'
 import { sshHopsFor } from '../../lib/ssh'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import { classifyConnectionError, errorText } from '../../lib/connectionError'
 import { openSettings } from '../../store/nav'
 import type { Hop } from '../../types'
@@ -37,8 +37,7 @@ export function RouteEditor(): React.JSX.Element {
     const probeKey = `route-test-${server.id}`
     let failure: string | undefined
     try {
-      const r = await withVaultUnlock(t('connections.route.vaultReason', { name: server.name }), async () =>
-        window.opsmaxx?.sftp.connect(probeKey, {
+      const r = await Promise.resolve(window.opsmaxx?.sftp.connect(probeKey, {
           sessionId: probeKey,
           serverId: server.id,
           host: server.host,
@@ -48,8 +47,7 @@ export function RouteEditor(): React.JSX.Element {
           cols: 80,
           rows: 24,
           hops: sshHopsFor({ ...server, route: hops })
-        })
-      )
+        }))
       if (!r?.ok) failure = r?.error ?? t('connections.route.didNotOpen')
     } catch (err) {
       failure = errorText(err)

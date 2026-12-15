@@ -533,6 +533,10 @@ export type VpnErrorCode =
   | 'server-rejected'
   | 'crash-loop'
   | 'vault-locked'
+  // The store VPN key material used to go into is gone, so a profile that needs
+  // one stored cannot be saved. Legal but unused now: nothing raises it anymore,
+  // and it stays in the union because the renderer's `remedyFor` still maps it.
+  | 'no-secret-store'
   | 'proxy-required'
   | 'version-mismatch'
   | 'interface-conflict'

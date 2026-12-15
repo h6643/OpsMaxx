@@ -16,7 +16,6 @@
 import { createGithubAdapter } from './github'
 import { createGitlabAdapter, GITLAB_AUTH_HEADER } from './gitlab'
 import { createJenkinsAdapter } from './jenkins'
-import { resolveVaultField } from '../credentialResolver'
 import { fieldsOf, heldFields, SyncHeldError } from '../syncTrust'
 import { httpRequest } from '../httpClient'
 import { LocalizedError } from '../../../shared/i18n'
@@ -41,36 +40,34 @@ const REDIRECT_HOPS = 3
 // ---------------------------------------------------------------------------
 
 /**
- * The connection's token, read at the moment of use and never cached here.
+ * The connection's token.
  *
- * `resolveVaultField` is the single read path for a stored secret, and a
- * locked vault throws `VaultLockedError` out of it. That error is deliberately
- * NOT caught: "the vault is locked" and "the CI server is unreachable" send the
- * user to two completely different places, and falling back to a stale copy of
- * a token the user has since rotated is worse than either.
+ * There is none to read any more.
  *
- * The `key` vault kind keeps its secret in `password` (`shared/vault.ts:19`),
- * so that is the slot for all three providers — what differs is the header it
- * ends up in, which is `authHeaders` below.
+ * This used to be the single read path for a stored secret: `resolveVaultField`
+ * against the connection's vault entry, never cached, so nothing held a copy
+ * after the vault re-locked. The vault is gone, so a CI connection has no
+ * token to authenticate with and there is nothing to resolve.
+ *
+ * It still runs the sync-trust check first, because that half is about sync
+ * and not about the vault: a record whose fields have not been confirmed on
+ * this device must refuse, whatever the credential situation is. Discovery and
+ * polling fail closed here. See services/syncTrust.ts.
+ *
+ * The refusal is a LocalizedError, not a thrown string, so the CI panel shows
+ * a sentence rather than an internal token.
  */
 export function resolveSecret(connection: CicdConnection): string {
   /**
    * THE ONE PLACE A CI TOKEN IS READ, so the one place a synced record is
-   * stopped from choosing where it goes. A connection names a vault entry AND
-   * the URL the token is sent to, and both arrive by sync; a device on the
-   * account could otherwise pair any entry with its own URL and have every
-   * other device post that secret to it on the next poll. Held until the
-   * person confirms it on this device — discovery and polling fail closed here,
-   * and the CI panel and Sync & devices show what is waiting. See
-   * services/syncTrust.ts.
+   * stopped from choosing where it goes. A connection names the URL the token
+   * is sent to, and it arrives by sync; a device on the account could otherwise
+   * point it at its own URL and have every other device post a secret to it on
+   * the next poll.
    */
   const fields = fieldsOf('cicd', connection as never)
   if (fields && heldFields('cicd', connection.id, fields).length > 0) throw new SyncHeldError(connection.name)
-  const secret = resolveVaultField({ vaultEntryId: connection.vaultEntryId, slot: 'password' })
-  if (secret === null) {
-    throw new LocalizedError('main.cicd.noCredential', { name: connection.name })
-  }
-  return secret
+  throw new LocalizedError('main.cicd.noCredential', { name: connection.name })
 }
 
 /**

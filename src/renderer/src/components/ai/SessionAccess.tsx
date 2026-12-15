@@ -4,7 +4,8 @@ import { toast } from '../../store/toast'
 import { useApp } from '../../store/app'
 import { nameKey } from '../../../../shared/workspace'
 import { WorkspaceFacts } from '../workspace/WorkspaceManager'
-import { openAi, openSettings } from '../../store/nav'
+import { openAi } from '../../store/nav'
+import { useUpdater } from '../../store/updater'
 import { sessionModeLabel, sessionModeOf } from '../../../../shared/mcp'
 import type {
   AccessGroup,
@@ -221,7 +222,7 @@ export function SessionAccess({
     if (typeof api?.setSessionGroup !== 'function') {
       toast(t('ai.sessionAccess.cannotChange'), 'error', {
         label: t('ai.connect.checkUpdates'),
-        run: () => openSettings('advanced')
+        run: () => useUpdater.getState().check()
       })
       return
     }

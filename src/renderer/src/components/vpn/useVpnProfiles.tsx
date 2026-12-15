@@ -5,7 +5,7 @@ import { useApp, useWorkspaceVpns } from '../../store/app'
 import { toast, type ToastAction } from '../../store/toast'
 import { bytes, clsx } from '../../lib/format'
 import { bridgeHas } from '../../lib/bridge'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import { flushSave } from '../../store/persist'
 import { isVpnRunning } from '../../../../shared/vpn'
 import { engineForKindIsBundled, engineForKindIsUserSupplied } from '../../../../shared/vpnEngines'
@@ -239,7 +239,6 @@ interface Remedies {
   /** Start it again. Also the vault route: `start` prompts for an unlock and
    *  retries on its own, so "unlock" and "try again" are the same call. */
   start: () => void
-  vault: () => void
 }
 
 /** The one control that ends this failure, or undefined when no control would.
@@ -291,11 +290,10 @@ function remedyFor(
     case 'proxy-required':
     case 'server-rejected':
       return { label: tr('vpn.profiles.openProfile'), run: () => r.profile() }
-    // Credentials are never in the profile — they are in the vault, handed to
-    // the engine over its management socket — so the profile form is the wrong
-    // room to send someone whose password was rejected.
+    // A rejected password is fixed where it was typed — the profile form —
+    // not by restarting the tunnel with the same wrong value.
     case 'auth-failed':
-      return { label: tr('vpn.profiles.openVault'), run: r.vault }
+      return { label: tr('vpn.profiles.openProfile'), run: () => r.profile() }
     case 'elevation-declined':
     case 'permission-denied':
       return { label: tr('vpn.profiles.tryAgain'), run: r.start }
@@ -358,7 +356,6 @@ export function useVpnProfiles(): VpnProfiles {
   const vpnStatuses = useApp((s) => s.vpnStatuses)
   const setVpnStatus = useApp((s) => s.setVpnStatus)
   const removeVpnProfile = useApp((s) => s.removeVpnProfile)
-  const setActivity = useApp((s) => s.setActivity)
 
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -497,9 +494,7 @@ export function useVpnProfiles(): VpnProfiles {
     // that could be neither started nor stopped until the component unmounted.
     let r: VpnStartResult | undefined
     try {
-      r = await withVaultUnlock(tr('vpn.profiles.unlockReason', { name: p.name }), () =>
-        Promise.resolve(window.opsmaxx?.vpn.start(p.id))
-      )
+      r = await Promise.resolve(Promise.resolve(window.opsmaxx?.vpn.start(p.id)))
     } catch (err) {
       // Same suppression the resolved-failure tail below applies: Cancel and
       // the status stream have each already said what happened.
@@ -542,8 +537,7 @@ export function useVpnProfiles(): VpnProfiles {
       ? remedyFor(code, p.spec.kind, platform, {
           profile: (focus) => setEditing({ profile: p, focus }),
           log: () => setLogsFor(p),
-          start: () => void start(p),
-          vault: () => setActivity('vault')
+          start: () => void start(p)
         })
       : undefined
     toast(

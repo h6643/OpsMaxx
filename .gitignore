@@ -39,3 +39,8 @@ sidecar/netd/netd
 
 .vscode/
 .workbuddy/
+
+# A parallel Tauri port and its build output. Not part of the Electron app that
+# ships from this repo, and src-tauri/target alone is ~2 GB.
+src-tauri/
+dist-tauri/

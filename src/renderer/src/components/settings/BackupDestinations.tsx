@@ -13,9 +13,7 @@ import {
 } from 'lucide-react'
 import { EmptyState } from '../common/EmptyState'
 import { useApp } from '../../store/app'
-import { useVault } from '../../store/vault'
 import { toast } from '../../store/toast'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import {
   BACKUP_DESTINATION_EXPOSURE,
   BACKUP_DESTINATION_KINDS,
@@ -106,8 +104,6 @@ function outcome(
 export function BackupDestinations(): React.JSX.Element {
   const t = useT()
   const servers = useApp((s) => s.servers)
-  const vaultUnlocked = useVault((s) => s.unlocked)
-  const vaultEntries = useVault((s) => s.entries)
 
   const [file, setFile] = useState<BackupTargetsFile | null>(null)
   const [editing, setEditing] = useState<BackupDestination | null>(null)
@@ -492,8 +488,6 @@ export function BackupDestinations(): React.JSX.Element {
         <DestinationEditor
           value={editing}
           servers={servers.map((s) => ({ id: s.id, name: s.name }))}
-          vaultUnlocked={vaultUnlocked}
-          vaultEntries={vaultEntries.map((e) => ({ id: e.id, name: e.name }))}
           onCancel={() => setEditing(null)}
           onSave={(next) => {
             const others = destinations.filter((d) => d.id !== next.id)
@@ -517,8 +511,6 @@ export function BackupDestinations(): React.JSX.Element {
 interface EditorProps {
   value: BackupDestination
   servers: { id: string; name: string }[]
-  vaultUnlocked: boolean
-  vaultEntries: { id: string; name: string }[]
   onCancel: () => void
   onSave: (dest: BackupDestination) => void
 }
@@ -680,29 +672,8 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
                 {t('settings.backupDest.editor.pathStyle')}
               </label>
             </div>
-            <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-              <select
-                className="input grow"
-                value={dest.vaultEntryId}
-                disabled={!props.vaultUnlocked}
-                onChange={(e) => patch({ vaultEntryId: e.target.value })}
-              >
-                <option value="">{t('settings.backupDest.editor.accessKeyEntry')}</option>
-                {props.vaultEntries.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                  </option>
-                ))}
-              </select>
-            </div>
             <div className="s-desc" style={{ marginBottom: 6 }}>
               {t('settings.backupDest.editor.accessKeyNote')}
-              {!props.vaultUnlocked && (
-                <>
-                  {' '}
-                  <UnlockVaultButton reason={t('settings.backupDest.editor.unlockReason')} />
-                </>
-              )}
             </div>
           </>
         )}
@@ -777,62 +748,37 @@ function DestinationEditor(props: EditorProps): React.JSX.Element {
               </label>
             </div>
 
-            {(dest.passphraseSource ?? 'vault') === 'vault' ? (
-              <>
-                <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-                  <select
-                    className="input grow"
-                    value={dest.passphraseVaultEntryId ?? ''}
-                    disabled={!props.vaultUnlocked}
-                    onChange={(e) => patch({ passphraseVaultEntryId: e.target.value || undefined })}
-                  >
-                    <option value="">{t('settings.backupDest.editor.passphraseEntry')}</option>
-                    {props.vaultEntries.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="s-desc" style={{ marginBottom: 6 }}>
-                  {t('settings.backupDest.editor.vaultNote')}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="row" style={{ gap: 8, marginBottom: 6 }}>
-                  <input
-                    className="input grow"
-                    type="password"
-                    placeholder={
-                      machineSet
-                        ? t('settings.backupDest.editor.machineStoredPlaceholder')
-                        : t('settings.backupDest.editor.machinePlaceholder')
-                    }
-                    value={machinePw}
-                    onChange={(e) => setMachinePw(e.target.value)}
-                  />
-                  <button
-                    className="btn secondary size-28"
-                    disabled={machinePw.length < 8}
-                    onClick={() => void saveMachinePw()}
-                  >
-                    {machineSet
-                      ? t('settings.backupDest.editor.replace')
-                      : t('settings.backupDest.editor.store')}
-                  </button>
-                </div>
-                {/* Said here, where the choice is made, and not in a document
-                    nobody opens. Both sentences are consequences the operator
-                    cannot discover later by looking at the panel. */}
-                <div className="s-desc" style={{ marginBottom: 6 }}>
-                  <Trans
-                    i18nKey="settings.backupDest.editor.machineNote"
-                    components={{ strong: <strong /> }}
-                  />
-                </div>
-              </>
-            )}
+            <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+              <input
+                className="input grow"
+                type="password"
+                placeholder={
+                  machineSet
+                    ? t('settings.backupDest.editor.machineStoredPlaceholder')
+                    : t('settings.backupDest.editor.machinePlaceholder')
+                }
+                value={machinePw}
+                onChange={(e) => setMachinePw(e.target.value)}
+              />
+              <button
+                className="btn secondary size-28"
+                disabled={machinePw.length < 8}
+                onClick={() => void saveMachinePw()}
+              >
+                {machineSet
+                  ? t('settings.backupDest.editor.replace')
+                  : t('settings.backupDest.editor.store')}
+              </button>
+            </div>
+            {/* Said here, where the choice is made, and not in a document
+                nobody opens. Both sentences are consequences the operator
+                cannot discover later by looking at the panel. */}
+            <div className="s-desc" style={{ marginBottom: 6 }}>
+              <Trans
+                i18nKey="settings.backupDest.editor.machineNote"
+                components={{ strong: <strong /> }}
+              />
+            </div>
           </>
         )}
 

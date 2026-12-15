@@ -1,8 +1,6 @@
 import { create } from 'zustand'
 import { useApp } from './app'
-import { useVaultPrompt } from './vaultPrompt'
 import { bridgeOn } from '../lib/bridge'
-import { t } from '../lib/i18n'
 import type { BackupSkipCode } from '../../../shared/backup'
 
 /**
@@ -99,28 +97,4 @@ export function startBackupRunWatch(): () => void {
     offSkipped()
     watching = false
   }
-}
-
-/**
- * Offer the one action that restarts a paused schedule.
- *
- * Persistent Touch ID already exists and already stores the vault key across
- * restarts — but nothing ever RAISES it after a launch. The vault sits locked,
- * the scheduler declines (correctly: an unattended run must not put a dialog on
- * screen), and the user is never asked. So the convenience that was built to
- * solve exactly this never got the chance to.
- *
- * This is the chance. It runs from a click on the status bar — a person, acting
- * on something they just read — so the dialog is the answer to that click, not
- * an interruption. `VaultUnlockModal` raises Touch ID on its own when it opens,
- * which makes this one click and one fingerprint for somebody who took the
- * "across restarts" offer.
- *
- * Nothing is retried here. The next tick is within five minutes and the
- * destination was never marked as attempted, so it runs on its own; kicking it
- * by hand would be a second code path for the same thing.
- */
-export async function offerUnlockForBackups(): Promise<void> {
-  await useVaultPrompt.getState().request(t('store.backupRuns.waitingOnVault'))
-  await refresh()
 }

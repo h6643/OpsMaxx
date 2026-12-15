@@ -8,7 +8,6 @@ import { mt } from './locale'
 import { LocalizedError } from '../../shared/i18n'
 import { getSecret } from './secrets'
 import { hasOwnCredential, storedCredential } from './credentialLink'
-import { vaultEntriesForResolve } from './vault'
 import { loadData } from './store'
 import type { HeldRecord, HeldKind } from '../../shared/addy'
 import { UNKNOWN_WORKSPACE } from './policyEngine'
@@ -533,14 +532,13 @@ function describeChange(fields: string[], arrived: boolean): string {
 }
 
 /**
- * Which vault entry a confirmation would release, named — the half of the
- * question an address alone does not answer. A link that pointed at another
- * of the user's entries would send THAT secret to the address above.
+ * That a confirmation would release a saved credential, named — the half of
+ * the question an address alone does not answer. A link that pointed at a
+ * different credential would send THAT secret to the address above.
  */
 function signsInWith(entryId: string | undefined): string {
   if (!entryId) return ''
-  const entry = vaultEntriesForResolve()?.find((e) => e.id === entryId)
-  return ` ${entry ? mt('main.syncTrust.signsInWithEntry', { name: entry.name }) : mt('main.syncTrust.signsInWithVault')}`
+  return ` ${mt('main.syncTrust.signsInWithVault')}`.trim()
 }
 
 const asking = new Map<string, Promise<boolean>>()

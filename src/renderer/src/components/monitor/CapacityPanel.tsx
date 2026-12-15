@@ -9,7 +9,7 @@ import { bytes, clsx } from '../../lib/format'
 import { Sparkline } from '../common/Sparkline'
 import { SweepEmpty } from './SweepEmpty'
 import { PanelError } from '../common/PanelError'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import {
   CAPACITY_METRICS,
   CAPACITY_THRESHOLDS,
@@ -777,9 +777,7 @@ export function CapacityPanel({ servers }: { servers: Server[] }): React.JSX.Ele
             // wrapped the handler in resolveChainSecrets/withVpnTransport,
             // which repaired credentials and VPN but not the chain, because
             // the SHAPE was still wrong here.
-            await withVaultUnlock(t('monitor.capacity.storage.vaultReason'), () =>
-              call(sshTargetFor(server))
-            )
+            await Promise.resolve(call(sshTargetFor(server)))
           : { error: t('monitor.capacity.storage.noBridge') }
       )
     } catch (e) {

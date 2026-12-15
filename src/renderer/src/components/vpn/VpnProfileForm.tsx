@@ -5,7 +5,7 @@ import { useApp } from '../../store/app'
 import { toast } from '../../store/toast'
 import { clsx } from '../../lib/format'
 import { bridgeHas } from '../../lib/bridge'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import { openVpnSecretEntries, storeOpenVpnSecrets, type TypedOpenVpnSecrets } from './openvpnSecrets'
 import { isCidr, isWireGuardKey, parseVpnEndpoint, tailscaleHostname } from '../../../../shared/vpn'
 import { userSuppliesEngine } from '../../../../shared/vpnEngines'
@@ -207,8 +207,7 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
       setSaving(true)
       try {
         const replaces = wg.privateKeyRef?.vaultEntryId
-        const stored = await withVaultUnlock(t('vpn.profileForm.keyUnlockReason', { name }), () =>
-          Promise.resolve(
+        const stored = await Promise.resolve(Promise.resolve(
             window.opsmaxx?.vpn.wireguardKeygen({
               profileName: name,
               workspaceId: draft.workspaceId,
@@ -217,8 +216,7 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
               // never left pointing at an entry that no longer exists.
               ...(replaces ? { replaces } : {})
             })
-          )
-        )
+          ))
         if (!stored?.ok || !stored.privateKeyRef) {
           // The form stays open with the key still held, so the user can fix
           // whatever went wrong and press Save again rather than losing it.
@@ -236,13 +234,7 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
     if (spec.kind === 'openvpn' && (creds.username || creds.password || creds.keyPassphrase)) {
       setSaving(true)
       try {
-        const stored = await storeOpenVpnSecrets(
-          name,
-          draft.workspaceId,
-          spec,
-          creds,
-          t('vpn.profileForm.credentialsUnlockReason', { name })
-        )
+        const stored = await storeOpenVpnSecrets(name, draft.workspaceId, spec, creds)
         if (!stored.ok) {
           toast(stored.error ?? t('vpn.profileForm.credentialsNotSaved'), 'error')
           return

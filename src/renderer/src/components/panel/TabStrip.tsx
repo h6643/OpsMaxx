@@ -50,6 +50,16 @@ interface TabStripProps {
    * and the second belongs behind a confirm rather than behind a 13px glyph.
    */
   onClose?: (id: string) => void
+  /**
+   * Optional: which tabs actually offer the `×`.
+   *
+   * A strip whose entries stand for something larger than one tab -- the title
+   * bar's one-per-server entries, where closing means ending every terminal on
+   * that host -- keeps the glyph for the case where it means what it looks
+   * like (a single tab) and leaves multi-tab entries to an explicit menu item,
+   * rather than putting a one-click "end five shells" under a 13px glyph.
+   */
+  canClose?: (id: string) => boolean
   /** Optional, like `onClose`: absent means the tabs are not draggable at all,
    *  rather than draggable into a reorder nothing listens for.
    *  `toIndex` is a position among `items`. */
@@ -82,6 +92,7 @@ export function TabStrip({
   activeId,
   onSelect,
   onClose,
+  canClose,
   onReorder,
   onContextMenu,
   onRename,
@@ -291,7 +302,7 @@ export function TabStrip({
                     // stops the autoscroll cursor appearing over the strip.
                     if (e.button === 1) {
                       e.preventDefault()
-                      onClose(t.id)
+                      if (canClose?.(t.id) ?? true) onClose(t.id)
                     }
                   })
                 }
@@ -346,7 +357,7 @@ export function TabStrip({
                 ) : t.titleHidden ? null : (
                   <span className="title">{t.title}</span>
                 )}
-                {onClose && (
+                {onClose && (canClose?.(t.id) ?? true) && (
                   <span
                     // A span, not a button: a button inside a button is invalid
                     // HTML, and browsers recover from it by breaking one of them.

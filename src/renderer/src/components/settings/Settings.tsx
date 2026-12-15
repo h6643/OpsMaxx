@@ -1,33 +1,24 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { DebugStatus } from '../../../../shared/debug'
+import { useEffect, useState } from 'react'
 import type { AutoStartSettings, AutoStartState } from '../../../../shared/autostart'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import {
   Palette,
   TerminalSquare,
   Server,
   KeyRound,
   Shield,
-  FolderCog,
   Activity,
-  Code2,
   Keyboard,
   Bell,
-  Wrench,
-  DatabaseBackup, Lock, LockOpen, Blocks } from 'lucide-react'
+  DatabaseBackup, Blocks } from 'lucide-react'
 import { useApp } from '../../store/app'
 import type { ThemeMode } from '../../store/app'
 import { useNav, SETTINGS_SECTIONS, SETTINGS_SECTION_LABEL_KEYS } from '../../store/nav'
 import { isLoopbackHostKeyId } from '../../../../shared/ssh'
 import type { SettingsSection } from '../../store/nav'
-import { useVault } from '../../store/vault'
-import { useVaultPrompt } from '../../store/vaultPrompt'
 import { clsx, duration } from '../../lib/format'
-import { bridgeOn, bridgeHas } from '../../lib/bridge'
 import { ShortcutManager } from './ShortcutManager'
 import { BackupPanel } from './BackupPanel'
 import { AgentPanel } from '../sshAgent/AgentPanel'
-import { BitwardenImport } from '../vault/BitwardenImport'
 import { AddySetup } from '../addy/AddySetup'
 import { SshSessions } from './SshSessions'
 import { WebhookAlertSettings } from './WebhookAlertSettings'
@@ -67,7 +58,7 @@ const MODULE_GROUPS: {
       // NOT "none of these can change a server", which is what this said first
       // and which is false. That sentence is the registry's CONTRACT for the
       // `read` surface, and repeating it here turned a design invariant into a
-      // security claim shown to the user at the moment they decide — directly
+      // security claim shown to the user at the moment they decide �?directly
       // above the Rules switch, which is the one member that does not satisfy
       // it. A rule runs a job on hosts, unattended (see the `rules` entry in
       // shared/modules.ts, and tests/monitorSurfaces.test.ts for why it is
@@ -76,12 +67,6 @@ const MODULE_GROUPS: {
       // a member that breaks it.
       detailKey: 'settingsPage.modules.groups.read.detail',
       match: (m) => m.surface === 'read' && !isPromotedModule(m.id)
-    },
-    {
-      id: 'operate',
-      labelKey: 'settingsPage.modules.groups.operate.label',
-      detailKey: 'settingsPage.modules.groups.operate.detail',
-      match: (m) => m.surface === 'operate'
     }
   ]
 import { parseTerminalScheme } from '../../../../shared/terminalTheme'
@@ -120,14 +105,11 @@ const SECTION_ICONS: Record<SettingsSection, React.JSX.Element> = {
   connections: <Server size={16} />,
   ssh: <KeyRound size={16} />,
   security: <Shield size={16} />,
-  sftp: <FolderCog size={16} />,
   monitoring: <Activity size={16} />,
   modules: <Blocks size={16} />,
-  editor: <Code2 size={16} />,
   shortcuts: <Keyboard size={16} />,
   backup: <DatabaseBackup size={16} />,
-  notifications: <Bell size={16} />,
-  advanced: <Wrench size={16} />
+  notifications: <Bell size={16} />
 }
 
 // The label comes from nav.ts, which is where the palette reads it too.
@@ -136,18 +118,19 @@ const SECTION_META = Object.fromEntries(
 ) as Record<SettingsSection, { labelKey: MessageKey; icon: React.JSX.Element }>
 
 const SECTIONS: SettingsSection[] = [
+  // Settings opens here, so leaving it out of the list made the landing page an
+  // unlisted page: its rows showed, the nav said you were nowhere, and nothing
+  // could bring you back to it after visiting another section.
+  'appearance',
   'terminal',
   'connections',
   'ssh',
   'security',
-  'sftp',
   'monitoring',
   'modules',
-  'editor',
   'shortcuts',
   'backup',
-  'notifications',
-  'advanced'
+  'notifications'
 ]
 
 /**
@@ -213,12 +196,6 @@ const SETTING_INDEX: SettingEntry[] = [
   },
   {
     section: 'appearance',
-    titleKey: 'settingsPage.vault.touchId.title',
-    descKey: 'settingsPage.index.touchId.desc',
-    aliases: 'biometrics touchid fingerprint face id unlock'
-  },
-  {
-    section: 'appearance',
     titleKey: 'settings.language.title',
     descKey: 'settingsPage.index.language.desc',
     aliases: 'language locale translation chinese french spanish german 中文 français español deutsch'
@@ -243,6 +220,12 @@ const SETTING_INDEX: SettingEntry[] = [
     descKey: 'settingsPage.index.clickToMove.desc',
     aliases: 'mouse click cursor position move caret cmux'
   },
+  {
+    section: 'terminal',
+    titleKey: 'settingsPage.terminal.commandHints.title',
+    descKey: 'settingsPage.index.commandHints.desc',
+    aliases: 'autocomplete autosuggest suggestion history hint ghost text inline prediction'
+  },
   { section: 'terminal', titleKey: 'settingsPage.terminal.fontFamily.title', descKey: 'settingsPage.terminal.fontFamily.desc', aliases: 'typeface monospace' },
   { section: 'terminal', titleKey: 'settingsPage.terminal.fontSize.title', descKey: 'settingsPage.index.fontSize.desc', aliases: 'zoom bigger smaller text size' },
   { section: 'terminal', titleKey: 'settingsPage.terminal.cursorBlink.title', descKey: 'settingsPage.terminal.cursorBlink.desc', aliases: 'caret' },
@@ -261,9 +244,6 @@ const SETTING_INDEX: SettingEntry[] = [
     descKey: 'settingsPage.index.hiddenWorkspaces.desc',
     aliases: 'keyboard shortcut workspace switch'
   },
-  // Editor
-  { section: 'editor', titleKey: 'settingsPage.editor.external.title', descKey: 'settingsPage.index.externalEditor.desc', aliases: 'vscode vim editor open with' },
-  { section: 'editor', titleKey: 'settingsPage.editor.openExternally.title', descKey: 'settingsPage.index.openExternally.desc', aliases: 'editor default double click' },
   // Monitoring — the reported one, and its neighbours.
   {
     section: 'monitoring',
@@ -316,7 +296,6 @@ const SETTING_INDEX: SettingEntry[] = [
   // the top of this list. `lock` stays in the aliases: it is what people will
   // search for, and it is still what the control eventually leads to.
   { section: 'monitoring', titleKey: 'settingsPage.monitoring.dbSize.title', descKey: 'settingsPage.index.dbSize.desc', aliases: 'database size sampler growth disk history' },
-  { section: 'security', titleKey: 'settingsPage.vault.autoLock.title', descKey: 'settingsPage.index.autoLock.desc', aliases: 'vault auto lock secure timeout idle' },
   { section: 'security', titleKey: 'settingsPage.knownHosts.title', descKey: 'settingsPage.index.knownHosts.desc', aliases: 'known hosts fingerprint host key mismatch' },
   { section: 'security', titleKey: 'settingsPage.index.keychain.title', descKey: 'settingsPage.index.keychain.desc', aliases: 'keychain secrets password storage' },
   { section: 'security', titleKey: 'settingsPage.index.autoLockWorkspaces.title', descKey: 'settingsPage.index.autoLockWorkspaces.desc', aliases: 'workspace lock idle' },
@@ -325,50 +304,7 @@ const SETTING_INDEX: SettingEntry[] = [
   // Backup
   { section: 'backup', titleKey: 'settingsPage.backup.heading', descKey: 'settingsPage.backup.sub', aliases: 'export import archive restore snapshot' },
   // Modules
-  { section: 'modules', titleKey: 'settingsPage.modules.heading', descKey: 'settingsPage.index.modules.desc', aliases: 'features enable disable subsystem' },
-  // Advanced
-  {
-    section: 'advanced',
-    titleKey: 'settingsPage.walkthrough.title',
-    descKey: 'settingsPage.walkthrough.sub',
-    aliases: 'tour onboarding guide intro help getting started'
-  },
-  {
-    section: 'advanced',
-    titleKey: 'settings.updatePanel.auto.checkLabel',
-    descKey: 'settingsPage.index.checkUpdates.desc',
-    aliases: 'auto update upgrade version release'
-  },
-  {
-    section: 'advanced',
-    titleKey: 'settings.updatePanel.auto.downloadLabel',
-    descKey: 'settingsPage.index.downloadUpdates.desc',
-    aliases: 'auto update upgrade download'
-  },
-  {
-    section: 'advanced',
-    titleKey: 'settings.updatePanel.auto.installLabel',
-    descKey: 'settingsPage.index.installOnQuit.desc',
-    aliases: 'update upgrade restart'
-  },
-  {
-    section: 'advanced',
-    titleKey: 'settings.updatePanel.channel.title',
-    descKey: 'settingsPage.index.channel.desc',
-    aliases: 'beta stable release channel update'
-  },
-  {
-    section: 'advanced',
-    titleKey: 'settingsPage.debug.title',
-    descKey: 'settingsPage.index.debug.desc',
-    aliases: 'debug log logging trace verbose bug report troubleshoot diagnose capture record'
-  },
-  {
-    section: 'advanced',
-    titleKey: 'settingsPage.diagnostics.title',
-    descKey: 'settingsPage.index.diagnostics.desc',
-    aliases: 'bug report diagnostics support logs crash troubleshoot issue version paste'
-  }
+  { section: 'modules', titleKey: 'settingsPage.modules.heading', descKey: 'settingsPage.index.modules.desc', aliases: 'features enable disable subsystem' }
 ]
 
 /**
@@ -513,33 +449,15 @@ function FleetSamplerLine(): React.JSX.Element | null {
   // 'disabled' is the one idle reason the switch already explains.
   if (!status || status.idleReason === 'disabled') return null
 
-  if (status.idleReason === 'vault-locked') {
-    return (
-      // The unlock is attached to the sentence that names it. Telling somebody
-      // to go and unlock the vault means: find the vault, work out what a
-      // vault is, unlock it, come back — for a state this screen can resolve
-      // in one press, with Touch ID where the machine has it.
-      <div className="panel-note is-watch">
-        <span className="grow">{t('settingsPage.sampler.vaultLocked')}</span>
-        <UnlockVaultButton reason={t('settingsPage.sampler.unlockReason')} />
-      </div>
-    )
-  }
   if (status.idleReason === 'no-targets') {
     return (
       <div className="s-desc warn">{t('settingsPage.sampler.noTargets')}</div>
     )
   }
-  // Enabled, targets, vault open — and still not looping. Said plainly,
-  // because the alternative is a settings screen that affirms everything is
-  // fine while nothing has been sampled for hours.
+  // Enabled, targets — and still not looping. Said plainly, because the
+  // alternative is a settings screen that affirms everything is fine while
+  // nothing has been sampled for hours.
   if (!status.running) {
-    // No longer "turn this off and on again". That was a workaround for a
-    // missing wire — unlocking the vault did not re-arm the sampler — and
-    // telling someone to power-cycle a feature is an admission, not an
-    // instruction. Unlock now resumes checking on its own, so reaching this
-    // state means something genuinely unexpected and the honest thing is to
-    // say so rather than to prescribe a ritual.
     return (
       <div className="s-desc danger">
         {status.lastSweepAt
@@ -648,223 +566,6 @@ function KnownHosts(): React.JSX.Element {
     </div>
   )
 }
-
-// The auto-lock control below is about a vault that may not exist yet, or may
-// be locked right now — and "the vault is locked" is only useful next to the
-// thing that unlocks it. Everywhere else in the app an operation that needs a
-// credential raises the unlock prompt itself; this is the one place the state
-// is the subject rather than a side effect, so it says so and offers the same
-// prompt rather than sending the user off to find the Vault view.
-function VaultState(): React.JSX.Element {
-  const t = useT()
-  const exists = useVault((s) => s.exists)
-  const unlocked = useVault((s) => s.unlocked)
-  const refresh = useVault((s) => s.refresh)
-  const setActivity = useApp((s) => s.setActivity)
-
-  useEffect(() => {
-    void refresh()
-    // The vault can lock itself on the inactivity timer configured just below
-    // this row, and a row that goes on saying "unlocked" after that is worse
-    // than no row at all.
-    const off = bridgeOn('vault.onAutoLocked', window.opsmaxx?.vault?.onAutoLocked, () => void refresh())
-    return () => off()
-  }, [refresh])
-
-  const unlock = async (): Promise<void> => {
-    await useVaultPrompt.getState().request(t('settingsPage.vault.unlockReason'))
-    void refresh()
-  }
-
-  return (
-    <div className="setting-row">
-      <div className="s-info">
-        <div className="s-title">
-          {unlocked ? <LockOpen size={13} /> : <Lock size={13} />}{' '}
-          {exists === null
-            ? t('settingsPage.vault.checking')
-            : !exists
-              ? t('settingsPage.vault.none')
-              : unlocked
-                ? t('settingsPage.vault.unlocked')
-                : t('settingsPage.vault.locked')}
-        </div>
-        <div className="s-desc">
-          {exists === null
-            ? t('settingsPage.vault.checkingDesc')
-            : !exists
-            ? t('settingsPage.vault.noneDesc')
-            : unlocked
-              ? t('settingsPage.vault.unlockedDesc')
-              : t('settingsPage.vault.lockedDesc')}
-        </div>
-      </div>
-      {exists === null ? null : !exists ? (
-        <button className="btn sm" onClick={() => setActivity('vault')}>
-          {t('settingsPage.vault.setUp')}
-        </button>
-      ) : unlocked ? (
-        <button className="btn sm" onClick={() => void useVault.getState().lock()}>
-          <Lock size={13} /> {t('settingsPage.vault.lockNow')}
-        </button>
-      ) : (
-        <button className="btn sm primary" onClick={() => void unlock()}>
-          <LockOpen size={13} /> {t('settingsPage.vault.unlock')}
-        </button>
-      )}
-    </div>
-  )
-}
-
-/**
- * What to paste into a bug report.
- *
- * The text is assembled in main (services/diagnostics.ts) and shown here in
- * full, because there is nothing in it to withhold: versions, inventory COUNTS,
- * and feature state as on/off. No server, workspace or database names, no
- * hostnames or addresses, no usernames, no paths, nothing from the vault, and no
- * output from any remote host. That is what makes a preview the right control —
- * the user reads exactly what they are about to post, rather than trusting a
- * promise about a file they cannot see.
- *
- * This panel passes no crash block, so that list is exact here. The crash screen
- * does pass one, and an error message it did not author can carry a hostname no
- * redaction rule can recognise — so it shows its own preview for the same
- * reason, and says what the cleaning does and does not cover.
- *
- * Nothing is written to disk, and there is deliberately no Save button: a
- * persistent copy of this would be a file with its own permissions, lifetime and
- * retention questions, in exchange for a paragraph of text the clipboard already
- * carries.
- */
-/**
- * The recording's status, its size, and the button that deletes it.
- *
- * NOT the way anybody starts one. That is the bug icon in the left rail, which
- * is on screen in every view and whose dialog has a Start recording button in
- * step 1 — see ReportBugModal.tsx for why it has to be there and not here.
- * Reporting a bug that began with "first find Settings → Advanced" is the
- * failure this whole feature was built against, and a recording that could only
- * be started from this page would have reinstated it one screen later.
- *
- * What this page is for is the question you come looking for an answer to: is
- * it still running, how big has it got, and how do I get rid of it. The switch
- * stays because a thing that can be turned on has to be turnable off from the
- * place that lists what is on.
- *
- * The description says what is recorded in the same words the dialog does. It
- * cannot promise what the panel below promises: that payload is versions and
- * counts, this one is error text, and an error names what it failed to reach.
- * See src/main/services/debugLog.ts.
- */
-function DebugPanel(): React.JSX.Element {
-  const t = useT()
-  const settings = useApp((s) => s.settings)
-  const setSettings = useApp((s) => s.setSettings)
-  const [status, setStatus] = useState<DebugStatus | null>(null)
-
-  const refresh = useCallback((): void => {
-    const api = window.opsmaxx?.debug
-    if (!bridgeHas(api as Record<string, unknown> | undefined, 'status')) return
-    void api
-      ?.status()
-      .then(setStatus)
-      .catch(() => {
-        /* nothing to show; the size line stays hidden */
-      })
-  }, [])
-
-  useEffect(refresh, [refresh, settings.debugLogEnabled])
-
-  const kb = status === null ? 0 : Math.round(status.bytes / 1024)
-
-  return (
-    <>
-      <SettingSwitch
-        label={t('settingsPage.debug.title')}
-        desc={t('settingsPage.debug.desc')}
-        checked={settings.debugLogEnabled === true}
-        onChange={(v) => setSettings({ debugLogEnabled: v })}
-      />
-      {status !== null && status.bytes > 0 && (
-        <div className="setting-row">
-          <div className="s-info">
-            <div className="s-title">{t('settingsPage.debug.traceTitle')}</div>
-            <div className="s-desc">
-              {status.events > 0
-                ? t(
-                    status.truncated
-                      ? 'settingsPage.debug.traceEventsSizeCapped'
-                      : 'settingsPage.debug.traceEventsSize',
-                    { events: status.events, kb }
-                  )
-                : t(status.truncated ? 'settingsPage.debug.traceSizeCapped' : 'settingsPage.debug.traceSize', {
-                    kb
-                  })}
-            </div>
-          </div>
-          <button
-            className="btn sm"
-            onClick={() => {
-              const api = window.opsmaxx?.debug
-              if (!bridgeHas(api as Record<string, unknown> | undefined, 'delete')) return
-              void api?.delete().then(refresh)
-              toast(t('settingsPage.debug.deletedToast'))
-            }}
-          >
-            {t('common.delete')}
-          </button>
-        </div>
-      )}
-    </>
-  )
-}
-
-function DiagnosticsPanel(): React.JSX.Element {
-  const t = useT()
-  const [text, setText] = useState<string | null>(null)
-
-  useEffect(() => {
-    const api = window.opsmaxx?.diagnostics
-    if (!bridgeHas(api as Record<string, unknown> | undefined, 'text')) return
-    let live = true
-    void api
-      ?.text()
-      .then((report) => {
-        if (live) setText(report)
-      })
-      .catch(() => {
-        /* nothing to show; the Copy button stays disabled */
-      })
-    return () => {
-      live = false
-    }
-  }, [])
-
-  return (
-    <>
-      <div className="setting-row">
-        <div className="s-info">
-          <div className="s-title">{t('settingsPage.diagnostics.title')}</div>
-          <div className="s-desc">{t('settingsPage.diagnostics.desc')}</div>
-        </div>
-        <button
-          className="btn sm"
-          disabled={text === null}
-          onClick={() => {
-            if (text === null) return
-            window.opsmaxx?.clipboard.write(text)
-            toast(t('settingsPage.diagnostics.copiedToast'))
-          }}
-        >
-          {t('common.copy')}
-        </button>
-      </div>
-      <pre className="paste-preview">{text ?? t('settingsPage.diagnostics.collecting')}</pre>
-    </>
-  )
-}
-
 export function Settings(): React.JSX.Element {
   // Held in the nav store so an error raised anywhere in the app can send the
   // user to the page that resolves it — a host-key mismatch to Security, a
@@ -1146,6 +847,12 @@ export function Settings(): React.JSX.Element {
                 checked={settings.terminalClickToMove === true}
                 onChange={(v) => setSettings({ terminalClickToMove: v })}
               />
+              <SettingSwitch
+                label={t('settingsPage.terminal.commandHints.title')}
+                desc={t('settingsPage.terminal.commandHints.desc')}
+                checked={settings.commandHints === true}
+                onChange={(v) => setSettings({ commandHints: v })}
+              />
               {/* The switch main already enforced and nothing could reach.
                   services/localGate.ts kept its own copy of this flag and
                   documented a user toggle for it, but no code ever wrote the
@@ -1176,34 +883,6 @@ export function Settings(): React.JSX.Element {
                 onChange={(v) => setSettings({ switchHiddenWorkspaces: v })}
               />
               <ShortcutManager />
-            </div>
-          )}
-
-          {section === 'editor' && (
-            <div className="settings-section">
-              <h2>{t('settingsPage.editor.heading')}</h2>
-              <div className="sub">{t('settingsPage.editor.sub')}</div>
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.editor.external.title')}</div>
-                  <div className="s-desc">
-                    <Trans i18nKey="settingsPage.editor.external.desc" components={{ code: <code /> }} />
-                  </div>
-                </div>
-                <input
-                  className="input"
-                  style={{ width: 180 }}
-                  placeholder={t('settingsPage.editor.external.placeholder')}
-                  value={settings.externalEditorCommand}
-                  onChange={(e) => setSettings({ externalEditorCommand: e.target.value })}
-                />
-              </div>
-              <SettingSwitch
-                label={t('settingsPage.editor.openExternally.title')}
-                desc={t('settingsPage.editor.openExternally.desc')}
-                checked={settings.openFilesExternally}
-                onChange={(v) => setSettings({ openFilesExternally: v })}
-              />
             </div>
           )}
 
@@ -1383,43 +1062,6 @@ export function Settings(): React.JSX.Element {
 
           {section === 'security' && (
             <div className="settings-section">
-              <h2>{t('settingsPage.vault.heading')}</h2>
-              <div className="sub">{t('settingsPage.vault.sub')}</div>
-              <VaultState />
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.vault.autoLock.title')}</div>
-                  <div className="s-desc">{t('settingsPage.vault.autoLock.desc')}</div>
-                </div>
-                <select
-                  className="input"
-                  style={{ maxWidth: 160 }}
-                  value={settings.vaultAutoLockMinutes}
-                  onChange={(e) => setSettings({ vaultAutoLockMinutes: Number(e.target.value) })}
-                >
-                  {[5, 15, 30].map((m) => (
-                    <option key={m} value={m}>
-                      {t('settingsPage.vault.autoLock.minutes', { count: m })}
-                    </option>
-                  ))}
-                  <option value={60}>{t('settingsPage.vault.autoLock.oneHour')}</option>
-                  <option value={0}>{t('common.never')}</option>
-                </select>
-              </div>
-              <SettingSwitch
-                label={t('settingsPage.vault.touchId.title')}
-                desc={t('settingsPage.vault.touchId.desc')}
-                checked={settings.vaultAutoBiometricPrompt}
-                onChange={(v) => setSettings({ vaultAutoBiometricPrompt: v })}
-              />
-            </div>
-          )}
-
-          {/* Filed directly under the vault, because this is the list of what
-              the vault is NOT protecting, and the two are only meaningful
-              next to each other. */}
-          {section === 'security' && (
-            <div className="settings-section">
               <h2>{t('settingsPage.machineGrants.heading')}</h2>
               <div className="sub">{t('settingsPage.machineGrants.sub')}</div>
               <MachineGrants />
@@ -1481,18 +1123,6 @@ export function Settings(): React.JSX.Element {
                   `createAccount` overwrites the account and the enrolment
                   file, so it silently took the device off the first one. */}
               <AddySetup />
-
-              <h3>{t('settingsPage.import.heading')}</h3>
-              <BitwardenImport />
-            </div>
-          )}
-
-          {section === 'advanced' && (
-            <div className="settings-section">
-              <h2>{t('settingsPage.advanced.heading')}</h2>
-              <div className="sub">{t('settingsPage.advanced.sub')}</div>
-              <DebugPanel />
-              <DiagnosticsPanel />
             </div>
           )}
 
@@ -1501,19 +1131,18 @@ export function Settings(): React.JSX.Element {
 
               `modules` was missing from this list while rendering a full panel
               above, so that page showed its modules AND a stray Reset row whose
-              button toasts "nothing to reset". `advanced` joins it now that it
-              has content of its own. */}
+              button toasts "nothing to reset".
+              `advanced` and `editor` had content only while they existed; both
+              pages are gone, so neither is listed here any more. */}
           {![
             'appearance',
             'terminal',
             'shortcuts',
             'security',
-            'editor',
             'backup',
             'ssh',
             'monitoring',
-            'modules',
-            'advanced'
+            'modules'
           ].includes(section) && (
             <div className="settings-section">
               <h2>{t(SECTION_META[section].labelKey)}</h2>

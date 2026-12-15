@@ -50,7 +50,8 @@ describe('every button in the rail says what it is', () => {
   it('prints a label under each icon', () => {
     const { container } = render(<ActivityBar />)
     const buttons = container.querySelectorAll('.activity-btn')
-    expect(buttons.length).toBeGreaterThanOrEqual(4)
+    // Connections, Report a bug and Settings. The vault rail is gone.
+    expect(buttons.length).toBeGreaterThanOrEqual(3)
     for (const b of buttons) {
       expect(b.querySelector('.activity-label')?.textContent, b.getAttribute('title') ?? '').toBeTruthy()
     }

@@ -12,7 +12,6 @@ import ssh2 from 'ssh2'
 
 const sshUtils = ssh2.utils
 import { AGENT, EXTENSION, SIGN_FLAGS, type AgentIdentity } from '../../../shared/sshAgentHost'
-import type { VaultEntry } from '../../../shared/vault'
 import {
   EXTENSION_FAILURE,
   FAILURE,
@@ -49,15 +48,32 @@ export function fingerprintOf(publicKeyBlob: Buffer): string {
 }
 
 /**
- * Turns vault entries into keys this agent can offer.
+ * A key this agent can be given, as the app hands one to it.
+ *
+ * What `loadKeys` actually reads, rather than whatever store the keys came
+ * from. It used to be a vault entry; the vault is gone, and the type with it.
+ * `kind` is what filtered the list before — only an entry the user had tagged
+ * as an SSH key was even offered — so it stays on the shape as a required
+ * field: a caller that stops saying what the blob is stops being a key source.
+ */
+export interface AgentKeySource {
+  id: string
+  name: string
+  kind: string
+  privateKey: string
+  password?: string
+}
+
+/**
+ * Turns keys into the ones this agent can offer.
  *
  * A key that will not parse is OFFERED WITH ITS REASON rather than dropped.
- * The commonest cause is an entry whose secret slot is not the key's
+ * The commonest cause is a key whose secret slot is not the key's
  * passphrase, and a key that silently vanishes from `ssh-add -l` is a support
  * ticket; one that appears with "the passphrase does not open this key" is a
  * thing the user fixes in ten seconds.
  */
-export function loadKeys(entries: VaultEntry[]): LoadedKey[] {
+export function loadKeys(entries: AgentKeySource[]): LoadedKey[] {
   const out: LoadedKey[] = []
   for (const entry of entries) {
     if (entry.kind !== 'sshkey' || !entry.privateKey) continue
@@ -100,14 +116,13 @@ export interface SessionState {
 }
 
 export interface AgentDeps {
-  /** The keys to offer, read fresh on every REQUEST_IDENTITIES: the vault can
-   *  lock, unlock or gain an entry between one request and the next, and a
-   *  list cached at startup would go on offering a key the user just deleted. */
+  /** The keys to offer, read fresh on every REQUEST_IDENTITIES: the key source
+   *  can change between one request and the next, and a list cached at startup
+   *  would go on offering a key the user just removed. */
   keys(): LoadedKey[]
   policy(): SigningPolicy
-  /** False when the agent must not sign at all -- the vault is locked, or is
-   *  `secured` and the user asked for that to be enough. Checked before the
-   *  policy, so a locked vault never produces a prompt. */
+  /** False when the agent must not sign at all. Checked before the policy, so
+   *  a refusal here never produces a prompt. */
   canSign(): boolean
   log?(message: string): void
 }
@@ -172,9 +187,10 @@ export async function handleMessage(
         deps.log?.(`refused agent message ${type}: this agent does not store keys`)
         return FAILURE
 
-      // The agent protocol's own lock. Refused because the vault's lock is the
-      // lock: a second one that could disagree with it would be a second thing
-      // to explain and a second thing to get wrong.
+      // The agent protocol's own lock. Refused because it would be a second
+      // lock over the same keys that could disagree with the ones the app
+      // already has: a second thing to explain and a second thing to get
+      // wrong.
       case AGENT.LOCK:
       case AGENT.UNLOCK:
         return FAILURE
@@ -200,10 +216,10 @@ async function handleSign(r: Reader, session: SessionState, deps: AgentDeps): Pr
   )
   if (!key) return FAILURE
 
-  // Before the policy, so a locked vault never produces a prompt. A prompt
+  // Before the policy, so a refusal here never produces a prompt. A prompt
   // that appears and then cannot succeed teaches people to dismiss prompts.
   if (!deps.canSign()) {
-    deps.log?.('refused a signature: the vault is not in a state that permits signing')
+    deps.log?.('refused a signature: signing is not permitted right now')
     return FAILURE
   }
 

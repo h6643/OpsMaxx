@@ -1091,44 +1091,6 @@ describe('a server that cannot detach', () => {
   })
 })
 
-// =========================================================================
-// The vault
-// =========================================================================
-
-describe('when the vault is locked', () => {
-  it('parks rather than erroring, and does not touch the server', async () => {
-    // fleetSampler's rule. The difference is the consequence: a parked SAMPLE
-    // loses a data point, and a parked POLL loses nothing, because the byte
-    // cursor makes the next one pick up exactly where this would have.
-    const host = new FakeHost()
-    let unlocked = true
-    const h = harness(host, { credentialReady: () => unlocked, parkMs: 10_000 })
-    const { req, states } = request()
-    const p = h.exec(req)
-    await h.flush()
-    const dir = host.dir
-
-    unlocked = false
-    // The first tick releases the poll that was already scheduled; every wait
-    // after it is a park, and a park touches nothing.
-    await h.tick()
-    const before = host.commands.length
-    await h.tick()
-    await h.tick()
-    expect(host.commands.length, 'a locked vault must not open a connection').toBe(before)
-    expect(h.waited.slice(-1)).toEqual([10_000])
-    expect(states.some((s) => /vault is locked/i.test(s.error ?? ''))).toBe(true)
-
-    unlocked = true
-    host.write(dir, 'kept going the whole time\n')
-    host.exit(dir, 0)
-    // One tick to leave the park, one to take the poll it then schedules.
-    await h.tick()
-    await h.tick()
-    const r = await p
-    expect(r.code).toBe(0)
-  })
-})
 
 // =========================================================================
 // Timeouts and signals

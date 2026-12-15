@@ -4,6 +4,7 @@ import {
   Folder,
   File,
   Upload,
+  FolderUp,
   Download,
   FolderPlus,
   ChevronRight,
@@ -24,7 +25,7 @@ import { bytes, clsx } from '../../lib/format'
 import { sshHopsFor } from '../../lib/ssh'
 import { LOCAL_TARGET } from '../../../../shared/execTarget'
 import { REMOTE_CWD_BOOTSTRAP, cdLine } from '../../../../shared/shellIntegration'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import { classifyConnectionError, errorText } from '../../lib/connectionError'
 import { openSettings } from '../../store/nav'
 import type { Server } from '../../types'
@@ -161,6 +162,11 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   const [path, setPath] = useState('/')
   const [entries, setEntries] = useState<SftpEntry[]>([])
   const [loading, setLoading] = useState(true)
+  // Whether a listing has taken long enough to be worth saying so. A fast
+  // `cd`/folder open otherwise swapped the whole list for a spinner and back,
+  // which reads as the pane refreshing under the pointer. Slow links still get
+  // the spinner; local and healthy servers get a seamless swap.
+  const [slowLoading, setSlowLoading] = useState(false)
   const [error, setError] = useState<SftpFailure | null>(null)
   const [query, setQuery] = useState('')
   const [ctx, setCtx] = useState<{ x: number; y: number; entry: SftpEntry } | null>(null)
@@ -344,22 +350,18 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     [server]
   )
 
-  // Any call over this channel can need a credential the vault holds, and the
-  // handler rejects rather than returning a result when it is locked. Routing
-  // through withVaultUnlock turns that into an unlock dialog and a call that
-  // finishes, instead of a promise nobody catches and a spinner that never stops.
-  const unlocked = useCallback(
-    <T,>(run: () => Promise<T>): Promise<T> =>
-      // Nothing on this machine needs a credential the vault holds, so a local
-      // browse must not raise an unlock dialog.
-      server === undefined
-        ? run()
-        : withVaultUnlock(tr('panel.files.unlockReason', { name: server.name }), run),
-    [server]
-  )
+  const unlocked = useCallback(<T,>(run: () => Promise<T>): Promise<T> => run(), [])
+
+  /** The directory whose listing is in flight, so one gesture lists once. */
+  const listingRef = useRef<string | null>(null)
 
   const list = useCallback(
     async (p: string): Promise<boolean> => {
+      // A double-click on `..`, or a second press of Refresh, asks for the same
+      // directory twice before the first answer arrives. Two round trips and
+      // two listings for one intent is the flash this pane is being cured of.
+      if (listingRef.current === p) return false
+      listingRef.current = p
       setLoading(true)
       setError(null)
       let res: SftpResult<SftpEntry[]> | undefined
@@ -369,11 +371,13 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         res = { ok: false, error: errorText(err) }
       }
       if (res?.ok && res.data) {
+        if (listingRef.current === p) listingRef.current = null
         setEntries(res.data)
         setPath(p)
         setLoading(false)
         return true
       }
+      if (listingRef.current === p) listingRef.current = null
       const detail = res?.error
       const message =
         classifyConnectionError(detail) === 'permission'
@@ -396,6 +400,37 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     },
     [key, path, unlocked]
   )
+
+  /**
+   * A spinner only once the wait is noticeable.
+   *
+   * Navigation used to blank the whole pane at once: the old rows vanished, the
+   * spinner appeared, the new rows snapped in. On anything fast that is three
+   * repaints for one folder, which is what "double-clicking a folder refreshes"
+   * described. Under 200 ms the rows on screen simply stay until the new ones
+   * arrive; a slow listing still says it is working.
+   */
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoading(false)
+      return undefined
+    }
+    const timer = setTimeout(() => setSlowLoading(true), 200)
+    return () => clearTimeout(timer)
+  }, [loading])
+
+  /**
+   * Re-listing is deliberate, never a side effect of the pointer.
+   *
+   * It used to happen on every `mouseenter`, to heal rows changed in the
+   * terminal or by another session. But this pane sits beside the terminal in
+   * the same window, so simply moving the mouse across the window re-listed the
+   * directory — a spinner and a round trip for every pass, on a remote link.
+   * The listing now refreshes when the user asks (the Refresh button), when
+   * following the terminal lands somewhere new, and after every transfer. A
+   * stale row is cheap to fix; a pane that reloads under the pointer is not
+   * cheap to like.
+   */
 
   /**
    * "cd terminal here": the one way a path reaches the terminal, and only when
@@ -511,7 +546,20 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [termCwd, linked, loading])
 
+  /** The last entry opened, so one gesture is one navigation. See `open`. */
+  const lastOpen = useRef<{ name: string; at: number } | null>(null)
+
   const open = (e: SftpEntry): void => {
+    // A double-click fires click twice and then dblclick, and both the name and
+    // the row are clickable — so one gesture used to call this three times. The
+    // second call is made with the ALREADY-updated `path` and the same entry
+    // name, which walks one level too deep (or re-lists the folder that just
+    // opened). One open per entry per gesture.
+    const at = Date.now()
+    if (lastOpen.current && lastOpen.current.name === e.name && at - lastOpen.current.at < 500) {
+      return
+    }
+    lastOpen.current = { name: e.name, at }
     if (e.dir) void list(join(path, e.name))
     else if (preferExternal) void openExternally(e)
     else void openFile(e)
@@ -575,7 +623,10 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   }
 
   const remove = async (e: SftpEntry): Promise<void> => {
-    if (!window.confirm(t('panel.files.deleteConfirm', { name: e.name }))) return
+    // A folder is removed with what is in it, so the question says that rather
+    // than leaving "delete the folder" to imply an empty one.
+    const confirmKey = e.dir ? 'panel.files.deleteFolderConfirm' : 'panel.files.deleteConfirm'
+    if (!window.confirm(t(confirmKey, { name: e.name }))) return
     const res = await window.opsmaxx?.sftp.remove(key, join(path, e.name), e.dir)
     if (res?.ok) {
       toast(t('panel.files.deleted', { name: e.name }))
@@ -591,11 +642,6 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       if (p.key === key) setProgress(p)
     })
   }, [key])
-
-  // The listing on screen when a transfer ends, which is not necessarily the
-  // one that was on screen when it was queued.
-  const refresh = useRef<() => void>(() => {})
-  refresh.current = () => void list(path)
 
   const askOverwrite = (names: string[], dir: string, why: OverwriteWhy): Promise<OverwriteAnswer> =>
     new Promise((resolve) =>
@@ -641,6 +687,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     const sum: SftpUploadSummary = {
       uploaded: [...(res?.data?.uploaded ?? [])],
       failed: [...(res?.data?.failed ?? [])],
+      total: res?.data?.total,
       cancelled: res?.data?.cancelled,
       leftover: [...(res?.data?.leftover ?? [])],
       incomplete: [...(res?.data?.incomplete ?? [])]
@@ -654,10 +701,11 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       if (names.length && (await askOverwrite(names, dir, why)) === 'overwrite') approved.push(...names)
     }
     if (approved.length) {
-      const second = await send(
-        chosen.filter((p) => approved.includes(baseName(p))),
-        approved
-      )
+      // `approved` names are relative paths; a selected folder whose contents
+      // were approved goes as a whole, because that is the unit main was sent.
+      const contains = (p: string): boolean =>
+        approved.includes(baseName(p)) || approved.some((a) => a.startsWith(`${baseName(p)}/`))
+      const second = await send(chosen.filter(contains), approved)
       sum.uploaded.push(...(second?.data?.uploaded ?? []))
       sum.failed.push(...(second?.data?.failed ?? []))
       sum.leftover?.push(...(second?.data?.leftover ?? []))
@@ -667,6 +715,9 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     }
 
     const done = sum.uploaded.length
+    // Files a folder brings with it make the transfer larger than the number of
+    // paths it was given, so the total is main's count when it sent one.
+    const total = sum.total ?? chosen.length
     // One toast for how it ended. A Cancel that lands while a file is being
     // swapped into place lets that swap finish (see sftpUpload), so "cancelled"
     // and "uploaded" can both be true — said as what actually happened.
@@ -674,16 +725,19 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       toast(
         !done
           ? t('panel.files.upload.cancelled')
-          : done === chosen.length
+          : done === total
             ? t('panel.files.upload.finishedBeforeCancel')
-            : t('panel.files.upload.partlyCancelled', { done, total: chosen.length, dir }),
+            : t('panel.files.upload.partlyCancelled', { done, total, dir }),
         'info'
       )
     else if (done) toast(t('panel.files.upload.done', { count: done, dir }), 'ok')
     for (const f of sum.failed) {
-      // The summary reports basenames; the local file that produced one is
-      // still in `chosen`, which is what makes a per-file retry possible.
-      const local = chosen.find((x) => baseName(x) === f.name)
+      // The summary reports relative paths; the local item that produced one is
+      // still in `chosen`, which is what makes a per-file (or per-folder) retry
+      // possible. A nested path has no entry in `chosen` itself, so no retry.
+      const local = chosen.find(
+        (x) => baseName(x) === f.name || f.name.startsWith(`${baseName(x)}/`)
+      )
       toast(
         fileFailure('upload', f.name, dir, f.error),
         'error',
@@ -722,23 +776,20 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     if (picked?.length) upload(picked)
   }
 
+  /** A folder is sent like a file: main walks it and recreates it here. */
+  const pickAndUploadFolder = async (): Promise<void> => {
+    const dir = await window.opsmaxx?.dialog.openUploadDir()
+    if (dir) upload([dir])
+  }
+
   /**
-   * Save a file into a folder the user picks.
+   * Save a file or folder into a folder the user picks.
    *
    * The folder comes from the OS picker in main, and main refuses a download
-   * into any folder that did not. Files only: nothing here lists a directory
-   * recursively, and a folder "downloaded" as nothing would be worse than
-   * saying so.
+   * into any folder that did not. A folder is recreated under its own name and
+   * walked by main; a file lands directly in the picked folder.
    */
   const download = async (e: SftpEntry): Promise<void> => {
-    if (e.dir) {
-      toast(
-        t('panel.files.download.isFolder', { name: e.name }),
-        'info',
-        { label: t('panel.files.download.openFolder', { name: e.name }), run: () => void list(join(path, e.name)) }
-      )
-      return
-    }
     const remote = join(path, e.name)
     const dir = await window.opsmaxx?.dialog.pickDownloadFolder()
     if (dir) setQueue((q) => [...q, { kind: 'download', remotes: [remote], dir }])
@@ -800,7 +851,6 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       setProgress(null)
       setCancelling(false)
       setRunning(null)
-      refresh.current()
     })
     // runUpload and runDownload are rebuilt every render; the queue is what
     // decides when the next one starts.
@@ -829,7 +879,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       : []),
     { label: t('panel.files.menu.rename'), icon: <Edit3 size={14} />, onClick: () => setRenaming(e.name) },
     {
-      label: e.dir ? t('panel.files.menu.downloadFilesOnly') : t('panel.files.menu.download'),
+      label: e.dir ? t('panel.files.menu.downloadFolder') : t('panel.files.menu.download'),
       icon: <Download size={14} />,
       onClick: () => void download(e)
     },
@@ -1015,6 +1065,14 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         >
           <Upload size={14} />
         </button>
+        <button
+          className="icon-btn"
+          title={t('panel.files.uploadFolderTitle')}
+          aria-label={t('panel.files.uploadFolder')}
+          onClick={() => void pickAndUploadFolder()}
+        >
+          <FolderUp size={14} />
+        </button>
       </div>
 
       <div className="row" style={{ marginBottom: 8, gap: 6, position: 'relative' }}>
@@ -1064,7 +1122,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         </div>
       )}
 
-      {loading && (
+      {loading && (slowLoading || entries.length === 0) && (
         <div className="empty" style={{ height: 200 }}>
           <Loader2 size={22} className="spin" />
           <p>{t('panel.files.loadingPath', { path })}</p>
@@ -1095,8 +1153,15 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         </div>
       )}
 
-      {!loading && !error && (
-        <div className="file-list">
+      {!error && (!loading || (entries.length > 0 && !slowLoading)) && (
+        <div
+          className="file-list"
+          // Rows from the folder being left stay on screen for the round trip,
+          // so the pane does not blank between two directories. They are not
+          // clickable meanwhile: a row from the old folder must not be opened
+          // against the new path.
+          style={loading ? { pointerEvents: 'none' } : undefined}
+        >
           {creating && (
             <div className="file-row">
               <span className="file-icon"><FolderPlus size={14} /></span>
@@ -1118,7 +1183,6 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
           {upRow && (
             <div
               className="file-row"
-              onDoubleClick={() => void list(parent as string)}
               onClick={() => void list(parent as string)}
               data-testid="parent-row"
             >
@@ -1161,6 +1225,21 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
                   </span>
                   <span className="file-name" onClick={() => open(e)}>{e.name}</span>
                   {!e.dir && <span className="file-size">{bytes(e.size)}</span>}
+                  {/* The toolbar has Upload and Upload folder; this is the way
+                      back, and the row is where the file is. Present for
+                      folders too — main recreates the tree under the picked
+                      folder. */}
+                  <button
+                    className="icon-btn file-dl"
+                    title={t(e.dir ? 'panel.files.menu.downloadFolder' : 'panel.files.menu.download')}
+                    aria-label={t(e.dir ? 'panel.files.menu.downloadFolder' : 'panel.files.menu.download')}
+                    onClick={(ev) => {
+                      ev.stopPropagation()
+                      void download(e)
+                    }}
+                  >
+                    <Download size={13} />
+                  </button>
                 </>
               )}
             </div>

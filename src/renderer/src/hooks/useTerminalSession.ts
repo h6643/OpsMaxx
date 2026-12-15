@@ -15,6 +15,15 @@ import { resolveScheme, type TerminalScheme } from '../../../shared/terminalThem
 import { parseOsc133, parseOsc7 } from '../../../shared/shellIntegration'
 import { parseOsc52 } from '../../../shared/osc52'
 import { NO_PROMPT, applyMark, movementFor, isClickNotDrag, type PromptState } from '../lib/clickToMove'
+import {
+  createHintState,
+  hintAccept,
+  hintDismiss,
+  hintKey,
+  hintLine,
+  hintPrompt,
+  type CommandHintState
+} from '../lib/commandHint'
 import type { TerminalTransport } from '../lib/transport'
 import type { ClipboardImage } from '../../../shared/ssh'
 import { toast } from '../store/toast'
@@ -256,7 +265,16 @@ export function setupTerminalUX(
    * none. Only passed where an image can be delivered (see
    * TerminalTransport.pasteImage); without it nothing below changes.
    */
-  onImage?: () => Promise<boolean>
+  onImage?: () => Promise<boolean>,
+  /**
+   * The command hint's two keys, when hints are on.
+   *
+   * Enter and Esc are the only ones taken, and only while an offer is actually
+   * showing — with no offer every key is the shell's, which is what makes this
+   * invisible to anyone who does not use it. `active` reads a ref, so the
+   * handler built once per pane always answers for the line as it is now.
+   */
+  hints?: { active: () => boolean; accept: () => void; dismiss: () => void }
 ): () => void {
   const copySel = (): void => {
     const sel = term.getSelection()
@@ -343,6 +361,27 @@ export function setupTerminalUX(
       void onImage().then((offered) => offered || plain(), plain)
       return false
     }
+    /**
+     * Enter and Esc, and ONLY while an offer is showing.
+     *
+     * Enter takes the suggestion rather than running the partial command, and
+     * Esc takes it back. With no offer both keys are the shell's, so nothing
+     * about a line typed without a hint changes. A modified Enter is left alone
+     * too: Alt+Enter and Ctrl+Enter mean something to a few shells, and this has
+     * no business rewriting them.
+     */
+    if (hints && hints.active()) {
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault()
+        hints.dismiss()
+        return false
+      }
+      if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault()
+        hints.accept()
+        return false
+      }
+    }
     return true // everything else goes to the shell
   })
 
@@ -407,6 +446,12 @@ export function useTerminalSession(
   cancelRecovery: () => void
   /** Copy a confirmed image to the server and paste its path. */
   pasteImage: (png: Uint8Array) => Promise<void>
+  /** The command hint on offer at this prompt, or null. */
+  hint: string | null
+  /** Take the offer: put it on the line and run it. */
+  acceptHint: () => void
+  /** Take it back. */
+  dismissHint: () => void
 } {
   const setTabSession = useApp((s) => s.setTabSession)
   const setTabCwd = useApp((s) => s.setTabCwd)
@@ -438,12 +483,92 @@ export function useTerminalSession(
   const clickToMove = useApp((s) => s.settings.terminalClickToMove === true)
   const clickToMoveRef = useRef(clickToMove)
   clickToMoveRef.current = clickToMove
+  /**
+   * Command hints, the same way: read through a ref so the setting reaches the
+   * live listener without rebuilding the terminal and dropping the session.
+   */
+  const commandHints = useApp((s) => s.settings.commandHints === true)
+  const commandHintsRef = useRef(commandHints)
+  commandHintsRef.current = commandHints
+  /** Everything the hint logic knows, kept off React's render path. */
+  const hintRef = useRef<CommandHintState>(createHintState())
+  /** Buffer row the last prompt was printed on; the harvest starts after it. */
+  const lastPromptRowRef = useRef<number | null>(null)
+  const [hint, setHint] = useState<string | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
   const sessionRef = useRef<string | null>(null)
 
   // Font size is read once at creation; later changes are applied below.
   const initialFontSize = useRef(fontSize)
+
+  /**
+   * Keep the ref and the rendered bar in step.
+   *
+   * The state itself lives in the ref, because it changes on every keystroke and
+   * re-rendering this hook for that would be a pointless cost — the same reason
+   * the prompt state is a ref. React is told only when the OFFER changes.
+   */
+  const commitHint = (next: CommandHintState): void => {
+    hintRef.current = next
+    setHint(next.active)
+  }
+
+  /**
+   * Fold one chunk of user input into what is being typed.
+   *
+   * Only at a prompt the shell has marked: elsewhere the keys belong to a
+   * program (vim, less, a `read -p`), and guessing at their meaning would put
+   * words in the user's mouth. A line that was submitted, or killed, takes the
+   * whole guess with it — if the prompt mark never arrives, a stale offer must
+   * not outlive the line it described.
+   */
+  const foldHint = (data: string): void => {
+    if (!commandHintsRef.current) return
+    const prompt = promptRef.current
+    if (prompt.running || prompt.inputRow === null) return
+    const state = hintRef.current
+    if (data === '\r' || data === '\n' || data === '\x03' || data === '\x15') {
+      commitHint({ ...state, typed: '', active: null })
+      return
+    }
+    commitHint(hintKey(state, data))
+  }
+
+  /** Enter on an offer: put the command on the line and run it. */
+  const acceptHint = useCallback((): void => {
+    const term = termRef.current
+    if (!term) return
+    const { state, send } = hintAccept(hintRef.current)
+    if (!send) return
+    commitHint(state)
+    // PASTED, not typed, so bracketed paste keeps a multi-word command on the
+    // line until the Enter that follows, and a shell cannot run it twice.
+    term.paste(send)
+    term.input('\r')
+    term.focus()
+  }, [])
+
+  /** Esc on an offer: take it back. */
+  const dismissHint = useCallback((): void => {
+    commitHint(hintDismiss(hintRef.current))
+  }, [])
+
+  /**
+   * What the terminal's key handler is allowed to do about hints.
+   *
+   * A tiny interface rather than the state itself: the handler is built once per
+   * pane, and reading the ref through these keeps it from answering for the
+   * render that created it.
+   */
+  const hintApiRef = useRef({
+    active: (): boolean => hintRef.current.active !== null,
+    accept: (): void => acceptHint(),
+    dismiss: (): void => dismissHint()
+  })
+  hintApiRef.current.active = (): boolean => hintRef.current.active !== null
+  hintApiRef.current.accept = (): void => acceptHint()
+  hintApiRef.current.dismiss = (): void => dismissHint()
 
   // Why the session ended, or null while it is alive. A closed session used to
   // leave a terminal that could not be typed into and could not be brought
@@ -496,7 +621,8 @@ export function useTerminalSession(
             onConfirmImage(image)
             return true
           }
-        : undefined
+        : undefined,
+      hintApiRef.current
     )
 
     // Report cwd changes to the store (for SFTP follow) if the shell emits
@@ -534,6 +660,35 @@ export function useTerminalSession(
           // click handler the position is stale.
           cols: term.cols
         })
+        /**
+         * A new prompt ends the previous command line, and the rows between the
+         * two are what it was.
+         *
+         * Read from the buffer rather than from the keys typed, for two reasons:
+         * the keys do not say where the line started, and a command still has to
+         * be learned when it was recalled with the up arrow or completed by the
+         * shell. `hintLine` throws away any row that is not a command, so the
+         * output in between costs nothing.
+         */
+        if (mark.kind === 'prompt-start') {
+          const buffer = term.buffer.active
+          const end = buffer.baseY + buffer.cursorY
+          const from = lastPromptRowRef.current
+          let learned = hintRef.current
+          if (from !== null) {
+            for (let row = from + 1; row <= end; row++) {
+              const line = buffer.getLine(row)
+              // A wrapped row is one reading of a line that is already longer
+              // than the screen wants to show. Learning the first row alone
+              // would remember a command cut off at the margin, and offering
+              // that is worse than offering nothing.
+              if (!line || line.isWrapped || buffer.getLine(row + 1)?.isWrapped) continue
+              learned = hintLine(learned, line.translateToString(true))
+            }
+          }
+          lastPromptRowRef.current = end
+          commitHint(hintPrompt(learned))
+        }
       }
       // False, not true: this is an observation, and other handlers (or xterm's
       // own future support) should still see the sequence.
@@ -639,6 +794,10 @@ export function useTerminalSession(
     const sessionId = `sess-${transport.key}-${crypto.randomUUID()}`
     sessionRef.current = sessionId
     setOnline(false)
+    // A reconnect is a different shell on the same buffer: rows learned from the
+    // old one would describe a screen that is no longer there.
+    lastPromptRowRef.current = null
+    commitHint(hintPrompt(hintRef.current))
 
     if (generation > 0) term.write(RESET_STALE_MODES + '\r\n')
     term.writeln(brandBanner())
@@ -699,7 +858,17 @@ export function useTerminalSession(
       setDead(englishT('hooks.terminalSession.closedWhy', { why: err instanceof Error ? err.message : String(err) }))
     })
 
-    const onInput = term.onData((d) => transport.write(sessionId, d))
+    /**
+     * Every keystroke is folded into the hint state BEFORE it is sent.
+     *
+     * Folding first is what keeps the offer honest for the same frame the shell
+     * prints it in: the write is asynchronous over IPC, so a hint computed after
+     * the fact would describe a line that has already moved on.
+     */
+    const onInput = term.onData((d) => {
+      foldHint(d)
+      transport.write(sessionId, d)
+    })
 
     return () => {
       onInput.dispose()
@@ -747,6 +916,14 @@ export function useTerminalSession(
     if (!term) return
     term.options.cursorBlink = cursorBlink
   }, [cursorBlink])
+
+  // Turning the setting off takes back an offer that is already showing, rather
+  // than leaving the last one to sit there until the next keystroke. The typed
+  // text goes with it: what was being typed before the setting changed is not
+  // known to be on this prompt any more.
+  useEffect(() => {
+    if (!commandHints) commitHint(hintPrompt(hintRef.current))
+  }, [commandHints])
 
   // The palette is read from CSS at creation, so a terminal opened before the
   // theme changed kept the old background and foreground for as long as it
@@ -815,5 +992,16 @@ export function useTerminalSession(
     [transport]
   )
 
-  return { termRef, searchRef, dead, reconnect, recovery, cancelRecovery, pasteImage }
+  return {
+    termRef,
+    searchRef,
+    dead,
+    reconnect,
+    recovery,
+    cancelRecovery,
+    pasteImage,
+    hint,
+    acceptHint,
+    dismissHint
+  }
 }

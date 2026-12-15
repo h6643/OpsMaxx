@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
 import { basename, join, posix } from 'node:path'
-import { statSync } from 'node:fs'
-import { rename, rm } from 'node:fs/promises'
+import { readdirSync, statSync } from 'node:fs'
+import { lstat, mkdir, rename, rm } from 'node:fs/promises'
 import type { Client, SFTPWrapper, FileEntry, Stats } from 'ssh2'
 import { acquire, release, type PooledConnection } from './ssh'
 import { reserveLocalFile, safeLocalName, tempName } from './transferName'
@@ -123,6 +123,139 @@ export async function sftpWrite(key: string, path: string, content: string): Pro
 
 function remoteJoin(dir: string, name: string): string {
   return dir.endsWith('/') ? `${dir}${name}` : `${dir}/${name}`
+}
+
+/** One file to upload, and where it goes relative to the destination folder. */
+interface UploadFile {
+  local: string
+  /** Relative path, `/`-separated, so a folder keeps its shape on the server. */
+  rel: string
+}
+
+interface UploadTree {
+  files: UploadFile[]
+  /** Folders to create, parents before children, relative to the destination. */
+  dirs: string[]
+  /** Top-level paths that could not be read at all. */
+  failed: { name: string; error: string }[]
+}
+
+/**
+ * Expand what was dropped or picked into the files and folders to send.
+ *
+ * A folder is copied as a folder: the directory itself is created at the
+ * destination and every file inside keeps its relative path. Symlinks are not
+ * followed — one can lead outside the tree or back into it, and neither is what
+ * "copy this folder" asked for; a link in the selection is simply not sent.
+ *
+ * A subtree that cannot be walked fails as a whole rather than leaving half of
+ * it to appear as an empty folder.
+ */
+function readUploadTree(localPaths: string[]): UploadTree {
+  const files: UploadFile[] = []
+  const dirs: string[] = []
+  const failed: { name: string; error: string }[] = []
+
+  const collect = (abs: string, rel: string, into: UploadFile[], folders: string[]): void => {
+    for (const ent of readdirSync(abs, { withFileTypes: true })) {
+      if (ent.isSymbolicLink()) continue
+      const childAbs = join(abs, ent.name)
+      const childRel = rel ? `${rel}/${ent.name}` : ent.name
+      if (ent.isDirectory()) {
+        folders.push(childRel)
+        collect(childAbs, childRel, into, folders)
+      } else if (ent.isFile()) {
+        into.push({ local: childAbs, rel: childRel })
+      }
+    }
+  }
+
+  for (const local of localPaths) {
+    const name = basename(local)
+    try {
+      const st = statSync(local)
+      if (st.isDirectory()) {
+        const into: UploadFile[] = []
+        const folders: string[] = [name]
+        collect(local, name, into, folders)
+        files.push(...into)
+        dirs.push(...folders)
+      } else if (st.isFile()) {
+        files.push({ local, rel: name })
+      } else {
+        // Sockets, FIFOs and device nodes are not files a transfer can copy.
+        failed.push({ name, error: mt('main.sftp.foldersNotUploadable') })
+      }
+    } catch (err) {
+      failed.push({ name, error: shown(err) })
+    }
+  }
+  return { files, dirs, failed }
+}
+
+/** mkdir that treats "an existing directory" as success, so a folder upload merges. */
+async function ensureRemoteDir(ch: SFTPWrapper, path: string): Promise<void> {
+  const err = await call((cb) => ch.mkdir(path, cb))
+  if (!err) return
+  // Servers answer an existing path with FAILURE (4), not a distinct code.
+  // What is there decides: a directory means the folder upload merges into it,
+  // anything else is a real refusal.
+  const [lerr, st] = await ask<Stats>((cb) => ch.lstat(path, cb))
+  if (lerr || !st.isDirectory()) throw err
+}
+
+/** A folder a folder-download recreates locally, parents before children. */
+interface RemoteTree {
+  files: { remote: string; rel: string }[]
+  dirs: string[]
+}
+
+/**
+ * Walk a remote folder for a download.
+ *
+ * Symlinks are skipped for the same reason as uploads: the tree that gets
+ * created locally is one the user pointed at, not wherever a link happens to
+ * lead. Read one directory at a time, so a cancel can land between them.
+ */
+async function readRemoteTree(ch: SFTPWrapper, root: string, t: Transfer): Promise<RemoteTree> {
+  const files: { remote: string; rel: string }[] = []
+  const dirs: string[] = []
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    const [err, list] = await Promise.race([
+      ask<FileEntry[]>((cb) => ch.readdir(dir, cb)),
+      t.stop
+    ])
+    if (err) throw err
+    for (const e of list) {
+      if (e.filename === '.' || e.filename === '..') continue
+      const kind = e.attrs.mode & 0o170000
+      if (kind === 0o120000) continue
+      const childRel = rel ? `${rel}/${e.filename}` : e.filename
+      if (kind === 0o040000) {
+        dirs.push(childRel)
+        await walk(remoteJoin(dir, e.filename), childRel)
+      } else {
+        files.push({ remote: remoteJoin(dir, e.filename), rel: childRel })
+      }
+    }
+  }
+  await walk(root, '')
+  return { files, dirs }
+}
+
+/**
+ * A local folder for a folder-download, refusing a link where a real directory
+ * is expected: `mkdir` follows one, and a tree pointed at by a link is not the
+ * folder the user picked.
+ */
+async function ensureLocalDir(path: string): Promise<void> {
+  try {
+    await mkdir(path)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+  }
+  const st = await lstat(path)
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(path)
 }
 
 // fastPut and fastGet stream the file in parallel chunks rather than buffering
@@ -452,20 +585,37 @@ export async function sftpUpload(
   const leftover: string[] = []
   const needsInPlace: { name: string; reason: 'dir' | 'owner' }[] = []
   const incomplete: string[] = []
+  // A folder arrives as the files inside it; the walk happens before the
+  // channel opens so a path that cannot be read fails without a session.
+  const tree = readUploadTree(localPaths)
+  failed.push(...tree.failed)
 
   try {
     const ch = await channelFor(conn, t)
-    for (let i = 0; i < localPaths.length && !t.cancelled; i++) {
-      const local = localPaths[i]
-      const name = basename(local)
-      const send = progressSender(wc, key, name, i + 1, localPaths.length, 'up')
+    // Parents before children: SFTP's mkdir makes one level, and the tree is in
+    // traversal order. A directory that cannot be created is reported once and
+    // its files are left to fail on their own rather than silently vanishing.
+    const badDirs: string[] = []
+    for (const rel of tree.dirs) {
+      if (t.cancelled) break
+      // A subtree already reported is not worth a second error per file.
+      if (badDirs.some((d) => rel.startsWith(`${d}/`))) continue
+      try {
+        await Promise.race([ensureRemoteDir(ch, remoteJoin(remoteDir, rel)), t.stop])
+      } catch (err) {
+        if (t.cancelled) break
+        badDirs.push(rel)
+        failed.push({ name: rel, error: shown(err) })
+      }
+    }
+    const files = tree.files.filter((f) => !badDirs.some((d) => f.rel.startsWith(`${d}/`)))
+    for (let i = 0; i < files.length && !t.cancelled; i++) {
+      const { local, rel: name } = files[i]
+      const send = progressSender(wc, key, name, i + 1, files.length, 'up')
       let planning: Promise<UploadPlan> | undefined
       let plan: UploadPlan | undefined
       let put: Promise<void> | undefined
       try {
-        // Directories would need a recursive walk; refuse them explicitly rather
-        // than failing later with an opaque EISDIR.
-        if (statSync(local).isDirectory()) throw new LocalizedError('main.sftp.foldersNotUploadable')
         planning = planUpload(ch, remoteJoin(remoteDir, name), inPlace.includes(name))
         plan = await Promise.race([planning, t.stop])
         if (plan.needs) {
@@ -530,6 +680,7 @@ export async function sftpUpload(
     data: {
       uploaded,
       failed,
+      total: tree.files.length,
       cancelled: t.cancelled || undefined,
       leftover: some(leftover),
       needsInPlace: some(needsInPlace),
@@ -539,12 +690,13 @@ export async function sftpUpload(
 }
 
 /**
- * Downloads remote files into a local folder the user picked.
+ * Downloads remote files and folders into a local folder the user picked.
  *
  * The folder is checked by the IPC handler against the ones the native picker
- * returned; this only ever creates files directly inside it. The names are the
- * server's, so each is cleaned by safeLocalName and reserved without replacing
- * anything already there (transferName.ts).
+ * returned; this only ever creates files and directories inside it. A folder is
+ * recreated under its own name and walked, so a download keeps its shape. Every
+ * name is the server's, so each is cleaned by safeLocalName and reserved
+ * without replacing anything already there (transferName.ts).
  */
 export async function sftpDownload(
   wc: WebContents,
@@ -560,32 +712,101 @@ export async function sftpDownload(
   const saved: string[] = []
   const failed: { name: string; error: string }[] = []
   const leftover: string[] = []
+  /** Files to fetch, with the local folder each already has created for it. */
+  const jobs: { remote: string; rel: string; to: string }[] = []
+  /** Local folders to create before any file goes into them. */
+  const dirs: { path: string; rel: string }[] = []
 
   try {
     const ch = await channelFor(conn, t)
-    for (let i = 0; i < remotePaths.length && !t.cancelled; i++) {
-      const remoteName = posix.basename(remotePaths[i])
+    for (const remote of remotePaths) {
+      if (t.cancelled) break
+      const remoteName = posix.basename(remote)
       const name = safeLocalName(remoteName)
       if (!name) {
         failed.push({ name: remoteName, error: mt('main.sftp.nameNotSavable') })
         continue
       }
+      // A path that cannot be stat'ed is treated as a file: the transfer itself
+      // then reports the real failure, which is what a single file used to do.
+      const [lerr, st] = await Promise.race([ask<Stats>((cb) => ch.lstat(remote, cb)), t.stop])
+      if (!lerr && st.isDirectory()) {
+        // A folder: recreate it under the picked one and walk it. The walk runs
+        // here so a reader that refuses a directory fails before anything on
+        // disk is created for it.
+        const to = join(localDir, name)
+        try {
+          const tree = await readRemoteTree(ch, remote, t)
+          dirs.push({ path: to, rel: name })
+          for (const rel of tree.dirs) {
+            const parts = rel.split('/')
+            // Every component of a remote name is cleaned before it becomes a
+            // local one; a component with nothing usable refuses that subtree.
+            const clean = parts.map((p) => safeLocalName(p))
+            if (clean.some((p) => p === null)) {
+              failed.push({ name: rel, error: mt('main.sftp.nameNotSavable') })
+              continue
+            }
+            dirs.push({ path: join(to, ...(clean as string[])), rel: `${name}/${rel}` })
+          }
+          for (const f of tree.files) {
+            const parts = f.rel.split('/')
+            const file = safeLocalName(parts.pop() as string)
+            const cleanDirs = parts.map((p) => safeLocalName(p))
+            if (!file || cleanDirs.some((p) => p === null)) {
+              failed.push({ name: `${name}/${f.rel}`, error: mt('main.sftp.nameNotSavable') })
+              continue
+            }
+            jobs.push({
+              remote: f.remote,
+              rel: `${name}/${f.rel}`,
+              to: join(to, ...(cleanDirs as string[]))
+            })
+          }
+        } catch (err) {
+          if (t.cancelled) break
+          failed.push({ name: remoteName, error: shown(err) })
+        }
+        continue
+      }
+      jobs.push({ remote, rel: name, to: localDir })
+    }
+
+    // Parents before children, and a directory that cannot be made takes its
+    // files with it rather than leaving them to fail one by one.
+    const badDirs: { path: string; rel: string }[] = []
+    for (const d of dirs) {
+      if (t.cancelled) break
+      if (badDirs.some((b) => d.rel.startsWith(`${b.rel}/`))) continue
+      try {
+        await Promise.race([ensureLocalDir(d.path), t.stop])
+      } catch (err) {
+        if (t.cancelled) break
+        badDirs.push(d)
+        failed.push({ name: d.rel, error: shown(err) })
+      }
+    }
+    const wanted = jobs.filter((j) => !badDirs.some((b) => j.rel.startsWith(`${b.rel}/`)))
+
+    for (let i = 0; i < wanted.length && !t.cancelled; i++) {
+      const { remote, rel, to } = wanted[i]
+      const remoteName = posix.basename(remote)
       let target: string | undefined
       let tmp: string | undefined
       let get: Promise<void> | undefined
       try {
-        target = await reserveLocalFile(localDir, name)
+        target = await reserveLocalFile(to, safeLocalName(remoteName) as string)
         // fastGet opens its destination by path with 'w', which follows a
         // symlink. So it writes to a fresh name nobody can predict, and the
         // finished file is renamed over the placeholder — a rename replaces
         // whatever is at that path, even a link swapped in meanwhile, rather
         // than writing through it.
-        tmp = join(localDir, tempName(name))
-        const send = progressSender(wc, key, remoteName, i + 1, remotePaths.length, 'down')
-        get = xfer(ch, 'get', remotePaths[i], tmp, send)
+        tmp = join(to, tempName(basename(target)))
+        const send = progressSender(wc, key, rel, i + 1, wanted.length, 'down')
+        get = xfer(ch, 'get', remote, tmp, send)
         await Promise.race([get, t.stop])
         await rename(tmp, target)
-        saved.push(basename(target))
+        saved.push(rel)
       } catch (err) {
         // Both files are ours: the placeholder reserveLocalFile created, and
         // the partial download beside it. Retried because on Windows fastGet
@@ -602,7 +823,7 @@ export async function sftpDownload(
           void get?.then(again, again)
         }
         if (t.cancelled) break
-        failed.push({ name: remoteName, error: shown(err) })
+        failed.push({ name: rel, error: shown(err) })
       }
     }
   } catch (err) {
@@ -614,7 +835,13 @@ export async function sftpDownload(
   return {
     ok: failed.length === 0 && !t.cancelled,
     error: failed.length ? `${failed[0].name}: ${failed[0].error}` : undefined,
-    data: { saved, failed, cancelled: t.cancelled || undefined, leftover: leftover.length ? leftover : undefined }
+    data: {
+      saved,
+      failed,
+      total: jobs.length,
+      cancelled: t.cancelled || undefined,
+      leftover: leftover.length ? leftover : undefined
+    }
   }
 }
 
@@ -635,8 +862,49 @@ export async function sftpIsDirectory(key: string, path: string): Promise<SftpRe
   })
 }
 
+/**
+ * Remove a folder and everything in it.
+ *
+ * SFTP's own rmdir refuses a directory with anything in it, which read as
+ * "folders cannot be deleted" — the command failed with the server's bare
+ * "Failure". Deleting a folder means deleting what is inside, so the tree is
+ * walked. Symlinks are UNLINKED, never followed: one can point anywhere on the
+ * server, and removing a folder is not permission to walk out of it.
+ *
+ * The view asks for one confirmation naming the folder; this is the same act,
+ * done recursively rather than half-way.
+ */
+async function removeTree(sftp: SFTPWrapper, path: string): Promise<void> {
+  const [err, list] = await ask<FileEntry[]>((cb) => sftp.readdir(path, cb))
+  if (err) throw err
+  for (const e of list) {
+    if (e.filename === '.' || e.filename === '..') continue
+    const child = remoteJoin(path, e.filename)
+    if ((e.attrs.mode & 0o170000) === 0o040000) {
+      await removeTree(sftp, child)
+      continue
+    }
+    const uerr = await call((cb) => sftp.unlink(child, cb))
+    // Already gone is what was asked for.
+    if (uerr && !isMissing(uerr)) throw uerr
+  }
+  const derr = await call((cb) => sftp.rmdir(path, cb))
+  if (derr && !isMissing(derr)) throw derr
+}
+
 export async function sftpDelete(key: string, path: string, dir: boolean): Promise<SftpResult> {
-  return op(key, (sftp, done) => (dir ? sftp.rmdir(path, done) : sftp.unlink(path, done)))
+  const conn = conns.get(key)
+  if (!conn) return { ok: false, error: 'not connected' }
+  try {
+    if (dir) await removeTree(conn.sftp, path)
+    else {
+      const err = await call((cb) => conn.sftp.unlink(path, cb))
+      if (err) return { ok: false, error: err.message }
+    }
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: msg(err) }
+  }
 }
 
 export function sftpDisconnect(key: string): void {

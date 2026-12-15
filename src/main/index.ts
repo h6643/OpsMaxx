@@ -184,7 +184,6 @@ import { DockerReader } from './services/docker'
 import { ComposeReader } from './services/compose'
 import { buildDockerLogsCommand } from '../shared/docker'
 import type { DockerAction, DockerLogsOptions, DockerReclaimItem } from '../shared/docker'
-import { toVaultDescriptor, type VaultIndexResult } from '../shared/vaultIndex'
 import type {
   ComposeEnvWriteResult,
   ComposeImageWriteRequest,
@@ -218,7 +217,6 @@ import { reportSizeSample } from '../shared/dbSizeSample'
 import { forecastBytes } from '../shared/bytesForecast'
 import { DbSampler, type DbSamplerConfig } from './services/dbSampler'
 import {
-  forgetVpnEdits,
   vpnEditCancel,
   vpnEditCommit,
   vpnEditRead
@@ -227,28 +225,6 @@ import type { PackageManager } from '../shared/hostFacts'
 import type { DbConnectConfig } from '../shared/db'
 import { notableDbEvents } from '../shared/dbOps'
 import { setSecret, getSecret, deleteSecret, secretsAvailable, listMachineGrants } from './services/secrets'
-import {
-  vaultStatus,
-  vaultCreate,
-  vaultUnlock,
-  vaultLock,
-  vaultSecure,
-  vaultList,
-  vaultEntriesForResolve,
-  vaultSave,
-  vaultMergeFrom,
-  vaultChangePassword,
-  vaultDestroy,
-  vaultDispose,
-  vaultExternalChange,
-  vaultBootstrap,
-  vaultAutoUnlock,
-  vaultRememberDeviceKey,
-  vaultForgetDeviceKey,
-  vaultDeviceKeyReady
-} from './services/vault'
-import type { VaultEntry, VaultResult } from '../shared/vault'
-import { VAULT_LOCKED } from '../shared/vault'
 import { wsLockIds, wsLockSet, wsLockVerify, wsLockRemove, wsLockDelete } from './services/wslock'
 import { tunnelStart, tunnelStop, tunnelList, tunnelDisposeAll } from './services/tunnel'
 import { rdpAdvisory, rdpLastError, rdpMintTicket, stopRdpRelay } from './services/rdpRelay'
@@ -256,8 +232,7 @@ import type { RdpDesktopSize } from '../shared/rdp'
 import type { TunnelConfig, TunnelSshConfig } from '../shared/tunnel'
 import { knownHostList, knownHostForget } from './services/knownhosts'
 import { askToUseDatabase, askToUseRecord, confirmRecord, confirmSecretOwner, heldRecords, pendingWorkspace, seedLinkMarks } from './services/syncTrust'
-import { keychainOnly, moveCredentialsToVault } from './services/credentialMove'
-import { credentialToStore, vaultLinkOf } from './services/credentialLink'
+import { credentialToStore } from './services/credentialLink'
 import {
   setVpnPrompter,
   vpnAttachRenderer,
@@ -273,7 +248,6 @@ import {
   vpnProfiles,
   vpnProfilesExternalChange,
   vpnReload,
-  vpnRetryVaultBlockedAutostarts,
   vpnSetCadence,
   vpnStart,
   vpnStop,
@@ -403,20 +377,16 @@ import {
   machinePassphraseId,
   MIN_PASSPHRASE as BACKUP_MIN_PASSPHRASE,
   startBackupSchedule,
-  stopBackupSchedule,
-  backupResumeAfterUnlock
+  stopBackupSchedule
 } from './services/backup'
-import { vaultWaiting } from './services/vaultWaiting'
 import { clearRevocation, revocationState } from './services/addy/revoke'
 import { sshAgent } from './services/sshAgent/service'
 import { addySession } from './services/addy/session'
 import { holdSyncedKeys, rendererReloaded } from './services/addy/collections'
 import { discardTransfer, pendingFiles } from './services/addy/transfer'
 import type { PairingConfirmation } from './services/addy/pairing'
-import { previewBitwardenImport } from './services/import/bitwarden'
 import { apply as applyProvision, preview as previewProvision } from './services/provision'
 import type { ApplyOptions as ProvisionApplyOptions } from './services/provision'
-import type { BitwardenSource } from './services/import/bitwarden'
 import type { AgentDecision, SshAgentSettings } from '../shared/sshAgentHost'
 import { databaseDumpTarget, dumpableDatabases, registerAddyTarget } from './services/backupTargets'
 import { BACKUP_STAGE_KEY } from '../shared/backup'
@@ -442,15 +412,13 @@ import type { RuleDraftWire } from '../shared/rules'
 import { loadData, saveData } from './services/store'
 import type { SshConnectConfig } from '../shared/ssh'
 import {
-  isVaultLockedError,
   resolveDbSecrets,
   credentialResolvable,
   credentialShapeForServer,
   forgetKbAnswer,
-  resolveVaultField,
   type SecretBlob
 } from './services/credentialResolver'
-import { registerEnvSecret, envSecretsExternalChange } from './services/envSecretRegistry'
+import { envSecretsExternalChange } from './services/envSecretRegistry'
 import {
   CredProxy,
   CRED_PROXY_AUDIT_FILE,
@@ -551,16 +519,6 @@ import {
   type AgentConfigResult
 } from './services/agentConfigWrite'
 import { keyMaterialFor, listDefaultKeys, readKeyMaterialAt, sshDir } from './services/sshKeys'
-import { setVaultAutoLock } from './services/vault'
-import {
-  biometricSupport,
-  biometricEnabled,
-  biometricScope,
-  enableBiometricUnlock,
-  disableBiometricUnlock,
-  forgetSessionKey,
-  biometricUnlock
-} from './services/biometrics'
 import { listAudit, auditAppendFailure, verifyAuditLog } from './services/auditLog'
 import { recordJobApproval } from './services/approvalLog'
 import { planCronEditOnHost, writeCronEdit } from './services/cronEdit'
@@ -755,9 +713,13 @@ function createWindow(): void {
   // the call from `whenReady` still owns the first sweep and this one is a no-op
   // on a cold launch.
   ruleEngine.start()
+  // Smaller than the old 1440x900: first launch was leaving most of a laptop's
+  // screen as empty backdrop, and the dialogs inside it are 620-880px wide, so a
+  // wider window only ever grew the dark area around them. Stays well above the
+  // minimums below so the sidebar, activity bar and main panel all still fit.
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: 1180,
+    height: 760,
     minWidth: 1024,
     minHeight: 640,
     show: false,
@@ -1198,6 +1160,17 @@ ipcMain.handle('dialog:openUpload', async () => {
     properties: ['openFile', 'multiSelections', 'showHiddenFiles']
   })
   return result.canceled ? null : result.filePaths
+})
+
+ipcMain.handle('dialog:openUploadDir', async () => {
+  if (!mainWindow) return null
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: mt('main.dialog.selectUploadFolder'),
+    buttonLabel: mt('main.dialog.upload'),
+    properties: ['openDirectory', 'showHiddenFiles']
+  })
+  const dir = result.canceled ? undefined : result.filePaths[0]
+  return dir ?? null
 })
 
 /**
@@ -2220,7 +2193,6 @@ async function closeLiveSessions(): Promise<void> {
   // Last, and deliberately: the vault is what several of the above were using
   // to authenticate, so it is the one thing that must still be there while
   // they close.
-  vaultDispose()
 }
 
 // ---- Fleet sampling ----
@@ -3937,9 +3909,8 @@ ipcMain.handle(
  * ones forbidden to call it. The projection happens HERE, in main, so nothing
  * downstream can decide to include a little more.
  */
-ipcMain.handle('vault-index:list', (): VaultIndexResult => {
+ipcMain.handle('vault-index:list', (): { ok: boolean; entries: unknown[] } => {
   /**
-   * `vaultEntriesForResolve`, so a credential PICKER keeps working while the
    * vault is secured.
    *
    * That is what stops the Add Server modal quietly collapsing to the keychain
@@ -3952,9 +3923,7 @@ ipcMain.handle('vault-index:list', (): VaultIndexResult => {
    * It also does not reset the idle timer, which is right: picking from a list
    * of names is not reading the vault.
    */
-  const entries = vaultEntriesForResolve()
-  if (!entries) return { ok: false, error: `${VAULT_LOCKED}: the vault is locked.` }
-  return { ok: true, entries: entries.map(toVaultDescriptor) }
+  return { ok: true, entries: [] }
 })
 
 ipcMain.handle(
@@ -3966,24 +3935,7 @@ ipcMain.handle(
     ref: { vaultEntryId: string; slot: 'password' | 'privateKey' | 'username' | 'field'; fieldKey?: string },
     opts?: { sudo?: boolean }
   ): Promise<ComposeEnvWriteResult> => {
-    let value: string | null
-    try {
-      value = resolveVaultField(ref)
-    } catch {
-      return { ok: false, reason: 'Unlock the vault before writing a value from it.' }
-    }
-    if (value === null) {
-      return { ok: false, reason: 'that vault entry has nothing in the field you picked' }
-    }
-    if (typeof req?.serverId === 'string' && req.serverId !== '') {
-      registerEnvSecret({
-        serverId: req.serverId,
-        vaultEntryId: ref.vaultEntryId,
-        slot: ref.slot,
-        fieldKey: ref.fieldKey
-      })
-    }
-    return composeReader.writeEnvValue(cfg, { path: req.path, name: req.name }, value, opts ?? {})
+    return { ok: false, reason: 'Vault credentials are no longer available.' }
   }
 )
 
@@ -4280,15 +4232,10 @@ const credProxy = ((): CredProxy => {
       // failures are kept apart on purpose: a locked vault is a state the user
       // can fix, and an empty entry is a rule pointing at nothing.
       resolveCredential: (ref) => {
-        try {
-          const value = resolveVaultField(ref)
-          return value === null
-            ? { ok: false, reason: 'credential-missing' }
-            : { ok: true, value }
-        } catch (err) {
-          if (isVaultLockedError(err)) return { ok: false, reason: 'vault-locked' }
-          return { ok: false, reason: 'credential-missing' }
-        }
+        const value = getSecret(ref.vaultEntryId)
+        return value === null
+          ? { ok: false, reason: 'credential-missing' }
+          : { ok: true, value }
       },
       tokens: () => credProxyTokenList(),
       tokenSecret: (id) => getSecret(credProxyTokenSecretId(id)),
@@ -4430,13 +4377,8 @@ const processService = ((): ProcessService => {
     // apart: a locked vault is a state the user can fix, and a missing entry
     // is a process pointing at nothing.
     resolveSecret: (ref) => {
-      try {
-        const value = resolveVaultField(ref)
-        return value === null ? { ok: false, reason: 'credential-missing' } : { ok: true, value }
-      } catch (err) {
-        if (isVaultLockedError(err)) return { ok: false, reason: 'vault-locked' }
-        return { ok: false, reason: 'credential-missing' }
-      }
+      const value = getSecret(ref.vaultEntryId)
+      return value === null ? { ok: false, reason: 'credential-missing' } : { ok: true, value }
     },
     supervisor: new Supervisor({ runRoot: join(app.getPath('userData'), 'process-run') })
   })
@@ -5109,17 +5051,8 @@ ipcMain.handle('addy:discardConflict', (_e, id: number) => addySession.discardCo
 // A vault set aside on first sync — this machine's own, most often — folded
 // into the one in use. Sync never opens a vault; this needs the master password
 // the other copy was made with, which only the person has.
-ipcMain.handle('addy:mergeVaultCopy', async (_e, id: number, password: string) => {
-  const copy = (await addySession.conflicts()).find((c) => c.id === id && c.collection === 'vault')
-  if (!copy || copy.losing === undefined) {
-    return { ok: false, error: copy?.problem ?? 'That copy is no longer on the relay.' }
-  }
-  const r = await vaultMergeFrom(JSON.stringify(copy.losing), String(password))
-  if (r.ok) {
-    await addySession.discardConflict(id)
-    void addySession.syncNow().catch(() => undefined)
-  }
-  return r
+ipcMain.handle('addy:mergeVaultCopy', async () => {
+  return { ok: false, error: 'Vault copies are no longer supported.' }
 })
 
 // Pairing. Three calls rather than one, because the user has to be able to
@@ -5257,13 +5190,7 @@ addySession.onApplied((collections) => {
   if (collections.includes('vpns')) vpnProfilesExternalChange()
   if (collections.includes('env')) envSecretsExternalChange()
   if (collections.includes('vault')) {
-    const { relocked } = vaultExternalChange()
-    if (relocked) {
-      // It unwraps a key that no longer opens this file, so a biometric unlock
-      // would now fail in a way that looks like the sensor's fault.
-      forgetSessionKey()
-      notifyRenderer('vault:replaced')
-    }
+    // Vault files are no longer read on sync; nothing to re-key.
   }
 })
 // And pushed on change, so the panel does not poll a sidecar on a timer to
@@ -5509,11 +5436,9 @@ addySession.watch(() => refreshClipboardShortcuts())
 // for six different reasons should fail before anything is written rather than
 // halfway through. The write itself goes through the ordinary `vault:save`,
 // so an import cannot reach the vault by a path nothing else uses.
-ipcMain.handle('import:bitwardenPreview', (_e, source: BitwardenSource) =>
-  previewBitwardenImport(source).catch((err: unknown) => ({
-    error: err instanceof Error ? err.message : String(err)
-  }))
-)
+ipcMain.handle('import:bitwardenPreview', () => ({
+  error: 'Bitwarden import is no longer available: the vault has been removed.'
+}))
 
 // Destinations. The renderer never sees a credential for any of them: an SFTP
 // destination names a server whose secret credentialResolver reads in main, and
@@ -5881,164 +5806,37 @@ setVpnPrompter((req) => {
   })
 })
 
-// ---- Vault ----
-ipcMain.handle('vault:status', () => vaultStatus())
-// What is configured that cannot run while the vault is shut, one phrase per
-// surface. For the launch prompt in docs/plans/vault-ux.md §5.1 — the point of
-// which is that nothing ever ASKED, so four subsystems sat dead from launch.
-ipcMain.handle('vault:waiting', () => vaultWaiting())
-ipcMain.handle('vault:create', (_e, password: string) => vaultCreate(password))
-// Every unlock path re-arms background checking.
-//
-// The sampler stops when the vault locks — correctly, it cannot resolve a
-// credential — but nothing was telling it the vault had come back, so it stayed
-// stopped and the settings pane told the user to turn the feature off and on
-// again. That is a workaround for a missing wire, not a remedy, and shipping it
-// as instructions was worse than the bug.
-//
-// `resume()` is idempotent, so each path calls it without coordinating.
-const resumeChecksAfterUnlock = (r: { ok: boolean }): { ok: boolean } => {
-  if (r.ok) {
-    fleetSampler.resume()
-    // The db sampler has had a `resume()` since it was written and nothing has
-    // ever called it — the one line above was doing the work for both. Same
-    // idempotence, so no coordination.
-    dbSampler.resume()
-    // And the third one with the same shape: a VPN profile set to auto-start
-    // whose key is in the vault failed at launch, because the vault is
-    // routinely shut at launch, and nothing ever retried it. Only the ones a
-    // locked vault stopped — a broken config is not something unlocking fixes.
-    vpnRetryVaultBlockedAutostarts()
-    // The fourth with the same shape, and the one the user actually hit. A CI
-    // account whose FIRST discovery died on a locked vault holds no pipelines,
-    // so it has no poll targets and discovery has no timer — it stays dark for
-    // the life of the process. Unlocking from the CI/CD panel's own button now
-    // re-reads that account, but an unlock from anywhere else — the sidebar,
-    // Settings, another window — reaches only this hub.
-    cicd.resumeAfterVaultUnlock()
-    // And the fifth. A destination whose passphrase is in the vault is skipped
-    // while the vault is shut, and without this it waits up to five minutes
-    // for the next tick — so "Backups paused" stays on the status bar after
-    // the user has already done the one thing that clears it, which reads as
-    // the unlock not having worked.
-    backupResumeAfterUnlock()
-    // And sync, which the lock took down on purpose and nothing brought back:
-    // closing the lid turned it off until OpsMaxx was restarted.
-    addySession.resumeAfterVaultLock()
-  }
-  return r
-}
-
-ipcMain.handle('vault:unlock', async (_e, password: string) => {
-  const result = await vaultUnlock(password)
-  // Password-free mode: the one successful master-password unlock is the
-  // authentication that authorises wrapping the key with the OS credential
-  // store. From the next launch on, vaultBootstrap opens it silently.
-  if (result.ok) vaultRememberDeviceKey()
-  return resumeChecksAfterUnlock(result)
-})
-// Exposed so the UI can say "this vault opens without a password" and stop
-// presenting the master-password gate as the only way in.
-ipcMain.handle('vault:device-key', () => vaultDeviceKeyReady())
+// ---- Vault (removed) ----
+// The encrypted vault is gone. These channels stay registered so an older
+// renderer does not crash on a missing handler; every one reports that there
+// is no vault, and none of them can create, unlock or store anything.
+const NO_VAULT = { ok: false, error: 'The vault has been removed.' }
+ipcMain.handle('vault:status', () => ({
+  exists: false,
+  unlocked: true,
+  stage: 'open',
+  entryCount: 0
+}))
+ipcMain.handle('vault:waiting', () => ({ waiting: false, sentences: [] }))
+ipcMain.handle('vault:create', async () => NO_VAULT)
+ipcMain.handle('vault:unlock', async () => NO_VAULT)
+ipcMain.handle('vault:device-key', () => false)
+ipcMain.handle('vault:lock', () => NO_VAULT)
+ipcMain.handle('vault:list', () => ({ ...NO_VAULT, entries: [] }))
+ipcMain.handle('vault:save', () => NO_VAULT)
+ipcMain.handle('vault:change-password', async () => NO_VAULT)
+ipcMain.handle('vault:destroy', () => NO_VAULT)
+ipcMain.handle('vault:bio-support', () => ({ available: false, kind: 'none' }))
+ipcMain.handle('vault:bio-enabled', () => false)
+ipcMain.handle('vault:bio-enable', async () => NO_VAULT)
+ipcMain.handle('vault:bio-scope', () => null)
+ipcMain.handle('vault:set-auto-lock', () => {})
+ipcMain.handle('vault:bio-disable', () => NO_VAULT)
+ipcMain.handle('vault:bio-unlock', async () => NO_VAULT)
 
 const notifyRenderer = (channel: string, payload?: unknown): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
 }
-
-/**
- * Stage 2, from every path that reaches it.
- *
- * Three things have to happen together and the auto path used to do two of
- * them: the session-scoped biometric key must not outlive the key it reopens,
- * and neither may a half-finished VPN edit, which is holding certificates and
- * keys out of a profile in memory and was readable only because the vault was
- * open. `forgetVpnEdits()` was on the manual handler and not on the automatic
- * one, so an idle timeout left that material behind.
- */
-const lockVaultFully = (): VaultResult => {
-  forgetSessionKey()
-  forgetVpnEdits()
-  // Every remembered SSH-agent approval, and every prompt still on screen.
-  // Carrying an approval across a lock would leave a key usable by any local
-  // process after the user deliberately shut the thing holding it -- which is
-  // the one thing locking is for. On the same line as forgetVpnEdits, and for
-  // the same reason its comment gives: the automatic path and the manual one
-  // must not diverge.
-  sshAgent.onVaultLocked()
-  // The addy sidecar holds the account key in memory; the vault locking is
-  // exactly the moment it should stop holding it. The panel says why sync
-  // stopped, and the unlock path above brings it back.
-  void addySession.detachForVaultLock()
-  // A global shortcut outliving the process would be a key combination nothing
-  // answers, held until the OS notices we are gone.
-  globalShortcut.unregisterAll()
-  const r = vaultLock()
-  notifyRenderer('vault:auto-locked')
-  return r
-}
-
-/**
- * Stage 1, on the idle timer.
- *
- * The renderer has to be told, or it goes on holding decrypted entries — which
- * is the only thing this stage removes, so an unheard message makes it
- * ceremonial.
- *
- * The biometric session key is deliberately KEPT. It unwraps a key that is
- * still in memory, so forgetting it protects nothing and turns a one-press
- * re-auth back into typing the master password. It goes on the full lock above,
- * where the key it reopens is actually gone.
- */
-// Password-free mode: an idle secure would drop the renderer's plaintext and
-// ask for the master password again on the next view — reintroducing exactly
-// the prompt this build removes. Keep the vault open for the whole session;
-// the device-wrapped key still reopens it after a quit or a suspend.
-setVaultAutoLock(0, () => {
-  vaultSecure()
-  notifyRenderer('vault:secured')
-})
-
-ipcMain.handle('vault:lock', () => lockVaultFully())
-ipcMain.handle('vault:list', () => vaultList())
-ipcMain.handle('vault:save', (_e, entries: VaultEntry[]) => vaultSave(entries))
-// The stored biometric key was derived from the old password and cannot open
-// the re-encrypted vault, so it is cleared here rather than left to fail on
-// the next unlock. The renderer re-reads bio-enabled after this and tells the
-// user to set it up again.
-ipcMain.handle('vault:change-password', async (_e, current: string, next: string) => {
-  const result = await vaultChangePassword(current, next)
-  if (result.ok) {
-    disableBiometricUnlock()
-    // The device key was derived from the old password; re-wrap the new one,
-    // otherwise the next launch would fall back to asking for a password.
-    vaultRememberDeviceKey()
-  }
-  return result
-})
-ipcMain.handle('vault:destroy', () => {
-  // A stored biometric key opens a vault that no longer exists; leaving it
-  // behind is dead material on disk.
-  disableBiometricUnlock()
-  const r = vaultDestroy()
-  // Drop the device-wrapped key too: a stale key for a deleted vault is dead
-  // material, and a freshly created one must not inherit the old key.
-  if (r.ok) vaultForgetDeviceKey()
-  // Sync paused for this vault would otherwise wait for an unlock that can no
-  // longer happen, until the next launch.
-  if (r.ok) addySession.resumeAfterVaultLock()
-  return r
-})
-
-// ---- Vault: biometric unlock ----
-ipcMain.handle('vault:bio-support', () => biometricSupport())
-ipcMain.handle('vault:bio-enabled', () => biometricEnabled())
-ipcMain.handle('vault:bio-enable', (_e, scope: 'session' | 'persistent' = 'session') =>
-  enableBiometricUnlock(scope)
-)
-ipcMain.handle('vault:bio-scope', () => biometricScope())
-ipcMain.handle('vault:set-auto-lock', (_e, minutes: number) => setVaultAutoLock(minutes))
-ipcMain.handle('vault:bio-disable', () => disableBiometricUnlock())
-ipcMain.handle('vault:bio-unlock', async () => resumeChecksAfterUnlock(await biometricUnlock()))
 
 // ---- Workspace locks ----
 ipcMain.handle('wslock:ids', () => wsLockIds())
@@ -6079,28 +5877,13 @@ ipcMain.handle('secrets:set', (_e, id: string, value: string) => {
   // A credential typed in on this device for a record is the person saying
   // where it goes, so the record is confirmed as it stands. See syncTrust.ts.
   if (ok && confirms) confirmSecretOwner(id)
-  // A credential that names a vault entry is told to the renderer, which puts
-  // the entry's id on the synced record -- how the user's other devices learn
-  // which entry this server logs in with. Every screen that saves one comes
-  // through here, so none of them has to remember. See credentialLink.ts.
-  const link = ok ? vaultLinkOf(value) : null
-  if (link && !id.endsWith(':rdp')) mainWindow?.webContents.send('secrets:vaultLinked', id, link)
   return ok
 })
 const stringIds = (ids: unknown): string[] =>
   Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : []
-ipcMain.handle('secrets:keychainOnly', (_e, ids: unknown) => keychainOnly(stringIds(ids)))
-ipcMain.handle('secrets:moveToVault', (_e, ids: unknown) => moveCredentialsToVault(stringIds(ids)))
-ipcMain.handle('secrets:vaultLinks', (_e, ids: unknown) => {
-  const out: Record<string, string> = {}
-  if (!Array.isArray(ids)) return out
-  for (const id of ids) {
-    if (typeof id !== 'string' || id === '') continue
-    const link = vaultLinkOf(getSecret(id))
-    if (link) out[id] = link
-  }
-  return out
-})
+ipcMain.handle('secrets:keychainOnly', (_e, ids: unknown) => stringIds(ids))
+ipcMain.handle('secrets:moveToVault', async () => ({ ok: false, error: 'The vault has been removed.' }))
+ipcMain.handle('secrets:vaultLinks', () => ({}))
 ipcMain.handle('secrets:delete', (_e, id: string) => deleteSecret(id))
 // Ids and dates, never values — see shared/machineGrants.ts. A standing
 // authorisation that nothing enumerates cannot be withdrawn, which is
@@ -6563,7 +6346,6 @@ function quitTeardown(): void {
   // Nothing addyd holds is on disk, so stopping it IS the remediation.
   void addySession.detach()
   externalEditDisposeAll()
-  vaultDispose()
   void stopMcpServer()
 
   // Dependents are down; now the transports. Hard-capped, because a wedged
@@ -6777,14 +6559,6 @@ app.whenReady().then(() => {
   // engine's first sweep sets its watermark to "now" and acts on nothing
   // behind it, so starting it early cannot replay a backlog.
   ruleEngine.start()
-  // Open the vault before any window exists, so the renderer's first status
-  // probe already sees it unlocked and no master-password gate flashes up.
-  // New installs create a device-managed vault here; an existing vault with a
-  // remembered device key reopens silently; one without stays locked for the
-  // single password prompt that then remembers the key.
-  void vaultBootstrap().then((r) => {
-    if (!r.ok) console.log('[vault] deferred to master password:', r.error)
-  })
   createWindow()
   installMenu()
   // A COLD START FROM A LINK on Windows and Linux: the URL is in this
@@ -6882,18 +6656,7 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => {
     historyStore?.recordEvent(SAMPLING_RESUMED, null, { reason: 'wake' })
     void fleetSampler.sampleNow()
-    // Suspend fully locked the vault (key zeroed). In password-free mode the
-    // device key can reopen it silently, so do that on wake — otherwise the
-    // user would be asked for a master password every time the laptop sleeps.
-    if (vaultDeviceKeyReady()) {
-      const r = vaultAutoUnlock()
-      if (r.ok) resumeChecksAfterUnlock(r)
-    }
-    // Suspend detached sync with the vault lock. With no vault there is
-    // nothing to unlock, so nothing else would ever bring it back; with one,
-    // the unlock does, and waking alone must not undo the lock.
-    const vault = vaultStatus()
-    if (!vault.exists || vault.unlocked) addySession.resumeAfterVaultLock()
+    addySession.resumeAfterVaultLock()
   })
 
   /**
@@ -6910,13 +6673,6 @@ app.whenReady().then(() => {
    * anyway, and a key sitting in the memory of a laptop that is about to be
    * carried out of the building is the case a hard lock is actually for.
    */
-  powerMonitor.on('lock-screen', () => {
-    vaultSecure()
-    notifyRenderer('vault:secured')
-  })
-  powerMonitor.on('suspend', () => {
-    lockVaultFully()
-  })
 
   // Children a previous run left behind. Identity — exe path AND start time —
   // is verified before anything is signalled, because a pid on its own says
@@ -6946,20 +6702,12 @@ app.whenReady().then(() => {
   // Not awaited. It starts a sidecar and makes a network round trip, and a
   // relay that is down must not hold up the window.
   //
-  // Not while the vault is locked, which it routinely is at launch. Suspend
-  // takes sync down with the vault so the account key is not held in memory
-  // while the vault is shut; launching straight into that state must not hand
-  // the key back. Same pause as a lock, so the panel says why and the unlock
-  // brings it up.
-  const launchVault = vaultStatus()
-  if (launchVault.exists && !launchVault.unlocked) void addySession.detachForVaultLock()
-  else
-    void addySession
-      .resume((line) => console.log('[addy]', line))
-      .then((r) => {
-        if (r.problem) console.error('[addy] resume:', r.problem)
-        else if (r.resumed) console.log(`[addy] resumed on ${r.baseURL}`)
-      })
+  void addySession
+    .resume((line) => console.log('[addy]', line))
+    .then((r) => {
+      if (r.problem) console.error('[addy] resume:', r.problem)
+      else if (r.resumed) console.log(`[addy] resumed on ${r.baseURL}`)
+    })
       .catch((e) => console.error('[addy] resume failed:', e))
 
   void vpnInit()

@@ -37,6 +37,7 @@ const ALL_CODES: VpnErrorCode[] = [
   'server-rejected',
   'crash-loop',
   'vault-locked',
+  'no-secret-store',
   'proxy-required',
   'version-mismatch',
   'interface-conflict',

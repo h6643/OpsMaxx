@@ -72,7 +72,7 @@ import {
 } from '../../../../shared/k8sReview'
 import { approvalFor, type CommandApproval } from '../../../../shared/broadcast'
 import type { Server } from '../../types'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import { EmptyState } from '../common/EmptyState'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
@@ -576,10 +576,7 @@ export function KubernetesPanel({ servers }: { servers: Server[] }): React.JSX.E
     setExecFor(null)
     setExecResult(null)
     try {
-      const r = await withVaultUnlock(
-        t('k8s.panel.vaultReason'),
-        async () => bridge().read?.(targetCfg(), ctx || undefined, (ns ?? namespace) || undefined)
-      )
+      const r = await Promise.resolve(bridge().read?.(targetCfg(), ctx || undefined, (ns ?? namespace) || undefined))
       setProbe(r ?? null)
     } catch (e) {
       setProbe({ ok: false, reason: 'unknown', detail: e instanceof Error ? e.message : String(e) })

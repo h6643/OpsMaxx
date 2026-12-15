@@ -112,18 +112,19 @@ describe('reading and writing', () => {
   })
 
   /**
-   * `rmdir`, never a recursive remove.
+   * A folder deletion takes its contents with it.
    *
-   * SFTP's rmdir refuses a directory with anything in it, and the Files view's
-   * confirmation is written for one thing going away. A recursive delete behind
-   * the same button would remove a tree the user was told was a folder.
+   * SFTP's rmdir refuses a non-empty directory, which read as "folders cannot
+   * be deleted" while files could. Both halves now remove the tree; the view
+   * asks one confirmation naming the folder.
    */
-  it('refuses to delete a directory that is not empty', async () => {
-    mkdirSync(join(dir, 'full'))
+  it('deletes a directory and everything in it', async () => {
+    mkdirSync(join(dir, 'full', 'sub'), { recursive: true })
     writeFileSync(join(dir, 'full', 'child.txt'), 'x')
+    writeFileSync(join(dir, 'full', 'sub', 'deep.txt'), 'y')
     const r = await localFilesDelete(join(dir, 'full'), true)
-    expect(r.ok).toBe(false)
-    expect(statSync(join(dir, 'full', 'child.txt')).isFile()).toBe(true)
+    expect(r.ok).toBe(true)
+    expect(readdirSync(dir)).toEqual([])
   })
 })
 
@@ -157,12 +158,16 @@ describe('copying files in', () => {
     expect(readFileSync(src, 'utf8')).toBe('precious')
   })
 
-  it('refuses a directory rather than failing with an opaque EISDIR', async () => {
-    mkdirSync(join(dir, 'folder'))
+  it('copies a directory recursively, keeping its shape', async () => {
+    mkdirSync(join(dir, 'folder', 'sub'), { recursive: true })
+    writeFileSync(join(dir, 'folder', 'a.txt'), 'a')
+    writeFileSync(join(dir, 'folder', 'sub', 'b.txt'), 'b')
     mkdirSync(join(dir, 'dest'))
     const r = await localFilesUpload(wc(), 'k', [join(dir, 'folder')], join(dir, 'dest'))
-    expect(r.ok).toBe(false)
-    expect(r.data?.failed[0].error).toMatch(/folders cannot be copied/)
+    expect(r.ok).toBe(true)
+    expect(r.data?.uploaded).toEqual(['folder/a.txt', 'folder/sub/b.txt'])
+    expect(readFileSync(join(dir, 'dest', 'folder', 'a.txt'), 'utf8')).toBe('a')
+    expect(readFileSync(join(dir, 'dest', 'folder', 'sub', 'b.txt'), 'utf8')).toBe('b')
   })
 
   it('reports what did land when one of several fails', async () => {
@@ -299,6 +304,18 @@ describe('copying files in', () => {
     expect(r.data?.saved).toEqual(['notes (1).txt'])
     expect(readFileSync(join(dir, 'dest', 'notes.txt'), 'utf8')).toBe('mine')
     expect(readFileSync(join(dir, 'dest', 'notes (1).txt'), 'utf8')).toBe('new')
+  })
+
+  it('downloads a folder recursively, keeping its shape', async () => {
+    mkdirSync(join(dir, 'proj', 'sub'), { recursive: true })
+    writeFileSync(join(dir, 'proj', 'a.txt'), 'a')
+    writeFileSync(join(dir, 'proj', 'sub', 'b.txt'), 'b')
+    mkdirSync(join(dir, 'dest'))
+    const r = await localFilesDownload(wc(), 'k', [join(dir, 'proj')], join(dir, 'dest'))
+    expect(r.ok).toBe(true)
+    expect(r.data?.saved).toEqual(['proj/a.txt', 'proj/sub/b.txt'])
+    expect(readFileSync(join(dir, 'dest', 'proj', 'a.txt'), 'utf8')).toBe('a')
+    expect(readFileSync(join(dir, 'dest', 'proj', 'sub', 'b.txt'), 'utf8')).toBe('b')
   })
 })
 

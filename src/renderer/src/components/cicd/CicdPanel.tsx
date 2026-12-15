@@ -2,8 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Activity, KeyRound, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { PanelShell } from '../monitor/PanelShell'
 import { EmptyState } from '../common/EmptyState'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
-import { isVaultLocked, withVaultUnlock } from '../../lib/withVaultUnlock'
 import { clsx, duration } from '../../lib/format'
 import { remoteText } from '../../../../shared/remoteText'
 import { useApp } from '../../store/app'
@@ -18,22 +16,7 @@ import { CicdConnectModal } from './CicdConnectModal'
 import { CicdRunWorkbench } from './CicdRunWorkbench'
 import { PipelineBrowser } from './PipelineBrowser'
 import { QueuePanel } from './QueuePanel'
-import {
-  BUCKET_LABEL,
-  BUCKET_ORDER,
-  type CicdBucket,
-  type CicdRow,
-  PROVIDER_LABEL,
-  cicdBridgeHas,
-  cicdBridge,
-  hostOf,
-  isStale,
-  pathLabel,
-  rankRows,
-  useCicdConnectionList,
-  useCicdState,
-  useNow
-} from './state'
+import { BUCKET_LABEL, BUCKET_ORDER, type CicdBucket, type CicdRow, PROVIDER_LABEL, cicdBridgeHas, cicdBridge, hostOf, isStale, pathLabel, rankRows, useCicdConnectionList, useCicdState, useNow } from './state'
 import type { CicdBridge, CicdConnection, CicdPanelState } from '../../../../shared/cicd'
 
 /**
@@ -307,10 +290,7 @@ export function CicdPanel({
       // thing standing between a verified account and a saved one was a locked
       // vault the user was never asked to open. Declining still throws, and the
       // modal now says so on the button rather than swallowing it.
-      const vaultEntryId = await withVaultUnlock(
-        t('cicd.panel.unlockToStore', { name: connection.name }),
-        () => bridge!.createSecret(`CI/CD — ${connection.name}`, token)
-      )
+      const vaultEntryId = await Promise.resolve(bridge!.createSecret(`CI/CD — ${connection.name}`, token))
       record = { ...connection, vaultEntryId }
     }
     // `upsert`, not a bulk set: `connections` here is the ACTIVE workspace's
@@ -873,7 +853,7 @@ function Freshness({
         // offered "Retry", which cannot succeed until something else happens
         // somewhere else. Checked BEFORE `expired`: a marker-carrying message
         // that happens to contain the word "token" is still a locked vault.
-        const vaultShut = isVaultLocked(s?.error)
+        const vaultShut = false
         // Held by main until confirmed on this device: its address, user,
         // vault entry or certificate settings arrived or changed by sync. The
         // reason no request goes out, so it outranks every other banner.
@@ -938,16 +918,7 @@ function Freshness({
                 <Reading label={t('cicd.freshness.readingName', { name: c.name })} />
               ) : (
               <div className="panel-note is-alarm">
-                <span className="grow">{t('cicd.freshness.vaultLocked', { name: c.name })}</span>
-                <UnlockVaultButton
-                  reason={t('cicd.freshness.unlockReason', { name: c.name })}
-                  // The press was made to fix THIS screen. Waiting out the rest
-                  // of a 60-second poll with the red bar still up is the same
-                  // bug with a timer on it. `onUnlocked` runs only on a
-                  // successful unlock — a cancelled prompt leaves the banner
-                  // exactly where it was, which is correct: nothing changed.
-                  onUnlocked={() => readNow(bridge, states, [c.id])}
-                />
+                <span className="grow">{s?.error ?? t('cicd.freshness.vaultLocked', { name: c.name })}</span>
               </div>
               )
             ) : expired ? (

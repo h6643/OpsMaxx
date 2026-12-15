@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { runShortcut } from '../src/renderer/src/hooks/useHotkeys'
 import { resolveBindings } from '../src/renderer/src/lib/shortcuts'
 import { useApp } from '../src/renderer/src/store/app'
-import { useOnboarding } from '../src/renderer/src/store/onboarding'
-import { OnboardingTour } from '../src/renderer/src/components/onboarding/OnboardingTour'
 import { ShortcutManager } from '../src/renderer/src/components/settings/ShortcutManager'
 
 // While an approval is on screen, focus is on its buttons rather than a
@@ -73,24 +71,6 @@ describe('app shortcuts while an approval is up', () => {
 
     expect(runShortcut(press('palette'), 'app')).toBe(true)
     expect(togglePalette).toHaveBeenCalled()
-  })
-})
-
-describe('the walkthrough while an approval is up', () => {
-  it('ignores Escape, which was meant for the question', () => {
-    render(<OnboardingTour />)
-    // Opened after mount: on a fresh profile the tour's own first-run check
-    // closes it in favour of the setup card.
-    act(() => useOnboarding.getState().start())
-    expect(useOnboarding.getState().open).toBe(true)
-    showApproval()
-
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useOnboarding.getState().open).toBe(true)
-
-    hideApproval()
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useOnboarding.getState().open).toBe(false)
   })
 })
 

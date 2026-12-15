@@ -11,7 +11,6 @@ import {
   readdir,
   rename,
   rm,
-  rmdir,
   stat,
   unlink,
   writeFile
@@ -269,16 +268,108 @@ export async function localFilesDelete(path: string, dir: boolean): Promise<Sftp
   const refused = refuse(path)
   if (refused) return refused
   try {
-    // rmdir, not rm -r. SFTP's rmdir refuses a directory with anything in it,
-    // and the Files view's confirmation is written for one thing going away.
-    // A recursive delete behind the same button would remove a tree the user
-    // was told was a folder.
-    if (dir) await rmdir(path)
+    // Deleting a folder means deleting what is in it, the same act the SSH half
+    // performs recursively. A symlink is unlinked, not followed: `rm` on a link
+    // removes the link itself, and the walk a server performs has the same rule.
+    if (dir) await rm(path, { recursive: true })
     else await unlink(path)
     return { ok: true }
   } catch (err) {
     return { ok: false, error: msg(err) }
   }
+}
+
+/** One file to copy, with its path relative to the selected root. */
+interface LocalFile {
+  from: string
+  /** `/`-separated, so the copy keeps the shape the selection had. */
+  rel: string
+}
+
+interface LocalTree {
+  files: LocalFile[]
+  /** Folders to create at the destination, parents before children. */
+  dirs: string[]
+  failed: { name: string; error: string }[]
+}
+
+/**
+ * Expand a selection into the files and folders a copy needs.
+ *
+ * A folder is copied as a folder. Symlinks are skipped: one can point outside
+ * the tree or back into it, and following either is not what "copy this folder"
+ * asked for. A path inside the app's own data directory is skipped too — the
+ * guard on the top-level path is what stops the vault being read out, and a
+ * folder containing it must not route around that.
+ *
+ * A subtree that cannot be read fails as a whole instead of arriving as an
+ * empty folder.
+ */
+async function expandLocal(paths: string[], destDir: string): Promise<LocalTree> {
+  const files: LocalFile[] = []
+  const dirs: string[] = []
+  const failed: { name: string; error: string }[] = []
+
+  const collect = async (abs: string, rel: string, into: LocalFile[], folders: string[]): Promise<void> => {
+    for (const ent of await readdir(abs, { withFileTypes: true })) {
+      if (ent.isSymbolicLink()) continue
+      const childAbs = join(abs, ent.name)
+      if (isProtected(childAbs)) continue
+      const childRel = rel ? `${rel}/${ent.name}` : ent.name
+      if (ent.isDirectory()) {
+        folders.push(childRel)
+        await collect(childAbs, childRel, into, folders)
+      } else if (ent.isFile()) {
+        into.push({ from: childAbs, rel: childRel })
+      }
+    }
+  }
+
+  for (const from of paths) {
+    const name = basename(from)
+    try {
+      const st = await stat(from)
+      if (st.isDirectory()) {
+        // Copying a folder into itself would create the copy inside the source
+        // as it is being read. Refused on resolved paths, like a file onto
+        // itself.
+        const src = canonical(from)
+        const dest = canonical(destDir)
+        if (dest === src || dest.startsWith(src + sep)) {
+          throw new LocalizedError('main.localFiles.alreadyInFolder')
+        }
+        const into: LocalFile[] = []
+        const folders: string[] = [name]
+        await collect(from, name, into, folders)
+        files.push(...into)
+        dirs.push(...folders)
+      } else if (st.isFile()) {
+        files.push({ from, rel: name })
+      } else {
+        throw new LocalizedError('main.localFiles.foldersNotCopyable')
+      }
+    } catch (err) {
+      failed.push({ name, error: msg(err) })
+    }
+  }
+  return { files, dirs, failed }
+}
+
+/**
+ * Create one folder for a copy, merging into an existing one.
+ *
+ * A link where a directory is expected is refused rather than followed: `mkdir`
+ * would accept the target of a link, and a tree the user did not pick is not
+ * where a download goes.
+ */
+async function ensureCopiedDir(path: string): Promise<void> {
+  try {
+    await mkdir(path)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+  }
+  const st = await lstat(path)
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(path)
 }
 
 /**
@@ -314,23 +405,37 @@ export async function localFilesUpload(
   const leftover: string[] = []
   const needsInPlace: { name: string; reason: 'dir' | 'owner' }[] = []
   const incomplete: string[] = []
+  /** A folder that could not be created takes its files with it. */
+  const badDirs: string[] = []
 
-  for (let i = 0; i < localPaths.length && !signal.aborted; i++) {
-    const from = localPaths[i]
-    const name = basename(from)
+  const tree = await expandLocal(localPaths, destDir)
+  failed.push(...tree.failed)
+
+  for (const rel of tree.dirs) {
+    if (signal.aborted) break
+    if (badDirs.some((d) => rel.startsWith(`${d}/`))) continue
+    try {
+      await ensureCopiedDir(join(destDir, ...rel.split('/')))
+    } catch (err) {
+      badDirs.push(rel)
+      failed.push({ name: rel, error: msg(err) })
+    }
+  }
+
+  const files = tree.files.filter((f) => !badDirs.some((d) => f.rel.startsWith(`${d}/`)))
+  for (let i = 0; i < files.length && !signal.aborted; i++) {
+    const { from, rel: name } = files[i]
+    const to = join(destDir, ...name.split('/'))
     const send = (transferred: number, total: number): void => {
       if (!wc.isDestroyed()) {
-        wc.send('sftp:progress', { key, name, transferred, total, index: i + 1, count: localPaths.length })
+        wc.send('sftp:progress', { key, name, transferred, total, index: i + 1, count: files.length })
       }
     }
     let plan: CopyPlan | undefined
     try {
       const st = await stat(from)
-      // Directories would need a recursive walk; refused explicitly rather
-      // than failing later with an opaque EISDIR, as the SSH path does.
-      if (st.isDirectory()) throw new LocalizedError('main.localFiles.foldersNotCopyable')
       if (signal.aborted) break
-      const target = await resolveTarget(join(destDir, name))
+      const target = await resolveTarget(to)
       // Copying a file onto itself truncates it to nothing, and the Files view
       // cannot tell that the source it was handed is already the destination.
       // Checked on the resolved path, and before anything is opened.
@@ -359,6 +464,7 @@ export async function localFilesUpload(
     data: {
       uploaded,
       failed,
+      total: tree.files.length,
       cancelled: signal.aborted || undefined,
       leftover: some(leftover),
       needsInPlace: some(needsInPlace),
@@ -371,8 +477,9 @@ export async function localFilesUpload(
  * "Download" from this machine: a copy into a folder the user picked.
  *
  * The same rules as the SSH path apply, because the view is one component and
- * the user should not have to know which half answered: names are cleaned, and
- * a file already in the folder is never replaced (transferName.ts).
+ * the user should not have to know which half answered: names are cleaned, a
+ * file already in the folder is never replaced (transferName.ts), and a folder
+ * is recreated and copied recursively.
  */
 export async function localFilesDownload(
   wc: WebContents,
@@ -389,45 +496,90 @@ export async function localFilesDownload(
   const failed: { name: string; error: string }[] = []
   const leftover: string[] = []
 
-  for (let i = 0; i < sources.length && !signal.aborted; i++) {
-    const from = sources[i]
-    const shown = basename(from)
-    const name = safeLocalName(shown)
-    if (!name) {
-      failed.push({ name: shown, error: mt('main.localFiles.nameNotSavable') })
+  const tree = await expandLocal(sources, destDir)
+  failed.push(...tree.failed)
+
+  // Every component of the source's name is the other side's choice, so each
+  // is cleaned before it becomes a local path. A component with nothing usable
+  // refuses that entry.
+  const cleanRel = (rel: string): string[] | null => {
+    const parts = rel.split('/').map((p) => safeLocalName(p))
+    return parts.some((p) => p === null) ? null : (parts as string[])
+  }
+
+  const paths: { path: string; rel: string }[] = []
+  for (const rel of tree.dirs) {
+    const clean = cleanRel(rel)
+    if (!clean) {
+      failed.push({ name: rel, error: mt('main.localFiles.nameNotSavable') })
       continue
     }
+    const root = clean.length === 1
+    const path = join(destDir, ...clean)
+    // Downloading a folder into its own parent would recreate it over itself
+    // while its contents are being read.
+    if (root && sources.some((s) => canonical(s) === canonical(path))) {
+      failed.push({ name: rel, error: msg(new LocalizedError('main.localFiles.alreadyInFolder')) })
+      continue
+    }
+    paths.push({ path, rel: clean.join('/') })
+  }
+
+  const badDirs: string[] = []
+  for (const d of paths) {
+    if (signal.aborted) break
+    if (badDirs.some((b) => d.rel.startsWith(`${b}/`))) continue
+    try {
+      await ensureCopiedDir(d.path)
+    } catch (err) {
+      badDirs.push(d.rel)
+      failed.push({ name: d.rel, error: msg(err) })
+    }
+  }
+
+  const jobs: { from: string; rel: string; to: string }[] = []
+  for (const f of tree.files) {
+    const clean = cleanRel(f.rel)
+    if (!clean) {
+      failed.push({ name: f.rel, error: mt('main.localFiles.nameNotSavable') })
+      continue
+    }
+    const rel = clean.join('/')
+    if (badDirs.some((b) => rel.startsWith(`${b}/`))) continue
+    jobs.push({ from: f.from, rel, to: join(destDir, ...clean.slice(0, -1)) })
+  }
+
+  for (let i = 0; i < jobs.length && !signal.aborted; i++) {
+    const { from, rel, to } = jobs[i]
     const send = (transferred: number, total: number): void => {
       if (!wc.isDestroyed()) {
-        const index = i + 1
-        wc.send('sftp:progress', { key, name: shown, transferred, total, index, count: sources.length, direction: 'down' })
+        wc.send('sftp:progress', { key, name: rel, transferred, total, index: i + 1, count: jobs.length, direction: 'down' })
       }
     }
-    let to: string | undefined
+    let written: string | undefined
     let plan: CopyPlan | undefined
     try {
       const st = await stat(from)
-      if (st.isDirectory()) throw new LocalizedError('main.localFiles.foldersNotDownloadable')
       if (signal.aborted) break
-      to = await reserveLocalFile(destDir, name)
+      written = await reserveLocalFile(to, basename(rel))
       // The placeholder is this download's own empty file, so it is replaced
       // by rename like any other target.
-      plan = await planCopy(await resolveTarget(to), false)
+      plan = await planCopy(await resolveTarget(written), false)
       // The placeholder was just created there, so this is not expected — but
       // an in-place write is never a download's to make.
       if (plan.needs) throw new LocalizedError('main.localFiles.cannotWriteCopy')
       send(0, st.size)
       await copyWithProgress(from, plan.write, st.size, send, signal)
       await plan.commit()
-      saved.push(basename(to))
+      saved.push([...rel.split('/').slice(0, -1), basename(written)].join('/'))
     } catch (err) {
       // Both are ours: the placeholder reserveLocalFile created and the
       // temporary copy. A failure to remove one must not end the batch; it is
       // reported instead.
       if (plan && !(await plan.discard())) leftover.push(plan.tmp as string)
-      const place = to
+      const place = written
       if (place) await rm(place, { force: true }).catch(() => leftover.push(place))
-      if (!signal.aborted) failed.push({ name: shown, error: msg(err) })
+      if (!signal.aborted) failed.push({ name: rel, error: msg(err) })
     }
   }
   endCopy(key, copy)
@@ -435,14 +587,19 @@ export async function localFilesDownload(
   return {
     ok: failed.length === 0 && !signal.aborted,
     error: failed.length ? `${failed[0].name}: ${failed[0].error}` : undefined,
-    data: { saved, failed, cancelled: signal.aborted || undefined, leftover: leftover.length ? leftover : undefined }
+    data: {
+      saved,
+      failed,
+      total: tree.files.length,
+      cancelled: signal.aborted || undefined,
+      leftover: leftover.length ? leftover : undefined
+    }
   }
 }
 
 // The copy running on each key, so the Files view's Cancel can stop it. One
 // per key: a second one would take the slot Cancel looks in.
 const copying = new Map<string, AbortController>()
-
 const busy = (): SftpResult<never> => ({ ok: false, error: mt('main.sftp.transferBusy') })
 
 function startCopy(key: string): AbortController | null {

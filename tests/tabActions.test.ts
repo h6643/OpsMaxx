@@ -40,10 +40,14 @@ const reset = (): void => {
     tabSession: {},
     tabCwd: {},
     panes: {},
+    editorTabs: [],
+    activeEditorId: null,
     servers: [],
     localShells: [zsh, bash],
     workspaces: [ws('ws-a', 'A'), ws('ws-b', 'B')],
-    activeWorkspaceId: 'ws-a'
+    activeWorkspaceId: 'ws-a',
+    groupMemory: {} as Record<string, string>,
+    closedShells: {} as Record<string, true>
   })
 }
 
@@ -286,5 +290,163 @@ describe('which tab takes over on close, through the store', () => {
     useApp.getState().openLocal(zsh)
     useApp.getState().closeTab(useApp.getState().tabs[0].id)
     expect(useApp.getState().activeTabId).toBeNull()
+  })
+})
+
+/**
+ * The strip paints one entry per server; these are the actions that entry
+ * stands for. `lib/tabGroups` proves the pure rules — this proves the store
+ * answers them against the right workspace and keeps per-tab state in step.
+ */
+describe('server entries, through the store', () => {
+  beforeEach(reset)
+
+  it('returns to the terminal last used on a server', () => {
+    openThree()
+    const [zsh1, bashTab, zsh2] = useApp.getState().tabs
+    useApp.getState().setActiveTab(zsh2.id)
+    useApp.getState().selectGroup('local:darwin-bash-2')
+    expect(useApp.getState().activeTab()?.id).toBe(bashTab.id)
+    useApp.getState().selectGroup('local:darwin-zsh-1')
+    expect(useApp.getState().activeTab()?.id).toBe(zsh2.id)
+    expect(useApp.getState().groupMemory['local:darwin-zsh-1']).toBe(zsh2.id)
+    expect(zsh1.id).not.toBe(zsh2.id)
+  })
+
+  it('falls back to the first terminal, and ignores a server with none', () => {
+    openThree()
+    useApp.getState().setActiveTab(useApp.getState().tabs[1].id)
+    useApp.getState().selectGroup('local:darwin-zsh-1')
+    expect(useApp.getState().activeTab()?.title).toBe('zsh')
+    const before = useApp.getState().activeTabId
+    useApp.getState().selectGroup('server:nothing-here')
+    expect(useApp.getState().activeTabId).toBe(before)
+  })
+
+  it('closes every terminal on one server, and nobody else', () => {
+    openThree()
+    useApp.getState().closeGroup('local:darwin-zsh-1')
+    expect(visible()).toEqual(['bash'])
+    expect(useApp.getState().activeTab()?.title).toBe('bash')
+    expect(useApp.getState().closedTabs).toHaveLength(2)
+  })
+
+  it('closes only the active workspace’s terminals on that server', () => {
+    useApp.getState().openLocal(zsh) // ws-a
+    useApp.setState({ activeWorkspaceId: 'ws-b' })
+    useApp.getState().openLocal(zsh) // ws-b
+    useApp.setState({ activeWorkspaceId: 'ws-a' })
+    useApp.getState().closeGroup('local:darwin-zsh-1')
+    expect(useApp.getState().tabs).toHaveLength(1)
+    expect(useApp.getState().tabs[0].workspaceId).toBe('ws-b')
+  })
+
+  it('moves a server, gathering its terminals and leaving gaps elsewhere', () => {
+    openThree() // zsh, bash, zsh (2)
+    useApp.getState().moveGroup('local:darwin-zsh-1', 1)
+    expect(visible()).toEqual(['bash', 'zsh', 'zsh (2)'])
+  })
+
+  it('reorders only the active workspace', () => {
+    useApp.getState().openLocal(zsh) // ws-a: zsh
+    useApp.setState({ activeWorkspaceId: 'ws-b' })
+    useApp.getState().openLocal(bash) // ws-b: bash
+    useApp.getState().openLocal(zsh) // ws-b: zsh
+    useApp.setState({ activeWorkspaceId: 'ws-a' })
+    useApp.getState().openLocal(bash) // ws-a: bash
+    useApp.getState().moveGroup('local:darwin-bash-2', 0)
+    const all = useApp.getState().tabs.map((t) => `${t.workspaceId}:${t.title}`)
+    expect(all).toEqual(['ws-a:bash', 'ws-b:bash', 'ws-b:zsh', 'ws-a:zsh'])
+  })
+})
+
+/**
+ * Closing a terminal is not closing the files opened in it.
+ *
+ * The buffers are the reason this needs a store test: the tab that held them is
+ * still in `tabs`, its panes are gone, and the last buffer takes the tab with
+ * it. The rule has to hold for the single `×`, for the whole-server close and
+ * for the gesture on a tab that is already documents-only.
+ */
+describe('files outliving the terminal they were opened from', () => {
+  beforeEach(reset)
+
+  const openFile = (tabId: string): string => {
+    useApp.getState().openEditorTab(tabId, 'local', '/tmp/a.txt', 'a.txt', 'one\n')
+    return useApp.getState().activeEditorId as string
+  }
+
+  it('keeps the file when its terminal closes, and stops the shell', () => {
+    useApp.getState().openLocal(zsh)
+    const tab = useApp.getState().tabs[0]
+    const editorId = openFile(tab.id)
+
+    useApp.getState().closeTab(tab.id)
+
+    expect(useApp.getState().tabs.map((t) => t.id)).toEqual([tab.id])
+    expect(useApp.getState().closedShells[tab.id]).toBe(true)
+    expect(useApp.getState().panes[tab.id]).toBeUndefined()
+    expect(useApp.getState().editorTabs.map((e) => e.id)).toEqual([editorId])
+    expect(useApp.getState().activeTabId).toBe(tab.id)
+    expect(useApp.getState().activeEditorId).toBe(editorId)
+    expect(useApp.getState().closedTabs).toEqual([])
+  })
+
+  it('takes the tab with the last file', () => {
+    useApp.getState().openLocal(zsh)
+    const tab = useApp.getState().tabs[0]
+    const editorId = openFile(tab.id)
+    useApp.getState().closeTab(tab.id)
+
+    useApp.getState().closeEditorTab(editorId)
+
+    expect(useApp.getState().tabs).toEqual([])
+    expect(useApp.getState().activeTabId).toBeNull()
+    expect(useApp.getState().editorTabs).toEqual([])
+    expect(useApp.getState().closedShells).toEqual({})
+  })
+
+  it('closes the document in front when the tab is already documents-only', () => {
+    useApp.getState().openLocal(zsh)
+    const tab = useApp.getState().tabs[0]
+    const first = openFile(tab.id)
+    useApp.getState().openEditorTab(tab.id, 'local', '/tmp/b.txt', 'b.txt', 'two\n')
+    const second = useApp.getState().activeEditorId as string
+    useApp.getState().closeTab(tab.id)
+
+    // The shell is already gone: the same gesture closes the buffer on screen,
+    // not the tab, because one file is still open.
+    useApp.getState().closeTab(tab.id)
+    expect(useApp.getState().editorTabs.map((e) => e.id)).toEqual([first])
+    expect(useApp.getState().tabs).toHaveLength(1)
+    expect(second).not.toBe(first)
+
+    useApp.getState().closeTab(tab.id)
+    expect(useApp.getState().tabs).toEqual([])
+  })
+
+  it('keeps the file when the whole server is closed', () => {
+    const s = useApp.getState()
+    s.openLocal(zsh)
+    const withFile = useApp.getState().tabs[0]
+    const editorId = openFile(withFile.id)
+    s.openLocal(zsh)
+    const other = useApp.getState().tabs[1]
+
+    useApp.getState().closeGroup('local:darwin-zsh-1')
+
+    expect(useApp.getState().tabs.map((t) => t.id)).toEqual([withFile.id])
+    expect(useApp.getState().closedShells[withFile.id]).toBe(true)
+    expect(useApp.getState().editorTabs.map((e) => e.id)).toEqual([editorId])
+    // The terminal with nothing open went entirely, and is undoable.
+    expect(useApp.getState().closedTabs.map((c) => c.tab.id)).toEqual([other.id])
+  })
+
+  it('still closes a terminal that has no files at all', () => {
+    useApp.getState().openLocal(zsh)
+    const tab = useApp.getState().tabs[0]
+    useApp.getState().closeTab(tab.id)
+    expect(useApp.getState().tabs).toEqual([])
+    expect(useApp.getState().closedShells).toEqual({})
   })
 })

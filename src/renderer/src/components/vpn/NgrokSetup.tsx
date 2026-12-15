@@ -2,9 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { Modal } from '../common/Modal'
 import { useApp } from '../../store/app'
-import { useVault } from '../../store/vault'
 import { toast } from '../../store/toast'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import type { NgrokSpec, NgrokTunnel, VpnProfile } from '../../types'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
@@ -57,9 +55,6 @@ export function NgrokSetup({
   const t = useT()
   const upsertVpnProfile = useApp((s) => s.upsertVpnProfile)
   const activeId = useApp((s) => s.activeId)
-  const vaultUnlocked = useVault((s) => s.unlocked)
-  const vaultEntries = useVault((s) => s.entries)
-  const createEntry = useVault((s) => s.createEntry)
 
   const [name, setName] = useState(existing?.name ?? 'ngrok')
   // The stored ref, so an edit shows which credential is in use rather than
@@ -83,39 +78,23 @@ export function NgrokSetup({
    * is excluded: a private key is not an authtoken, and offering it would be
    * offering something that cannot work.
    */
-  const usable = vaultEntries.filter((e) => !!e.password && !e.privateKey)
+  const usable: { id: string; name: string; username?: string }[] = []
 
-  // The inline add. Kept in this dialog rather than routed through the vault
-  // screen so the profile being built is still on screen when it finishes.
+  // The inline add. Kept in this dialog so the profile being built is still on
+  // screen when it finishes. The token is handed straight to main via the
+  // profile's secret ref; there is no vault entry to create first.
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('ngrok')
   const [newToken, setNewToken] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const addToken = async (): Promise<void> => {
+  const addToken = (): void => {
+    if (!newToken.trim()) return
     setSaving(true)
-    try {
-      // A login entry, whose password slot is where the picker above already
-      // looks — so the thing just written is immediately selectable rather
-      // than a shape this form would filter out.
-      const id = await createEntry('login', {
-        name: newName.trim(),
-        password: newToken.trim(),
-        notes: 'ngrok authtoken'
-      })
-      if (!id) {
-        // createEntry returns null when the write failed; the vault store
-        // surfaces the reason. Saying nothing and selecting nothing would
-        // leave a Save button that stays disabled for no visible cause.
-        toast(t('vpn.ngrok.vaultRefused'), 'error')
-        return
-      }
-      setEntryId(id)
-      setAdding(false)
-      setNewToken('')
-    } finally {
-      setSaving(false)
-    }
+    setEntryId(newToken.trim())
+    setAdding(false)
+    setNewToken('')
+    setSaving(false)
   }
 
   const patch = (i: number, next: Partial<NgrokTunnel>): void =>
@@ -177,15 +156,7 @@ export function NgrokSetup({
 
       <div className="field">
         <label className="field-label">{t('vpn.ngrok.authtoken')}</label>
-        {!vaultUnlocked ? (
-          /* The vault is where the token belongs, so unlocking is the step —
-             offered here rather than described, the same as everywhere else
-             this app needs it. */
-          <UnlockVaultButton
-            className="btn sm"
-            reason={t('vpn.ngrok.unlockReason')}
-          />
-        ) : (
+        {(
           <>
             {usable.length > 0 && (
               <select
@@ -237,9 +208,9 @@ export function NgrokSetup({
                   <button
                     className="btn primary sm"
                     disabled={newName.trim() === '' || newToken.trim() === '' || saving}
-                    onClick={() => void addToken()}
+                    onClick={addToken}
                   >
-                    {saving ? t('common.saving') : t('vpn.ngrok.saveToVault')}
+                    {saving ? t('common.saving') : t('vpn.ngrok.addAuthtoken')}
                   </button>
                   <button className="btn sm" onClick={() => setAdding(false)}>
                     {t('common.cancel')}

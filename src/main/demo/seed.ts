@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { loadData, saveData } from '../services/store'
 import { createGroup, saveGroup, listGroups } from '../services/policyStore'
 import { wsLockSet } from '../services/wslock'
-import { vaultCreate, vaultSave, vaultStatus } from '../services/vault'
 import { recordAudit } from '../services/auditLog'
 import { requestApproval } from '../services/approvals'
 import { createSession, listSessions } from '../services/mcpAuth'
 import type { AccessGroup, AiCapability, AuditEntry } from '../../shared/mcp'
-import type { VaultEntry } from '../../shared/vault'
 import {
   DEMO_PASSWORD,
   GROUP_NAMES,
@@ -116,7 +114,6 @@ export async function seedDemoProfile(): Promise<void> {
 
   await wsLockSet(WS_GLOBEX, DEMO_PASSWORD)
   seedPolicy()
-  await seedVault()
   seedSessions()
   seedAudit()
 }
@@ -153,35 +150,6 @@ function seedPolicy(): void {
     ]
   }
   saveGroup(next)
-}
-
-async function seedVault(): Promise<void> {
-  if (vaultStatus().exists) return
-  await vaultCreate(DEMO_PASSWORD)
-  const now = new Date().toISOString()
-  const entry = (name: string, kind: VaultEntry['kind'], url: string, username: string, tags: string[]): VaultEntry => ({
-    id: randomUUID(),
-    name,
-    kind,
-    workspaceId: WS_ACME,
-    url,
-    username,
-    password: randomUUID(),
-    notes: '',
-    tags,
-    fields: [],
-    createdAt: now,
-    updatedAt: now
-  })
-  vaultSave([
-    entry('deploy key (production)', 'sshkey', '', 'deploy', ['ssh', 'production']),
-    entry('Postgres · app_readonly', 'login', 'postgres://10.20.0.11:5432/orders', 'app_readonly', ['database']),
-    entry('Grafana', 'login', 'https://grafana.example.com', 'ops@example.com', ['monitoring']),
-    entry('Registry token', 'key', 'https://registry.example.com', 'ci-bot', ['ci']),
-    entry('Cloudflare API', 'key', 'https://api.cloudflare.com', 'ops@example.com', ['dns']),
-    entry('WireGuard · eu-west', 'vpn', '203.0.113.20:51820', '', ['vpn']),
-    entry('On-call runbook', 'note', '', '', ['runbook'])
-  ])
 }
 
 const AGENTS = ['Claude Code (CLI)', 'Codex (CLI)', 'Gemini CLI']

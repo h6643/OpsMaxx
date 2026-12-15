@@ -163,16 +163,6 @@ async function hydrate(): Promise<void> {
   window.opsmaxx?.secrets?.onVaultLinked?.((id, vaultEntryId) =>
     useApp.getState().linkVaultEntries({ [id]: vaultEntryId })
   )
-  {
-    const st = useApp.getState()
-    const unlinked = st.servers.filter((r) => !r.vaultEntryId).map((r) => r.id)
-    const links = unlinked.length ? await window.opsmaxx?.secrets?.vaultLinks?.(unlinked) : undefined
-    if (links && Object.keys(links).length) useApp.getState().linkVaultEntries(links)
-  }
-
-  // Main owns the vault's idle timer, same as the connection pool below.
-  void window.opsmaxx?.vault?.setAutoLock?.(useApp.getState().settings.vaultAutoLockMinutes)
-
   // Main owns the connection pool, so mirror the retention policy into it.
   void window.opsmaxx?.ssh.setPoolIdle(useApp.getState().settings.sshMasterIdleMinutes)
   // Main defaults this ON and only ever hears otherwise from here, so a fresh
@@ -203,9 +193,6 @@ async function hydrate(): Promise<void> {
     }
     if (state.settings.sshMasterIdleMinutes !== prev.settings.sshMasterIdleMinutes) {
       void window.opsmaxx?.ssh.setPoolIdle(state.settings.sshMasterIdleMinutes)
-    }
-    if (state.settings.vaultAutoLockMinutes !== prev.settings.vaultAutoLockMinutes) {
-      void window.opsmaxx?.vault?.setAutoLock?.(state.settings.vaultAutoLockMinutes)
     }
     const serversRefChanged = state.servers !== prev.servers
     const monitorGroupsRefChanged = state.monitorGroups !== prev.monitorGroups

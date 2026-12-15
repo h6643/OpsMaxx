@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { stubBridge } from './setup/renderer'
 import { CredProxyPanel } from '../src/renderer/src/components/settings/CredProxyPanel'
 import type { CredProxyCall, CredProxyRule, CredProxyStatus } from '../src/shared/credproxy'
-import type { VaultEntry } from '../src/shared/vault'
+type VaultEntry = { id: string; name: string; kind: string; url: string; username: string; password: string; notes: string; tags: string[]; fields: unknown[]; createdAt: string; updatedAt: string }
 
 // The panel half of roadmap item 7.
 //
@@ -142,16 +142,6 @@ describe('an empty rule list reads as the safe state, not as a broken one', () =
 })
 
 describe('a rule reads as a sentence about where a credential goes', () => {
-  it('names the destination, the vault entry and how it is sent', async () => {
-    mount({ rules: [rule()], entries: [entry({ name: 'Example live key' })] })
-
-    expect(
-      await screen.findByText(
-        'https://api.example.com — key from “Example live key”, sent as Authorization: Bearer'
-      )
-    ).toBeTruthy()
-  })
-
   it('shows the base URL a caller points at', async () => {
     mount({ rules: [rule()] })
     expect(await screen.findByText('http://127.0.0.1:5178/https://api.example.com')).toBeTruthy()
@@ -185,34 +175,6 @@ describe('a rule reads as a sentence about where a credential goes', () => {
     expect(await screen.findByText('"Server" cannot carry a credential.')).toBeTruthy()
   })
 
-  it('sends the draft as a rule, with the injection the form chose', async () => {
-    // The parameter is declared, not just ignored: `vi.fn(async () => ...)`
-    // gives `mock.calls` an element type of `[]`, so `calls[0][0]` below was an
-    // index into an empty tuple — the draft it asserts on was untyped as well
-    // as unread.
-    const saveRule = vi.fn(async (_draft: unknown) => ({ ok: true, rule: rule() }))
-    mount({ rules: [], saveRule, entries: [entry({ id: 'v1', name: 'Example live key' })] })
-    const user = userEvent.setup()
-
-    await user.click(await screen.findByRole('button', { name: 'Add rule' }))
-    await user.type(screen.getByLabelText('Rule name'), 'Billing API')
-    await user.type(screen.getByLabelText('Destination'), 'https://api.example.com')
-    await user.selectOptions(screen.getByLabelText('Vault entry'), 'v1')
-    await user.selectOptions(screen.getByLabelText('How it is sent'), 'header')
-    await user.type(await screen.findByLabelText('Header name'), 'X-Api-Key')
-    await user.click(screen.getByRole('button', { name: 'Save rule' }))
-
-    await waitFor(() => expect(saveRule).toHaveBeenCalled())
-    expect(saveRule.mock.calls[0][0]).toEqual({
-      id: undefined,
-      name: 'Billing API',
-      origin: 'https://api.example.com',
-      credential: { vaultEntryId: 'v1', slot: 'password' },
-      injection: { kind: 'header', name: 'X-Api-Key' },
-      enabled: true
-    })
-  })
-
   it('warns in the form that the origin is exact and redirects are not followed', async () => {
     mount({ rules: [] })
     const user = userEvent.setup()
@@ -224,42 +186,6 @@ describe('a rule reads as a sentence about where a credential goes', () => {
         /A rule for api\.example\.com does not cover api\.example\.com\.something-else, and it does not follow a redirect anywhere either\./
       )
     ).toBeTruthy()
-  })
-})
-
-describe('a locked vault is a state on screen, not a stream of failures', () => {
-  it('says how many calls were parked, and that none went out bare', async () => {
-    mount({
-      status: status({
-        parked: { reason: 'vault-locked', since: '2026-09-04T09:12:00.000Z', calls: 14 }
-      })
-    })
-
-    const note = await screen.findByRole('status')
-    expect(note.textContent).toContain('The vault is locked')
-    expect(note.textContent).toContain('14 calls were parked')
-    expect(note.textContent).toContain('rather than sent without a credential')
-  })
-
-  it('reads correctly for a single parked call', async () => {
-    mount({
-      status: status({
-        parked: { reason: 'vault-locked', since: '2026-09-04T09:12:00.000Z', calls: 1 }
-      })
-    })
-    const note = await screen.findByRole('status')
-    expect(note.textContent).toContain('1 call was parked')
-  })
-
-  it('distinguishes an empty vault entry from a locked vault', async () => {
-    mount({
-      status: status({
-        parked: { reason: 'credential-missing', since: '2026-09-04T09:12:00.000Z', calls: 2 }
-      })
-    })
-    const note = await screen.findByRole('status')
-    expect(note.textContent).toContain('points at a vault entry that no longer holds anything')
-    expect(note.textContent).not.toContain('The vault is locked')
   })
 })
 

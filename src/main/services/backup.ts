@@ -27,7 +27,6 @@ import { clearHistory as clearHttpHistory } from './httpHistory'
 import { CRED_PROXY_AUDIT_FILE } from './credProxy'
 import { RULES_FILE } from '../../shared/rules'
 import { openTarget, sha256, type BackupTarget, type TargetDeps } from './backupTargets'
-import { vaultEntriesForResolve, vaultStatus } from './vault'
 import {
   backupObjectName,
   backupObjectTime,
@@ -1370,55 +1369,27 @@ export function scheduledPassphrase(
   dest: BackupDestination
 ): { password?: string; skipped?: string; code?: BackupSkipCode } {
   /**
-   * The machine's own keychain, for a destination that asked for it.
+   * The machine's own keychain.
    *
-   * Checked first and returning early, because the vault path below is not a
-   * fallback for it: a destination set to `machine` whose secret has gone
-   * missing must say so, not quietly start using a vault entry the user
-   * detached from it months ago and encrypt a generation nobody can open.
+   * This used to be the first of two sources, and the ordering mattered
+   * because the second was a vault entry: a destination set to `machine`
+   * whose secret had gone missing had to say so rather than quietly start
+   * encrypting a generation nobody could open with a vault entry the user
+   * had detached from it months before. There is only one source now, so the
+   * destination's passphrase comes from here alone, and `passphraseSource`
+   * is no longer read.
    */
-  if (dest.passphraseSource === 'machine') {
-    const stored = getSecret(machinePassphraseId(dest.id))
-    if (!stored) {
-      return {
-        skipped: 'This destination keeps its passphrase on this machine, and none is stored.',
-        code: 'no-passphrase'
-      }
-    }
-    if (stored.length < MIN_PASSPHRASE) {
-      return { skipped: `The stored passphrase is shorter than ${MIN_PASSPHRASE} characters.` }
-    }
-    return { password: stored }
-  }
-
-  if (!dest.passphraseVaultEntryId) {
+  const stored = getSecret(machinePassphraseId(dest.id))
+  if (!stored) {
     return {
-      skipped: 'No vault entry is set to hold the passphrase for unattended runs.',
+      skipped: 'This destination keeps its passphrase on this machine, and none is stored.',
       code: 'no-passphrase'
     }
   }
-  const status = vaultStatus()
-  if (!status.exists) return { skipped: 'The passphrase lives in the vault, and there is no vault on this machine.' }
-  // `vaultEntriesForResolve`, so a scheduled run keeps working while the vault
-  // is merely secured. An unattended backup is the clearest case there is for
-  // the stage existing: the timeout that used to stop it fires precisely
-  // because nobody is at the keyboard, which is when a schedule runs.
-  const entries = vaultEntriesForResolve()
-  // The one skip with a single obvious remedy, and one the user can perform
-  // from wherever they happen to be standing. See the status bar.
-  if (!entries) {
-    return {
-      skipped: 'The passphrase lives in the vault, and the vault is locked.',
-      code: 'vault-locked'
-    }
+  if (stored.length < MIN_PASSPHRASE) {
+    return { skipped: `The stored passphrase is shorter than ${MIN_PASSPHRASE} characters.` }
   }
-  const entry = entries.find((e) => e.id === dest.passphraseVaultEntryId)
-  if (!entry) return { skipped: 'The vault entry holding the passphrase no longer exists.' }
-  if (!entry.password) return { skipped: `Vault entry “${entry.name}” has no secret to use as a passphrase.` }
-  if (entry.password.length < MIN_PASSPHRASE) {
-    return { skipped: `Vault entry “${entry.name}” holds a passphrase shorter than ${MIN_PASSPHRASE} characters.` }
-  }
-  return { password: entry.password }
+  return { password: stored }
 }
 
 export interface TickResult {

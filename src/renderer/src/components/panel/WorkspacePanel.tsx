@@ -15,6 +15,8 @@ import {
   SplitSquareVertical,
   Columns3,
   Search,
+  Pencil,
+  Copy,
   Server as ServerIcon,
   Download,
   Trash2
@@ -33,6 +35,9 @@ import { TerminalView } from '../terminal/TerminalView'
 import { containerTransport, localTransport, sshTransport } from '../../lib/transport'
 import { PaneGrid } from './PaneGrid'
 import { MonitorView } from './MonitorView'
+import { groupKeyOf } from '../../lib/tabGroups'
+import { ContextMenu, type MenuEntry } from '../connections/ContextMenu'
+import { TabKindIcon } from './TabKindIcon'
 import { LOCAL_ID, LOCAL_NAME } from '../../../../shared/execTarget'
 import { rdpSecretId } from '../../../../shared/rdp'
 import { SftpView } from './SftpView'
@@ -57,6 +62,35 @@ function TabPane({
   active: boolean
 }): React.JSX.Element {
   const t = useT()
+  const closedShell = useApp((s) => s.closedShells[tab.id] === true)
+  const newSession = useApp((s) => s.newSession)
+  const openLocalById = useApp((s) => s.openLocalById)
+
+  /**
+   * The shell was closed and its files are what kept the tab: there is nothing
+   * to connect. This shows only when no buffer is in front (the editor renders
+   * instead otherwise), so it offers the way back rather than pretending to be
+   * a terminal.
+   */
+  if (closedShell) {
+    return (
+      <EmptyState
+        icon={<TerminalIcon size={26} />}
+        title={t('panel.pane.shellClosedTitle')}
+        message={t('panel.pane.shellClosedMessage')}
+        action={
+          <button
+            className="btn primary"
+            onClick={() =>
+              tab.kind === 'local' ? openLocalById(tab.shellId, tab.cwd) : newSession(tab.serverId)
+            }
+          >
+            {t('panel.tabs.reopenTerminal')}
+          </button>
+        }
+      />
+    )
+  }
 
   if (tab.kind === 'local') {
     return (
@@ -352,6 +386,7 @@ export function WorkspacePanel(): React.JSX.Element {
   const panes = useApp((s) => s.panes)
   const editorTabs = useApp((s) => s.editorTabs)
   const activeEditorId = useApp((s) => s.activeEditorId)
+  const closedShells = useApp((s) => s.closedShells)
   const setActiveEditor = useApp((s) => s.setActiveEditor)
   const closeEditorTab = useApp((s) => s.closeEditorTab)
   const toggleSplit = useApp((s) => s.toggleSplit)
@@ -365,20 +400,78 @@ export function WorkspacePanel(): React.JSX.Element {
 
   const server = active?.kind === 'ssh' ? servers.find((s) => s.id === active.serverId) : undefined
   const filesOnly = server?.sftpOnly === true
-  // Editors belong to their session, so only this tab's files are offered here.
-  // The active editor is shown only when it belongs to the active tab — a tab
-  // switch must never put another session's buffer over this one's shell.
-  const tabEditors = active ? editorTabs.filter((e) => e.tabId === active.id) : []
-  const activeEditor = tabEditors.find((e) => e.id === activeEditorId) ?? null
+  // Editors belong to the SESSION, not to one of its terminals: the Files
+  // sidebar serves every shell on the server, so a file opened from one of
+  // them is offered from all of them. The strip used to show them only on the
+  // tab that opened the file, so clicking a sibling terminal made the files
+  // vanish. A buffer still never crosses sessions: switching to another
+  // server's terminal must not put this one's files over its shell.
+  const sessionTabIds = new Set(
+    active
+      ? tabs
+          .filter((t) => t.workspaceId === active.workspaceId && groupKeyOf(t) === groupKeyOf(active))
+          .map((t) => t.id)
+      : []
+  )
+  const tabEditors = active ? editorTabs.filter((e) => sessionTabIds.has(e.tabId)) : []
+  /**
+   * A tab whose shell was closed shows the buffer it was kept for.
+   *
+   * `activeEditorId` is workspace-wide; after switching to a documents tab it
+   * can name an editor of a different tab, and falling back keeps the reason
+   * the tab exists on screen instead of an empty "shell closed" card. The
+   * fallback stays on this tab's own buffers: a documents-only tab is kept
+   * for ITS files, not for a sibling terminal's.
+   */
+  const ownEditors = active ? tabEditors.filter((e) => e.tabId === active.id) : []
+  const activeEditor =
+    tabEditors.find((e) => e.id === activeEditorId) ??
+    (active && closedShells[active.id] ? (ownEditors[ownEditors.length - 1] ?? null) : null)
+  const duplicateTab = useApp((s) => s.duplicateTab)
+  const renameTab = useApp((s) => s.renameTab)
+
+  /**
+   * Every live session on the target in front.
+   *
+   * This is the list the title bar's entry stands for: the strip names the
+   * server, this names the shells open on it. Sessions of one target can sit
+   * apart in `tabs` (one was opened after another server was), so this filters
+   * rather than slicing. Tabs whose shell has been closed are not terminals any
+   * more — their files are listed beside this strip, not in it.
+   */
+  const groupSessions = active
+    ? tabs.filter(
+        (t) =>
+          t.workspaceId === active.workspaceId &&
+          groupKeyOf(t) === groupKeyOf(active) &&
+          !closedShells[t.id]
+      )
+    : []
+
+  /** Inline rename of a terminal tab, same rules as the title bar's. */
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
+  const commitRename = (): void => {
+    if (!renaming) return
+    renameTab(renaming.id, renaming.text)
+    setRenaming(null)
+  }
+  const [sessionMenu, setSessionMenu] = useState<{ x: number; y: number; id: string } | null>(null)
 
   // A tab restored on `files` from before the side column existed is moved
   // back to the terminal; the files column is always present now. A files-only
-  // account keeps the main Files view: it has no terminal to put beside it.
+  // account keeps the main Files view: it has no terminal to put beside it, and
+  // neither has a tab whose shell was closed and kept for its documents.
   useEffect(() => {
-    if (active && active.kind !== 'rdp' && !filesOnly && active.view === 'files') {
+    if (
+      active &&
+      active.kind !== 'rdp' &&
+      !filesOnly &&
+      !closedShells[active.id] &&
+      active.view === 'files'
+    ) {
       setTabView(active.id, 'terminal')
     }
-  }, [active?.id, active?.kind, active?.view, filesOnly, setTabView])
+  }, [active?.id, active?.kind, active?.view, filesOnly, closedShells, setTabView])
 
   const threePane =
     !!active &&
@@ -419,6 +512,38 @@ export function WorkspacePanel(): React.JSX.Element {
     else if (active?.kind === 'local') openLocalById(active.shellId, active.cwd)
     else setModal('add-server')
   }
+
+  /**
+   * A terminal tab's menu: the per-session actions that used to live on the
+   * title bar's entry. They stay on the session because that is what they act
+   * on — renaming a shell must not rename the host it connects to.
+   */
+  const sessionMenuEntries = (id: string): MenuEntry[] => [
+    {
+      label: tr('panel.tabMenu.rename'),
+      icon: <Pencil size={14} />,
+      onClick: () => {
+        const t = groupSessions.find((x) => x.id === id)
+        if (t) setRenaming({ id: t.id, text: t.title })
+      }
+    },
+    {
+      label: tr('panel.tabMenu.duplicate'),
+      icon: <Copy size={14} />,
+      onClick: () => duplicateTab(id)
+    },
+    { separator: true, label: '' },
+    { label: tr('common.close'), icon: <X size={14} />, onClick: () => closeTab(id) },
+    {
+      label: tr('panel.tabMenu.closeOthersHere'),
+      icon: <X size={14} />,
+      disabled: groupSessions.length < 2,
+      onClick: () => {
+        for (const t of groupSessions) if (t.id !== id) closeTab(t.id)
+        setActiveTab(id)
+      }
+    }
+  ]
 
   return (
     <div className="main">
@@ -468,37 +593,68 @@ export function WorkspacePanel(): React.JSX.Element {
         </button>
       ))}
       <div className="terminal-column">
-        {/* The tab strip keeps the status dot and close affordance; the readable
-            address lives directly above the terminal it belongs to. */}
         {active && (active.kind === 'local' || server) && (
-          <div className="terminal-target" title={active.title}>
-            {/* A tab for the session itself, so the strip-like control lives
-                right above the terminal it names. The + repeats the current
-                session; the × closes it. */}
-            <button
-              className={clsx('terminal-tab', !activeEditor && 'active')}
-              onClick={() => {
-                setActiveTab(active.id)
-                setActiveEditor(null)
-              }}
-              title={active.title}
-            >
-              <TerminalIcon size={13} />
-              <span>{tr('panel.view.terminal')}</span>
-              <span
-                className="close"
-                role="presentation"
-                aria-hidden
-                onClick={(e) => {
-                  e.stopPropagation()
-                  closeTab(active.id)
-                }}
-              >
-                <X size={13} />
-              </span>
-            </button>
-            {/* Files opened from the Files pane sit beside the shell tab. They
-                replace the terminal in the body only while one is active. */}
+          <div className="terminal-target">
+            {/* The terminals of the session in front: this server's own strip.
+                The title bar names the server; which shell on it is listed
+                here, so a second terminal is a second button rather than a
+                second server tab. */}
+            <div className="terminal-tabs">
+              {groupSessions.map((t) => (
+                <button
+                  key={t.id}
+                  className={clsx('terminal-tab', t.id === active.id && !activeEditor && 'active')}
+                  onClick={() => {
+                    setActiveTab(t.id)
+                    setActiveEditor(null)
+                  }}
+                  onDoubleClick={() => setRenaming({ id: t.id, text: t.title })}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setSessionMenu({ x: e.clientX, y: e.clientY, id: t.id })
+                  }}
+                  title={t.title}
+                >
+                  <TabKindIcon tab={t} />
+                  {renaming?.id === t.id ? (
+                    <input
+                      className="tab-rename"
+                      aria-label={tr('panel.tabs.renameLabel', { title: t.title })}
+                      value={renaming.text}
+                      autoFocus
+                      onChange={(e) => setRenaming({ id: t.id, text: e.target.value })}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      // Committing on blur is what makes clicking away mean
+                      // "keep it", the same as the title bar's inline rename.
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        e.stopPropagation()
+                        if (e.key === 'Enter') commitRename()
+                        else if (e.key === 'Escape') setRenaming(null)
+                      }}
+                    />
+                  ) : (
+                    <span>{t.title}</span>
+                  )}
+                  <span
+                    className="close"
+                    role="presentation"
+                    aria-hidden
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      closeTab(t.id)
+                    }}
+                  >
+                    <X size={13} />
+                  </span>
+                </button>
+              ))}
+            </div>
+            {/* Files opened from the Files pane sit beside the shell tabs —
+                the session's, whichever terminal opened them. One in front
+                covers the terminal in the body without unmounting it. */}
             {tabEditors.map((ed) => (
               <button
                 key={ed.id}
@@ -522,9 +678,17 @@ export function WorkspacePanel(): React.JSX.Element {
                 </span>
               </button>
             ))}
-            <button className="terminal-tab-new" title={tr('panel.tabs.newSession')} onClick={addTab}>
-              <Plus size={15} />
-            </button>
+            {/* Only where a second terminal exists: a files-only account has no
+                shell, and a desktop has nothing to open beside itself. */}
+            {active.kind !== 'rdp' && !filesOnly && (
+              <button
+                className="terminal-tab-new"
+                title={tr('panel.tabs.newSession')}
+                onClick={addTab}
+              >
+                <Plus size={15} />
+              </button>
+            )}
             {filesOnly && (
               <div className="segment">
                 <button className="seg-btn active">
@@ -533,7 +697,9 @@ export function WorkspacePanel(): React.JSX.Element {
               </div>
             )}
             <span className="spacer" />
-            {active.view === 'terminal' && (
+            {/* Nothing to find or split in a tab whose shell was closed and
+                kept for its files; its browsers and editors do not use these. */}
+            {active.view === 'terminal' && !closedShells[active.id] && (
               <div className="row" style={{ gap: 2 }}>
                 <button
                   className="icon-btn"
@@ -582,18 +748,26 @@ export function WorkspacePanel(): React.JSX.Element {
               className="tab-pane"
               style={{ display: t.id === activeTabId ? 'flex' : 'none' }}
             >
-              {t.id === activeTabId && activeEditor ? (
-                <EditorView editor={activeEditor} />
-              ) : (
+              {/* The shell stays mounted while a file is in front of it: the
+                  editor COVERS the terminal rather than replacing it, so
+                  coming back finds the same session — the running command,
+                  the scrollback — instead of a fresh dial. Replacing it is
+                  what used to `close()` the very shell the file opened over,
+                  so "switch back to the terminal" reconnected. */}
+              <div
+                className="tab-fill"
+                style={t.id === activeTabId && activeEditor ? { display: 'none' } : undefined}
+              >
                 <TabPane
                   tab={t}
                   server={
                     t.kind === 'local' ? undefined : servers.find((s) => s.id === t.serverId)
                   }
                   tp={panes[t.id]}
-                  active={t.id === activeTabId}
+                  active={t.id === activeTabId && !activeEditor}
                 />
-              )}
+              </div>
+              {t.id === activeTabId && activeEditor && <EditorView editor={activeEditor} />}
             </div>
           ))}
         </div>
@@ -639,6 +813,15 @@ export function WorkspacePanel(): React.JSX.Element {
         </button>
       ))}
       </div>
+      {sessionMenu && (
+        <ContextMenu
+          x={sessionMenu.x}
+          y={sessionMenu.y}
+          entries={sessionMenuEntries(sessionMenu.id)}
+          ariaLabel={groupSessions.find((t) => t.id === sessionMenu.id)?.title}
+          onClose={() => setSessionMenu(null)}
+        />
+      )}
     </div>
   )
 }

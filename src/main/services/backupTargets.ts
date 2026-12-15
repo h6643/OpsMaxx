@@ -3,8 +3,7 @@ import { readFile, writeFile, readdir, stat, unlink, rename, mkdir } from 'node:
 import { join } from 'node:path'
 import type { SFTPWrapper } from 'ssh2'
 import { acquire, release, type PooledConnection } from './ssh'
-import { resolveChainSecrets, resolveDbSecrets, VaultLockedError } from './credentialResolver'
-import { vaultEntriesForResolve, vaultStatus } from './vault'
+import { resolveChainSecrets, resolveDbSecrets } from './credentialResolver'
 import { loadData } from './store'
 import { LocalizedError } from '../../shared/i18n'
 import type {
@@ -19,7 +18,6 @@ import type {
 } from '../../shared/backup'
 import { s3PrefixProblem } from '../../shared/backup'
 import type { SshAuth, SshHop } from '../../shared/ssh'
-import type { VaultEntry } from '../../shared/vault'
 
 // Where a backup lands, expressed as the four operations retention and
 // restore-from-remote need: put it, read it back, list what is there, remove
@@ -586,35 +584,25 @@ export function s3TargetFrom(
 }
 
 /**
- * The access key and secret for an S3 destination, out of the vault.
+ * The access key and secret for an S3 destination.
  *
- * Not out of the settings blob, and this is the whole reason the destination
- * stores an id: the settings blob is inside every bundle uploaded to this
- * bucket, so a secret access key kept there would be sitting in the bucket it
- * unlocks, in every generation, for as long as retention keeps them.
+ * There is none to return any more.
+ *
+ * This used to read them out of a vault entry, and it kept the id rather than
+ * the key for a reason that still holds: the settings blob is inside every
+ * bundle uploaded to this bucket, so a secret access key held there would sit
+ * in the bucket it unlocks, in every generation, for as long as retention
+ * keeps them. The vault is gone, so there is no place left that is both
+ * "not inside the bundle" and "not a plaintext file the operator would have
+ * to explain".
+ *
+ * It refuses rather than returning an empty pair, because an empty pair would
+ * be reported by the S3 driver as "access denied" — the exact reading of "this
+ * destination cannot work at all".
  */
 export function s3Credentials(dest: S3BackupDestination): S3Credentials {
-  const status = vaultStatus()
-  if (!status.exists) {
-    throw new LocalizedError('main.backupTargets.noVault')
-  }
-  // A `VaultLockedError`, not a plain one. This threw a bare Error, which
-  // carries no marker, so `isVaultLocked` in the renderer could not recognise
-  // it and the S3 destination row showed a sentence naming a locked vault with
-  // no way to unlock it — the one thing tests/vaultLockedOffersUnlock.test.ts
-  // exists to forbid. BackupDestinations.tsx already imports the button.
-  const entries = vaultEntriesForResolve()
-  if (!entries) {
-    throw new VaultLockedError('this backup destination authenticates with a vault credential')
-  }
-  const entry: VaultEntry | undefined = entries.find((e) => e.id === dest.vaultEntryId)
-  if (!entry) {
-    throw new LocalizedError('main.backupTargets.vaultEntryGone')
-  }
-  if (!entry.username || !entry.password) {
-    throw new LocalizedError('main.backupTargets.vaultEntryShape', { name: entry.name })
-  }
-  return { accessKeyId: entry.username, secretAccessKey: entry.password }
+  void dest
+  throw new LocalizedError('main.backupTargets.noS3Credential')
 }
 
 // ---------------------------------------------------------------------------

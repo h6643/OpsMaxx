@@ -141,7 +141,6 @@ import { HostFactsReader } from './hostFacts'
 import type { FactSourceId, HostFacts } from '../../shared/hostFacts'
 import { FACT_STATUS_HELP, SECURITY_COUNT_SUPPORT, factSource } from '../../shared/hostFacts'
 import { AI_CAPABILITIES, CONDITIONAL_ASK, SESSION_MODES, sessionModeLabel, sessionModeOf } from '../../shared/mcp'
-import { VAULT_LOCKED } from '../../shared/vault'
 import { nameKey } from '../../shared/workspace'
 import type {
   AccessGroup,
@@ -157,25 +156,9 @@ function text(s: string): CallToolResult {
   return { content: [{ type: 'text', text: s }] }
 }
 
-/**
- * A tool error, with the locked-vault marker taken off and translated.
- *
- * `VAULT_LOCKED` is an internal token addressed at a RENDERER, which recognises
- * it and attaches an unlock button. An agent has neither: it cannot press the
- * button, it cannot see the dialog, and it has no path to the master password —
- * deliberately, and that is not changing. So the marker reached the model as a
- * literal `OPSMAXX_VAULT_LOCKED:` prefix on an error it could do nothing with,
- * which is how a model ends up inventing a way to "unlock" something.
- *
- * What it can do is tell the operator, so that is what the text now says.
- */
+/** A tool error, passed to the model as text. */
 function errorText(s: string): CallToolResult {
-  const vaultShut = s.includes(VAULT_LOCKED)
-  const text = vaultShut
-    ? `${s.replaceAll(new RegExp(`${VAULT_LOCKED}:?\\s*`, 'g'), '')} ` +
-      'Ask the person running OpsMaxx to unlock the vault; there is no way to do it from here.'
-    : s
-  return { content: [{ type: 'text', text }], isError: true }
+  return { content: [{ type: 'text', text: s }], isError: true }
 }
 
 // Creating a session in OpsMaxx does not reconfigure the client: the token
@@ -4526,7 +4509,10 @@ function normaliseCloudTarget(raw: unknown): CloudTarget | { error: string } {
             'Authentication method, default "agent" (use the running SSH agent, no credential stored). ' +
               '"certificate" is a private key plus the OpenSSH certificate a CA signed for it.'
           ),
-        password: z.string().optional().describe('Password, when auth is "password"'),
+        password: z
+          .string()
+          .optional()
+          .describe('Password, when auth is "password". Omit it to sign in with an empty password.'),
         keyPath: z
           .string()
           .optional()
@@ -4620,9 +4606,10 @@ function normaliseCloudTarget(raw: unknown): CloudTarget | { error: string } {
           'A cloud server needs no credential here: the provider issues a short-lived one at connect time.'
         )
       }
-      if (!cloud && method === 'password' && !args.password) {
-        return errorText('auth "password" requires a password.')
-      }
+      // auth "password" takes no password: an empty one is a real login, on a
+      // server set to permit empty passwords, and it is what the connection
+      // sends (services/ssh.ts, authFor). A key or certificate, by contrast,
+      // names material that has to exist.
       if (!cloud && (method === 'key' || method === 'certificate') && !args.keyPath)
         return errorText(`auth "${method}" requires keyPath.`)
       if (args.certificatePath && method !== 'certificate')
@@ -4872,7 +4859,10 @@ function normaliseCloudTarget(raw: unknown): CloudTarget | { error: string } {
       if (args.os !== undefined) patch.os = args.os
 
       if (args.auth !== undefined) {
-        if (args.auth === 'password' && !args.password) return errorText('auth "password" requires a password.')
+        // "password" needs no password: with none sent here the connection
+        // signs in with the empty one, which is a real login on a server set
+        // to permit empty passwords. Nothing is written, so whatever was
+        // stored before stands either way.
         if ((args.auth === 'key' || args.auth === 'certificate') && !args.keyPath)
           return errorText(`auth "${args.auth}" requires keyPath.`)
         patch.auth = args.auth

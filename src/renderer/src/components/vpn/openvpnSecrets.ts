@@ -1,5 +1,5 @@
 import type { OpenVpnSpec } from '../../../../shared/vpn'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 
 /** What a person typed. A blank field means "leave what is stored alone". */
 export interface TypedOpenVpnSecrets {
@@ -29,11 +29,9 @@ export async function storeOpenVpnSecrets(
   name: string,
   workspaceId: string,
   spec: OpenVpnSpec,
-  typed: TypedOpenVpnSecrets,
-  unlockReason: string
+  typed: TypedOpenVpnSecrets
 ): Promise<{ ok: true; spec: OpenVpnSpec } | { ok: false; error?: string }> {
-  const res = await withVaultUnlock(unlockReason, () =>
-    Promise.resolve(
+  const res = await Promise.resolve(
       window.opsmaxx?.vpn.openvpnCredentials({
         profileName: name,
         workspaceId,
@@ -48,7 +46,6 @@ export async function storeOpenVpnSecrets(
         replaces: openVpnSecretEntries(spec)
       })
     )
-  )
   if (!res?.ok) return { ok: false, error: res?.error }
   return {
     ok: true,

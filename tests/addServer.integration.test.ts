@@ -206,7 +206,6 @@ describe('add_server', () => {
     setAssignment({ level: 'workspace', workspaceId: 'ws-prod' }, 'grp-read-write')
     const c = await clientFor('grp-read-write')
     try {
-      expect(await call(c, { name: 'No Cred', host: '10.0.0.9', auth: 'password' })).toContain('requires a password')
       expect(await call(c, { name: 'No Cred', host: '10.0.0.9', auth: 'key' })).toContain('requires keyPath')
       expect(await call(c, { name: 'No Cred', host: '10.0.0.9', auth: 'certificate' })).toContain('requires keyPath')
       // A certificate path on a method that never reads one would be stored
@@ -216,6 +215,27 @@ describe('add_server', () => {
       ).toContain('only applies to auth "certificate"')
       expect(received).toHaveLength(0)
     } finally {
+      await c.close()
+    }
+  })
+
+  // auth "password" is NOT refused without one. A server set to permit empty
+  // passwords signs in with an empty password, and the connection sends it
+  // instead of withholding password authentication (services/ssh.ts, authFor).
+  // Nothing is stored, because there is nothing to store.
+  it('adds a password server with no password, which signs in with an empty one', async () => {
+    setAssignment({ level: 'workspace', workspaceId: 'ws-prod' }, 'grp-read-write')
+    const stop = autoRespond('approved')
+    const c = await clientFor('grp-read-write')
+    try {
+      expect(await call(c, { name: 'Empty Pass', host: '10.0.0.10', auth: 'password' })).toContain(
+        'Added "Empty Pass"'
+      )
+      expect(received).toHaveLength(1)
+      expect(received[0]).toMatchObject({ name: 'Empty Pass', auth: 'password' })
+      expect(received[0]?.password).toBeUndefined()
+    } finally {
+      stop()
       await c.close()
     }
   })

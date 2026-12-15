@@ -28,6 +28,13 @@ export default defineConfig({
   },
   renderer: {
     root: resolve('src/renderer'),
+    // Bind the dev server to IPv4 explicitly. Vite's default host is the name
+    // `localhost`, which Node resolves with ::1 first; the server then listens
+    // on IPv6 only, while Chromium's resolver opens 127.0.0.1 — the window gets
+    // ERR_CONNECTION_REFUSED and shows nothing but `backgroundColor` (a black
+    // page) even though the log says the server is up. Naming the address
+    // removes the name resolution from the path entirely.
+    server: { host: '127.0.0.1' },
     resolve: {
       alias: { '@': resolve('src/renderer/src') },
       // Ensure a single React instance so hooks resolve (avoids the

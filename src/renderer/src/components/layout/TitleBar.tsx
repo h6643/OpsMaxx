@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Search, Minus, Square, Copy, X, Settings } from 'lucide-react'
 import { useApp } from '../../store/app'
-import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { SessionTabStrip } from '../panel/SessionTabStrip'
 import { useShortcutHint } from '../../hooks/useShortcutHint'
 import { bridgeOn } from '../../lib/bridge'
@@ -64,12 +63,10 @@ export function TitleBar(): React.JSX.Element {
         </button>
       </nav>
 
-      <WorkspaceSwitcher />
-
-      {/* Open sessions, beside the workspace switcher: every terminal you have
-          is one click away from anywhere in the app. The strip owns its own
-          mount condition, so a workspace with nothing open leaves no gap here
-          and the search box keeps its place. */}
+      {/* Open sessions, where the workspace switcher used to be: every terminal
+          you have is one click away from anywhere in the app. The strip owns its
+          own mount condition, so a workspace with nothing open leaves no gap
+          here and the search box keeps its place. */}
       <SessionTabStrip />
 
       <div className="titlebar-search">

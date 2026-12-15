@@ -3,9 +3,8 @@ import { generateKeyPairSync } from 'node:crypto'
 import { utils as sshUtils } from 'ssh2'
 import { AGENT, EXTENSION, SIGN_FLAGS, DEFAULT_SSH_AGENT_SETTINGS } from '../src/shared/sshAgentHost'
 import { MessageStream, ProtocolError, Reader, Writer, frame } from '../src/main/services/sshAgent/protocol'
-import { fingerprintOf, handleMessage, loadKeys } from '../src/main/services/sshAgent/agent'
+import { fingerprintOf, handleMessage, loadKeys, type AgentKeySource } from '../src/main/services/sshAgent/agent'
 import { DefaultSigningPolicy, REFUSE_ALL } from '../src/main/services/sshAgent/policy'
-import type { VaultEntry } from '../src/shared/vault'
 
 /**
  * The agent OpsMaxx serves.
@@ -41,22 +40,20 @@ function rsaKey(name: string): string {
   return privateKey
 }
 
-function keyEntry(name = 'Production key'): VaultEntry {
+function keyEntry(name = 'Production key'): AgentKeySource {
   return {
     id: 'v-' + name.replace(/\W/g, ''),
     name,
     kind: 'sshkey',
-    url: '',
-    username: 'root',
     password: '',
     privateKey: rsaKey(name)
-  } as VaultEntry
+  }
 }
 
-function entries(): VaultEntry[] {
+function entries(): AgentKeySource[] {
   return [
     keyEntry('Production key'),
-    { id: 'v-login', name: 'A login', kind: 'login', url: '', username: 'u', password: 'p' } as VaultEntry
+    { id: 'v-login', name: 'A login', kind: 'login', privateKey: '' }
   ]
 }
 
@@ -88,7 +85,7 @@ describe('what the agent offers', () => {
   })
 
   it('offers an unparseable key to the UI with its reason, but not on the wire', async () => {
-    const broken = { ...keyEntry('Broken key'), privateKey: 'not a key at all' } as VaultEntry
+    const broken = { ...keyEntry('Broken key'), privateKey: 'not a key at all' } as AgentKeySource
     const loaded = loadKeys([broken])
     // A key that silently vanishes from `ssh-add -l` is a support ticket; one
     // that appears with "the passphrase does not open this key" is fixed in

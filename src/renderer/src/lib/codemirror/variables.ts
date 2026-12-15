@@ -12,8 +12,6 @@ import {
   type ViewUpdate
 } from '@codemirror/view'
 import type { VariableScope, VariableScopeChain } from '../../../../shared/apiVariables'
-import { parseVaultReference } from '../../../../shared/apiSecrets'
-import { useVault } from '../../store/vault'
 import type { MessageKey } from '../../../../shared/i18n'
 import { t } from '../i18n'
 
@@ -123,19 +121,7 @@ export function variableCardDom(chain: VariableScopeChain, name: string): HTMLEl
     )
     return card
   }
-  const ref = parseVaultReference(hit.value)
-  if (ref) {
-    const entry = useVault.getState().entries.find((e) => e.id === ref.entryId)
-    const label = entry
-      ? entry.name
-      : useVault.getState().unlocked
-        ? t('lib.variables.vaultEntryGone')
-        : t('lib.variables.vaultEntryLocked')
-    const shown = ref.field === 'username' ? t('lib.variables.vaultUsername', { label }) : label
-    card.append(el('div', 'hc-var-card-value', `🔒 ${shown}`))
-  } else {
-    card.append(el('div', 'hc-var-card-value', hit.value === '' ? t('lib.variables.empty') : hit.value))
-  }
+  card.append(el('div', 'hc-var-card-value', hit.value === '' ? t('lib.variables.empty') : hit.value))
   const from = t(FROM_TEXT[hit.scope], { layer: hit.layer })
   card.append(
     el(

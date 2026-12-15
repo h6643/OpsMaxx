@@ -2,20 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil, RotateCw, Terminal as TerminalIcon, X } from 'lucide-react'
 import { RECOVERY_BUDGET_MS, type RecoveryState } from '../../hooks/useSessionRecovery'
 import { credentialNote, type CredentialShape } from '../../../../shared/credentialShape'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import { TerminalSearch } from './TerminalSearch'
 import { ImagePasteConfirm, PasteConfirm, useTerminalPasteRequest } from './PasteConfirm'
 import { EmptyState } from '../common/EmptyState'
 import { useApp } from '../../store/app'
-import {
-  brandBanner,
-  createTerm,
-  observeSize,
-  setupTerminalUX,
-  useTerminalSession
-} from '../../hooks/useTerminalSession'
+import { brandBanner, createTerm, observeSize, setupTerminalUX, useTerminalSession } from '../../hooks/useTerminalSession'
 import { adviseOnError, classifyConnectionError } from '../../lib/connectionError'
 import { clsx } from '../../lib/format'
+import { groupKeyOf } from '../../lib/tabGroups'
 import { t as tr, useT } from '../../lib/i18n'
 import type { TerminalTransport } from '../../lib/transport'
 import type { ClipboardImage } from '../../../../shared/ssh'
@@ -299,13 +293,7 @@ function DeadSession({
             were trying to do can then happen. */}
         {credential?.kind === 'vault' && credential.vaultLocked === true && (
           <div className="td-actions">
-            <UnlockVaultButton
-              className="btn primary"
-              reason={t('terminal.dead.vaultReason', { name: transport.subtitle })}
-              onUnlocked={onReconnect}
-              label={t('terminal.dead.unlockAndReconnect')}
-            />
-          </div>
+            </div>
         )}
 
         <div className="td-actions">
@@ -376,6 +364,7 @@ function RealTerminal({
   onClose?: () => void
   closeLabel?: string
 }): React.JSX.Element {
+  const t = useT()
   const hostRef = useRef<HTMLDivElement>(null)
   const zoom = useApp((s) => s.zoomTerminal)
   const [finding, setFinding] = useState(false)
@@ -418,16 +407,24 @@ function RealTerminal({
 
   const [pendingImage, setPendingImage] = useState<ClipboardImage | null>(null)
 
-  const { termRef, searchRef, dead, reconnect, recovery, cancelRecovery, pasteImage } =
-    useTerminalSession(
-      transport,
-      hostRef,
-      () => setFinding(true),
-      (text, lines) => setPending({ text, lines }),
-      tabId,
-      dormant,
-      setPendingImage
-    )
+  const {
+    termRef,
+    searchRef,
+    dead,
+    reconnect,
+    recovery,
+    cancelRecovery,
+    pasteImage,
+    hint
+  } = useTerminalSession(
+    transport,
+    hostRef,
+    () => setFinding(true),
+    (text, lines) => setPending({ text, lines }),
+    tabId,
+    dormant,
+    setPendingImage
+  )
 
   // A saved job template run "in this terminal". It goes through the same
   // confirmation a multi-line paste does, and it asks even for one line: the
@@ -466,8 +463,27 @@ function RealTerminal({
     const [holdingTabId, tp] = holder
     return holdingTabId === s.activeTabId && tp.activePaneId === tabId
   })
+  // A file tab in front of this pane: the editor covers the terminal, which
+  // is hidden, not unmounted. When the file goes away nothing else would hand
+  // the keyboard back — this effect is the one that does, the same way a tab
+  // switch does. Mirrors the strip in WorkspacePanel: the covering editor is
+  // one of the session's, not just this tab's.
+  const coveredByEditor = useApp((s) => {
+    if (!tabId || s.activeEditorId === null) return false
+    const holder = Object.entries(s.panes).find(([, p]) => p.panes.some((x) => x.id === tabId))
+    if (!holder) return false
+    const [holdingTabId, tp] = holder
+    if (holdingTabId !== s.activeTabId || tp.activePaneId !== tabId) return false
+    const tab = s.tabs.find((t) => t.id === holdingTabId)
+    const editor = s.editorTabs.find((e) => e.id === s.activeEditorId)
+    if (!tab || !editor) return false
+    const owner = s.tabs.find((t) => t.id === editor.tabId)
+    return (
+      !!owner && owner.workspaceId === tab.workspaceId && groupKeyOf(owner) === groupKeyOf(tab)
+    )
+  })
   useEffect(() => {
-    if (!isActivePane || dead) return
+    if (!isActivePane || dead || coveredByEditor) return
     const host = hostRef.current
     if (!host) return
 
@@ -500,7 +516,7 @@ function RealTerminal({
       cancelAnimationFrame(id)
       io.disconnect()
     }
-  }, [isActivePane, dead, termRef, hostRef])
+  }, [isActivePane, dead, coveredByEditor, termRef, hostRef])
 
   /**
    * A shell that exited cleanly closes what held it.
@@ -601,6 +617,17 @@ function RealTerminal({
       }}
     >
       <div className="xterm-host" ref={hostRef} />
+      {/* The offer, at the end of the line it applies to. Right-aligned so it
+          does not sit on top of the prompt, and transparent to the mouse: the
+          keys are the whole interface, and a click meant for the terminal must
+          reach it. */}
+      {hint && !dead && (
+        <div className="term-hint" aria-hidden>
+          <span className="term-hint-key">{t('terminal.hint.accept')}</span>
+          <span className="term-hint-cmd">{hint}</span>
+          <span className="term-hint-key">{t('terminal.hint.dismiss')}</span>
+        </div>
+      )}
       {dead && (
         <DeadSession
           dead={dead}

@@ -1,4 +1,4 @@
-import { Server, KeyRound, Settings, Bug } from 'lucide-react'
+import { Server, Settings, Bug } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { clsx } from '../../lib/format'
 import { reportBug } from '../../lib/reportBug'
@@ -29,7 +29,6 @@ export const ACTIVITY_ITEMS: {
   railKey?: MessageKey
 }[] = [
   { id: 'connection-center', icon: <Server size={20} />, labelKey: 'layout.activity.connectionCenter', railKey: 'layout.activity.connectionsRail' },
-  { id: 'vault', icon: <KeyRound size={20} />, labelKey: 'layout.activity.vault' },
 ]
 
 /**

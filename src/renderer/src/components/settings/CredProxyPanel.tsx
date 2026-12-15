@@ -3,16 +3,7 @@ import { clsx } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
 import type { MessageKey } from '../../../../shared/i18n'
-import {
-  CRED_PROXY_LOOPBACK_NOTE_KEY,
-  CRED_PROXY_TOKEN_HEADER,
-  CRED_PROXY_TOKEN_NOTE_KEY,
-  CRED_PROXY_TOKEN_STATE_NOTE,
-  credProxyTokenState,
-  type CredProxyToken,
-  credProxyBaseUrl,
-  describeInjection
-} from '../../../../shared/credproxy'
+import { CRED_PROXY_LOOPBACK_NOTE_KEY, CRED_PROXY_TOKEN_HEADER, CRED_PROXY_TOKEN_NOTE_KEY, CRED_PROXY_TOKEN_STATE_NOTE, credProxyTokenState, type CredProxyToken, credProxyBaseUrl, describeInjection } from '../../../../shared/credproxy'
 import type {
   CredProxyCall,
   CredProxyInjectionKind,
@@ -20,8 +11,6 @@ import type {
   CredProxySlot,
   CredProxyStatus
 } from '../../../../shared/credproxy'
-import type { VaultEntry } from '../../../../shared/vault'
-import { UnlockVaultButton } from '../common/UnlockVaultButton'
 import { Switch } from '../common/Switch'
 
 // The API credential proxy — roadmap item 7, settings half.
@@ -106,7 +95,7 @@ export function CredProxyPanel(): React.JSX.Element {
   // are coming, which is a definite answer rather than a pending one.
   const [unavailable, setUnavailable] = useState(false)
   const [calls, setCalls] = useState<CredProxyCall[]>([])
-  const [entries, setEntries] = useState<VaultEntry[]>([])
+  const entries: { id: string; name: string }[] = []
   // `null` until read, like every other list in this app that says an absence.
   const [tokens, setTokens] = useState<CredProxyToken[] | null>(null)
   const [newTokenName, setNewTokenName] = useState('')
@@ -186,15 +175,6 @@ export function CredProxyPanel(): React.JSX.Element {
     void refresh()
     void loadTokens()
   }, [refresh, loadTokens])
-
-  // The vault list is read only to name entries in the picker. Its VALUES are
-  // never used here — a rule stores an entry id, and main reads the credential
-  // at request time.
-  useEffect(() => {
-    void window.opsmaxx?.vault?.list().then((res) => {
-      if (res?.ok && res.entries) setEntries(res.entries)
-    })
-  }, [])
 
   // Polled while the pane is open. Calls happen on the proxy's own path, which
   // has nothing to tell a settings screen, and they move on the order of a
@@ -306,8 +286,7 @@ export function CredProxyPanel(): React.JSX.Element {
                     count: status.parked.calls,
                     time: new Date(status.parked.since).toLocaleTimeString()
                   })}{' '}
-                  <UnlockVaultButton reason={t('settings.credProxy.parked.unlockReason')} />
-                </>
+                  </>
               )
             : t('settings.credProxy.parked.entryEmpty', {
                 count: status.parked.calls,

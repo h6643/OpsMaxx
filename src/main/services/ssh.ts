@@ -226,7 +226,18 @@ function agentAuth(hop: SshHop): Partial<ConnectConfig> {
 function authFor(hop: SshHop): Partial<ConnectConfig> {
   switch (hop.auth) {
     case 'password':
-      return { password: hop.password }
+      /**
+       * An empty password is SENT, not withheld.
+       *
+       * ssh2 decides whether to offer password authentication by
+       * `config.password !== undefined`, so `undefined` for a password
+       * method means "offer nothing at all", and the server answers with the
+       * same "All configured authentication methods failed" it gives a wrong
+       * one. `''` is the login a server with `PermitEmptyPasswords yes`
+       * accepts, and it is what `ssh` sends when its prompt is answered with
+       * nothing, so this is the fallback rather than a guess.
+       */
+      return { password: hop.password ?? '' }
     case 'agent': {
       /**
        * The hop's own agent first, the ambient one only as a fallback.
@@ -542,7 +553,12 @@ async function connectClient(
         // A single hidden prompt on a password-auth server is the password
         // itself; anything else is a real challenge for the user.
         const single = prompts.length === 1 && !prompts[0].echo
-        if (hop.auth === 'password' && hop.password && single) {
+        //
+        // Answered with whatever the connection holds, INCLUDING NOTHING: a
+        // password method with an empty password is answered with '', the way
+        // `ssh` answers it when the prompt gets an empty line. Not answered at
+        // all, which would fall through to a dialog or to submitting blank.
+        if (hop.auth === 'password' && typeof hop.password === 'string' && single) {
           finish([hop.password])
           return
         }

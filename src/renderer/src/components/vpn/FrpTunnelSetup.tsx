@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Field, Modal } from '../common/Modal'
 import { useApp } from '../../store/app'
 import { toast } from '../../store/toast'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import {
   delegationRecord,
   isDelegatableDomain,
@@ -122,14 +122,12 @@ export function FrpTunnelSetup({
     try {
       let tokenRef = base?.auth.tokenRef
       if (token.trim() && storeToken) {
-        const stored = await withVaultUnlock(t('vpn.frp.setup.unlockReason', { name: name.trim() }), () =>
-          storeToken({
+        const stored = await Promise.resolve(storeToken({
             profileName: name.trim() || t('vpn.frp.setup.defaultName'),
             workspaceId,
             token: token.trim(),
             ...(tokenRef?.vaultEntryId ? { replaces: tokenRef.vaultEntryId } : {})
-          })
-        )
+          }))
         if (!stored?.ok || !stored.tokenRef) {
           // The dialog stays open with everything still typed in, so the user
           // can unlock the vault and press Finish again rather than starting

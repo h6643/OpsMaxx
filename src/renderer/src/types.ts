@@ -264,7 +264,6 @@ export type ActivityView =
   | 'connections'
   | 'connection-center'
   | 'monitor'
-  | 'vault'
   | 'ai'
   | 'settings'
 

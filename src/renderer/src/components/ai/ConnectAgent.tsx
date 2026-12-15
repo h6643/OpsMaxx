@@ -4,7 +4,8 @@ import { Copy, Eye, EyeOff, TriangleAlert, Terminal, MonitorSmartphone, SquareTe
 import { toast } from '../../store/toast'
 import type { ToastAction } from '../../store/toast'
 import { useApp } from '../../store/app'
-import { openAi, openSettings } from '../../store/nav'
+import { openAi } from '../../store/nav'
+import { useUpdater } from '../../store/updater'
 import type { AccessGroup, SessionMode } from '../../../../shared/mcp'
 import { DEFAULT_SESSION_MODE, resolveDefaultSessionGroup, sessionModeLabel } from '../../../../shared/mcp'
 import { ModePicker } from './ModePicker'
@@ -189,7 +190,7 @@ export function ConnectAgent({ onConnected }: { onConnected?: () => void }): Rea
         if (typeof write !== 'function') {
           throw new StepError(t('ai.connect.cannotConfigure', { client: label }), {
             label: t('ai.connect.checkUpdates'),
-            run: () => openSettings('advanced')
+            run: () => useUpdater.getState().check()
           })
         }
         const result = await write(created.token, status.port)

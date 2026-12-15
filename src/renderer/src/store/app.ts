@@ -14,6 +14,7 @@ import {
   tabForNumberKey,
   type ClosedTab
 } from '../lib/tabs'
+import { groupKeyOf, moveGroup as moveGroupIn } from '../lib/tabGroups'
 import type {
   ActivityView,
   MonitorGroup,
@@ -397,6 +398,15 @@ export interface AppSettings {
    * by default later is a one-character change that reaches existing installs.
    */
   terminalClickToMove?: boolean
+  /**
+   * Offer the command that history says is being typed, as a bar beside the
+   * prompt. Optional, absence reads as OFF, for terminalClickToMove's reason:
+   * an absent key can still be turned on by default later.
+   *
+   * Needs shellIntegration: the offer is built from the OSC 133 prompt marks,
+   * and without them there is no prompt to anchor it to.
+   */
+  commandHints?: boolean
   // Whether a job may detach from its channel and run on under a marker
   // directory (roadmap B2). Absence reads as ENABLED, in both the store and
   // main, for localTerminalEnabled's reason a few lines above: a `false` that
@@ -551,6 +561,28 @@ interface AppState {
    */
   closedTabs: ClosedTab<Tab>[]
   /**
+   * Which session the user last had in front of each strip entry (a server or
+   * a local shell), keyed by `groupKeyOf`.
+   *
+   * Written when the user leaves an entry rather than when they enter one, so
+   * one place records it and no tab-changing action has to remember to. Not
+   * persisted: it is about where the eye was a moment ago, and `activeTabId`
+   * already restores the session the app was showing.
+   */
+  groupMemory: Record<string, string>
+  /**
+   * Tabs whose shell has been closed but whose open files keep them alive.
+   *
+   * Closing a terminal must not take the file someone is editing with it: the
+   * buffers survive as this tab's documents, and the tab goes when the last one
+   * does. The flag is the only difference between such a tab and a live one, so
+   * panes are pruned exactly as a close would prune them and the terminal
+   * component simply is not rendered again. Not persisted: with no buffers kept
+   * across launches there is nothing for it to describe, and a restored tab
+   * should reconnect.
+   */
+  closedShells: Record<string, true>
+  /**
    * Servers the user actually opened, most recent first — what the sidebar's
    * Recent list shows. It used to show `servers.slice(0, 3)`: the first three
    * in the list, opened or not.
@@ -690,6 +722,16 @@ interface AppState {
   cycleTab: (dir: 1 | -1) => void
   /** Drag-to-reorder. `toIndex` is a position among the VISIBLE tabs. */
   moveTab: (id: string, toIndex: number) => void
+  /**
+   * The strip's entry for a server or local shell, as `lib/tabGroups` defines
+   * it. Selecting it brings back the session last used there, which is the one
+   * the user was looking at before they left — not necessarily the first.
+   */
+  selectGroup: (key: string) => void
+  /** Close every session of that entry, in the active workspace only. */
+  closeGroup: (key: string) => void
+  /** Drag-to-reorder a whole entry. `toIndex` is a position among the groups. */
+  moveGroup: (key: string, toIndex: number) => void
   /** Cmd/Ctrl+1-8 by position, 9 for the last tab. A no-op if it is not there. */
   selectTabByNumber: (n: number) => void
   /** Reopen the most recently closed tab of this workspace. */
@@ -805,7 +847,15 @@ interface AppState {
 
 type TabSlice = Pick<
   AppState,
-  'tabs' | 'activeTabId' | 'tabSession' | 'tabCwd' | 'panes' | 'closedTabs' | 'editorTabs' | 'activeEditorId'
+  | 'tabs'
+  | 'activeTabId'
+  | 'tabSession'
+  | 'tabCwd'
+  | 'panes'
+  | 'closedTabs'
+  | 'editorTabs'
+  | 'activeEditorId'
+  | 'closedShells'
 >
 type PaneSlice = Pick<AppState, 'tabSession' | 'tabCwd' | 'panes'>
 
@@ -882,8 +932,58 @@ function dropTabs(s: TabSlice, doomed: Set<string>): TabSlice {
   // next.
   const editorTabs = s.editorTabs.filter((e) => !doomed.has(e.tabId))
   const activeEditorId = editorTabs.some((e) => e.id === s.activeEditorId) ? s.activeEditorId : null
+  // A tab that is gone cannot still be a documents-only tab. Dropped here for
+  // the same reason as the maps above: nothing else would ever remove the key.
+  const closedShells = Object.fromEntries(
+    Object.entries(s.closedShells).filter(([id]) => !doomed.has(id))
+  ) as Record<string, true>
 
-  return { tabs, activeTabId, tabSession, tabCwd, panes, closedTabs, editorTabs, activeEditorId }
+  return {
+    tabs,
+    activeTabId,
+    tabSession,
+    tabCwd,
+    panes,
+    closedTabs,
+    editorTabs,
+    activeEditorId,
+    closedShells
+  }
+}
+
+/**
+ * End a tab's shell while keeping the files opened in it.
+ *
+ * The session and pane state go, because the processes must; the tab record
+ * stays, listing its buffers in place of the terminal. This is what every
+ * single-terminal close uses, and it is the whole reason a file survives the
+ * shell it was opened from.
+ */
+function closeShellKeepDocs(s: TabSlice, ids: Set<string>): Partial<AppState> {
+  const { tabSession, tabCwd, panes } = prunePaneState(s, ids)
+  const closedShells = { ...s.closedShells }
+  for (const id of ids) closedShells[id] = true
+  // `files` is the view with no terminal tools: Find and the split buttons act
+  // on panes this tab no longer has.
+  const tabs = s.tabs.map((t) =>
+    ids.has(t.id) && t.kind !== 'rdp' ? { ...t, view: 'files' as const } : t
+  )
+  return { tabSession, tabCwd, panes, closedShells, tabs }
+}
+
+/**
+ * Remove one buffer from a tab, focusing the previous one in the SAME tab.
+ * Shared by the `×` in the editor strip and by the close-the-document gesture
+ * on a tab whose shell is already gone.
+ */
+function closeOneEditor(s: TabSlice, id: string): Partial<AppState> {
+  const closing = s.editorTabs.find((e) => e.id === id)
+  if (!closing) return {}
+  const editorTabs = s.editorTabs.filter((e) => e.id !== id)
+  const siblings = editorTabs.filter((e) => e.tabId === closing.tabId)
+  const activeEditorId =
+    s.activeEditorId === id ? (siblings[siblings.length - 1]?.id ?? null) : s.activeEditorId
+  return { editorTabs, activeEditorId }
 }
 
 // The pane every tab starts with: one, on the tab's own target.
@@ -1259,6 +1359,8 @@ export const useApp = create<AppState>((set, get) => ({
   pasteRequest: null,
   pasteTargets: {},
   closedTabs: [],
+  groupMemory: {},
+  closedShells: {},
   recentServerIds: [],
   tabSession: {},
   tabCwd: {},
@@ -1665,7 +1767,29 @@ export const useApp = create<AppState>((set, get) => ({
     }))
   },
 
-  closeTab: (id) => set((s) => dropTabs(s, new Set([id]))),
+  /**
+   * Close this tab — but a shell close is not a document close.
+   *
+   * A terminal with files open keeps them: the tab stays on as a documents tab,
+   * with its panes and session entries pruned so the processes really end. On
+   * such a tab the same gesture closes the buffer in front, and the last buffer
+   * takes the tab with it. That is the editor convention, and it is what makes
+   * "close the shell, not my file" true for `×`, Ctrl+W and the strip alike.
+   */
+  closeTab: (id) =>
+    set((s) => {
+      const shellClosed = s.closedShells[id] === true
+      if (!shellClosed) {
+        if (!s.editorTabs.some((e) => e.tabId === id)) return dropTabs(s, new Set([id]))
+        return closeShellKeepDocs(s, new Set([id]))
+      }
+      const docs = s.editorTabs.filter((e) => e.tabId === id)
+      const target = docs.find((e) => e.id === s.activeEditorId) ?? docs[docs.length - 1]
+      if (!target) return dropTabs(s, new Set([id]))
+      const closed = closeOneEditor(s, target.id)
+      const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === id)
+      return left ? closed : { ...closed, ...dropTabs({ ...s, ...closed } as TabSlice, new Set([id])) }
+    }),
 
   // The bulk closes only ever touch the workspace the tab belongs to — tabs in
   // other workspaces are not on screen and their sessions must survive.
@@ -1715,6 +1839,55 @@ export const useApp = create<AppState>((set, get) => ({
       // keep both their order and their absolute positions.
       const queue = [...reordered]
       const tabs = s.tabs.map((t) => (t.workspaceId === tab.workspaceId ? queue.shift()! : t))
+      return { tabs }
+    }),
+
+  selectGroup: (key) =>
+    set((s) => {
+      const mine = s.tabs.filter(
+        (t) => t.workspaceId === s.activeWorkspaceId && groupKeyOf(t) === key
+      )
+      if (mine.length === 0) return {}
+      // Remember where the user was in the entry they are leaving, so coming
+      // back lands on the same terminal rather than the first one. Recorded
+      // here because this is the one action that leaves an entry.
+      const current = s.tabs.find((t) => t.id === s.activeTabId)
+      const groupMemory =
+        current && current.workspaceId === s.activeWorkspaceId
+          ? { ...s.groupMemory, [groupKeyOf(current)]: current.id }
+          : s.groupMemory
+      const remembered = groupMemory[key]
+      const target = mine.find((t) => t.id === remembered) ?? mine[0]
+      return { activeTabId: target.id, groupMemory }
+    }),
+
+  closeGroup: (key) =>
+    set((s) => {
+      const doomed = s.tabs.filter(
+        (t) => t.workspaceId === s.activeWorkspaceId && groupKeyOf(t) === key
+      )
+      if (doomed.length === 0) return {}
+      // As with a single terminal: files outlive the shells they were opened
+      // from. Only tabs with nothing open go entirely.
+      const keepsDocs = new Set(
+        doomed.filter((t) => s.editorTabs.some((e) => e.tabId === t.id)).map((t) => t.id)
+      )
+      const plain = new Set(doomed.filter((t) => !keepsDocs.has(t.id)).map((t) => t.id))
+      const dropped = plain.size > 0 ? dropTabs(s, plain) : {}
+      return keepsDocs.size > 0
+        ? { ...dropped, ...closeShellKeepDocs({ ...s, ...dropped } as TabSlice, keepsDocs) }
+        : dropped
+    }),
+
+  moveGroup: (key, toIndex) =>
+    set((s) => {
+      const mine = s.tabs.filter((t) => t.workspaceId === s.activeWorkspaceId)
+      if (!mine.some((t) => groupKeyOf(t) === key)) return {}
+      const reordered = moveGroupIn(mine, key, toIndex)
+      const queue = [...reordered]
+      const tabs = s.tabs.map((t) =>
+        t.workspaceId === s.activeWorkspaceId ? queue.shift()! : t
+      )
       return { tabs }
     }),
 
@@ -1908,13 +2081,15 @@ export const useApp = create<AppState>((set, get) => ({
     set((s) => {
       const closing = s.editorTabs.find((e) => e.id === id)
       if (!closing) return {}
-      const editorTabs = s.editorTabs.filter((e) => e.id !== id)
-      // Focus the previous tab in the same session, or nothing if this was the
-      // last one — never an editor that belongs to another session.
-      const siblings = editorTabs.filter((e) => e.tabId === closing.tabId)
-      const activeEditorId =
-        s.activeEditorId === id ? (siblings[siblings.length - 1]?.id ?? null) : s.activeEditorId
-      return { editorTabs, activeEditorId }
+      const closed = closeOneEditor(s, id)
+      const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === closing.tabId)
+      // A tab that has already lost its shell is only its documents; the last
+      // one leaving means there is nothing left to show, so the tab goes too.
+      if (left || s.closedShells[closing.tabId] !== true) return closed
+      return {
+        ...closed,
+        ...dropTabs({ ...s, ...closed } as TabSlice, new Set([closing.tabId]))
+      }
     }),
 
   setActiveEditor: (id) => set({ activeEditorId: id }),

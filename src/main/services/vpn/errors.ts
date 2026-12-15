@@ -72,6 +72,11 @@ export const VPN_ERROR_HINT: Record<VpnErrorCode, string> = {
   'server-rejected': 'Check the server address and port.',
   'crash-loop': 'Open the log to see why it stopped.',
   'vault-locked': 'Unlock the vault to continue.',
+  // The message says it all. Deliberately no hint, and deliberately no suggestion
+  // to type the secret at connect time: the prompter covers username, password,
+  // OTP and passphrase, but a WireGuard private key has no prompt that takes one
+  // and an frp token has none at all.
+  'no-secret-store': '',
   'proxy-required': 'Set a proxy in the profile.',
   'version-mismatch': 'Update OpsMaxx, or ask the server operator which version to use.',
   'interface-conflict': 'Stop the other tunnel using that interface first.',

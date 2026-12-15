@@ -17,7 +17,7 @@ import {
 } from '../../../../shared/logtail'
 import type { Server } from '../../types'
 import { PanelShell } from './PanelShell'
-import { withVaultUnlock } from '../../lib/withVaultUnlock'
+
 import { Switch } from '../common/Switch'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
@@ -258,10 +258,7 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
     startedOn.current = targets.map((s) => s.id)
     setRunning(true)
     try {
-      const res = await withVaultUnlock(
-        t('monitor.logTail.unlockReason'),
-        async () =>
-          window.opsmaxx?.logtail?.start(
+      const res = await Promise.resolve(window.opsmaxx?.logtail?.start(
             id,
             source,
             targets.map((s) => ({
@@ -279,8 +276,7 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
                 hops: sshHopsFor(s)
               }
             }))
-          )
-      )
+          ))
       // `undefined` means the bridge is not there at all, which is a tail that
       // will never produce a line. Treating only `{ok:false}` as failure left
       // the panel showing Stop over a stream that was never going to start.

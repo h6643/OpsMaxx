@@ -260,13 +260,7 @@ describe('fitting the window', () => {
   })
 })
 
-describe('the corner the walkthrough shares', () => {
-  it('moves toasts left of a tour or tip card, and no further than the activity bar', () => {
-    const r = rule('body:has(.tour-card, .tip-card) .toasts:not(.in-slot)')
-    expect(r).toMatch(/right:\s*calc\(400px \+ var\(--sp-3\)\)/)
-    expect(r).toMatch(/max-width:\s*calc\(100vw - 400px - var\(--sp-3\) - var\(--activitybar-w\)/)
-  })
-
+describe('toasts stay under an open command palette', () => {
   it('keeps toasts under the palette scrim while it is open', () => {
     expect(rule('body:has(.palette-scrim) .toasts:not(.in-slot)')).toMatch(/z-index:\s*calc\(var\(--z-palette\) - 1\)/)
   })

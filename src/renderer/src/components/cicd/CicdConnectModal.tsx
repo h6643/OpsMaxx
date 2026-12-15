@@ -3,7 +3,6 @@ import { Field, Modal } from '../common/Modal'
 import { useWorkspaceServers, useWorkspaceVpns, useApp } from '../../store/app'
 import { clsx } from '../../lib/format'
 import { maskToken } from '../../../../shared/tokenDisplay'
-import { withoutVaultMarker } from '../../lib/withVaultUnlock'
 import { useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
 import type { MessageKey } from '../../../../shared/i18n'
@@ -324,7 +323,7 @@ export function CicdConnectModal({
               setSaving(false)
               // The marker is how the renderer recognises a locked vault
               // without matching an English sentence. Nobody should read it.
-              setSaveError(withoutVaultMarker(err instanceof Error ? err.message : String(err)))
+              setSaveError(err instanceof Error ? err.message : String(err))
             })
         }
       }}

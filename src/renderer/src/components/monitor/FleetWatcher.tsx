@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useApp, useWorkspaceServers } from '../../store/app'
 import { useFleet } from '../../store/fleet'
 import { useFleetStatus } from '../../store/fleetStatus'
-import { useVault } from '../../store/vault'
 import {
   checkCertificateAlert,
   checkErrorRateAlert,
@@ -546,17 +545,9 @@ export function FleetWatcher(): null {
      * covers all of them at once: the modal, the Vault screen, Settings, and a
      * lock that happens on its own when the idle timer expires.
      */
-    let last = useVault.getState().unlocked
-    const unsubscribe = useVault.subscribe((v) => {
-      if (v.unlocked === last) return
-      last = v.unlocked
-      read()
-    })
-
     return () => {
       live = false
       clearInterval(t)
-      unsubscribe()
     }
   }, [])
 

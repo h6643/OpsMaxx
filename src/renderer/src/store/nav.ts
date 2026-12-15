@@ -28,14 +28,11 @@ export type SettingsSection =
   | 'connections'
   | 'ssh'
   | 'security'
-  | 'sftp'
   | 'monitoring'
   | 'modules'
-  | 'editor'
   | 'shortcuts'
   | 'backup'
   | 'notifications'
-  | 'advanced'
 
 export const SETTINGS_SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = {
   appearance: 'nav.settings.appearance',
@@ -43,14 +40,11 @@ export const SETTINGS_SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = 
   connections: 'nav.settings.connections',
   ssh: 'nav.settings.ssh',
   security: 'nav.settings.security',
-  sftp: 'nav.settings.sftp',
   monitoring: 'nav.settings.monitoring',
   modules: 'nav.settings.modules',
-  editor: 'nav.settings.editor',
   shortcuts: 'nav.settings.shortcuts',
   backup: 'nav.settings.backup',
-  notifications: 'nav.settings.notifications',
-  advanced: 'nav.settings.advanced'
+  notifications: 'nav.settings.notifications'
 }
 
 export const SETTINGS_SECTIONS = Object.keys(SETTINGS_SECTION_LABEL_KEYS) as SettingsSection[]

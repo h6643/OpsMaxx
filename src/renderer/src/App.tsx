@@ -10,15 +10,9 @@ import { clsx } from './lib/format'
 import { deferredView } from './lib/deferredView'
 import { initPersistence } from './store/persist'
 import { applyLanguage } from './lib/i18n'
-import { startVaultLockWatch } from './store/vault'
 import { useHotkeys } from './hooks/useHotkeys'
 import { TitleBar } from './components/layout/TitleBar'
-import { Sidebar } from './components/layout/Sidebar'
 import { WorkspacePanel } from './components/panel/WorkspacePanel'
-import { VaultUnlockModal } from './components/vault/VaultUnlockModal'
-import { OnboardingTour } from './components/onboarding/OnboardingTour'
-import { SetupCard } from './components/onboarding/SetupCard'
-import { FeatureTipCard } from './components/onboarding/FeatureTipCard'
 import { CommandPalette } from './components/palette/CommandPalette'
 import { AddServerModal } from './components/connections/AddServerModal'
 import { ConnectionsCenter } from './components/connections/ConnectionsCenter'
@@ -31,15 +25,11 @@ import { WorkspaceManager } from './components/workspace/WorkspaceManager'
 import { WorkspaceUnlock } from './components/workspace/WorkspaceUnlock'
 import { Toasts } from './components/common/Toasts'
 
-const vaultView = deferredView(() =>
-  import('./components/vault/VaultView').then((m) => m.VaultView)
-)
 const settingsView = deferredView(() =>
   import('./components/settings/Settings').then((m) => m.Settings)
 )
-const VaultView = vaultView.View
 const Settings = settingsView.View
-const DEFERRED_VIEWS = [vaultView, settingsView]
+const DEFERRED_VIEWS = [settingsView]
 
 // The connections panel stays mounted whatever the active view is: unmounting
 // it would tear down every live terminal, so switching away and back would
@@ -57,7 +47,6 @@ function MainArea(): React.JSX.Element {
           sessions panel rather than sitting beside it — the sessions panel is
           the open tabs, and this is the list you pick the next one from. */}
       {activity === 'connection-center' && <ConnectionsCenter />}
-      {activity === 'vault' && <VaultView />}
       {activity === 'settings' && <Settings />}
     </>
   )
@@ -114,10 +103,6 @@ export default function App(): React.JSX.Element {
     return () => cancelIdleCallback(id)
   }, [])
 
-  // App level, not inside the Vault view. Whatever is on screen when the vault
-  // secures or locks, the decrypted entries this renderer is holding have to
-  // go — see startVaultLockWatch for what leaving them behind meant.
-  useEffect(() => startVaultLockWatch(), [])
   // App level, not panel level: a six-hourly backup almost never lands while
   // somebody is looking at the Backup page, and a run nobody heard about leaves
   // the warning up. See startBackupRunWatch.
@@ -188,7 +173,6 @@ export default function App(): React.JSX.Element {
     <div className="app">
       <TitleBar />
       <div className="app-body">
-        <Sidebar />
         <MainArea />
       </div>
 
@@ -214,10 +198,6 @@ export default function App(): React.JSX.Element {
       {/* Two devices changed the same thing. Neither copy was thrown away and
           somebody has to choose, so it appears wherever they are. */}
       <ConflictChooser />
-      <VaultUnlockModal />
-      <SetupCard />
-      <OnboardingTour />
-      <FeatureTipCard />
       <Toasts />
     </div>
   )

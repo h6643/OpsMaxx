@@ -236,8 +236,8 @@ export const ngrokDriver: VpnDriver<NgrokSpec> = {
     if (!authtoken) {
       return {
         ok: false,
-        error: 'The ngrok authtoken could not be read from the vault.',
-        errorCode: 'vault-locked'
+        error: 'This profile has no ngrok account token, and there is nowhere in OpsMaxx to store one any more.',
+        errorCode: 'no-secret-store'
       }
     }
 

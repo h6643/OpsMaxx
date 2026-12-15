@@ -28,8 +28,11 @@ const EN = JSON.parse(
 ) as Record<string, string>
 
 /** The English blurb a group shows, through the key its entry names. */
-function groupDetail(id: string, nextId: string): string {
-  const entry = SRC.slice(SRC.indexOf(`id: '${id}'`), SRC.indexOf(`id: '${nextId}'`))
+function groupDetail(id: string): string {
+  // The entry object, from its `id:` to the closing brace of that object. The
+  // old form sliced to the NEXT group's id, which required a following group to
+  // exist; now that the operate group is gone the read group is last.
+  const entry = new RegExp(`id: '${id}'[\\s\\S]*?\\n\\s*}`).exec(SRC)?.[0] ?? ''
   const key = /detailKey: '([^']+)'/.exec(entry)?.[1]
   return key ? EN[key] : ''
 }
@@ -37,8 +40,7 @@ function groupDetail(id: string, nextId: string): string {
 /** The predicates the page uses, restated. Kept in step by the assertions below. */
 const GROUPS: ((m: (typeof MODULES)[number]) => boolean)[] = [
   (m) => isPromotedModule(m.id),
-  (m) => m.surface === 'read' && !isPromotedModule(m.id),
-  (m) => m.surface === 'operate'
+  (m) => m.surface === 'read' && !isPromotedModule(m.id)
 ]
 
 describe('the Modules page groups', () => {
@@ -65,9 +67,11 @@ describe('the Modules page groups', () => {
   it('groups by the registry fields rather than by a new taxonomy', () => {
     // `surface` and promotion, both load-bearing and both tested elsewhere. A
     // hand-written category per module would be a third opinion after the registry
-    // and the first-run card.
+    // and the first-run card. Only the READ surface has a group: the modules that
+    // change servers left with the Operations destination.
     expect(SRC).toMatch(/isPromotedModule\(m\.id\)/)
-    expect(SRC).toMatch(/m\.surface === 'operate'/)
+    expect(SRC).toMatch(/m\.surface === 'read'/)
+    expect(SRC).not.toMatch(/m\.surface === 'operate'/)
   })
 
   it('makes no promise on behalf of a module that breaks it', () => {
@@ -82,7 +86,7 @@ describe('the Modules page groups', () => {
     // A group label may describe its members. It may not make an absolute claim
     // about what they cannot do -- the registry is the place for that, where a
     // per-module exception can be written next to the module.
-    const group = groupDetail('read', 'operate')
+    const group = groupDetail('read')
     expect(group).not.toMatch(/None of these can change a server/)
     // And having named the exception once, keep naming it: `rules` is the member
     // that breaks the general sentence, so the general sentence has to mention it.
@@ -92,7 +96,7 @@ describe('the Modules page groups', () => {
   it('warns that switching a promoted module off removes its icon', () => {
     // The one visible consequence on this page that is bigger than "a panel goes
     // away", and the reason the promoted modules are broken out first.
-    const group = groupDetail('promoted', 'read')
+    const group = groupDetail('promoted')
     expect(group).toMatch(/icon/i)
   })
 })

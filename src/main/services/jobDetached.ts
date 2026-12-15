@@ -1,4 +1,3 @@
-import { VAULT_LOCKED } from './credentialResolver'
 import type { JobExecRequest, JobExecResult, JobExecutor } from './jobRunner'
 import type { JobDetachedHandle, JobHostCapability, JobHostCapabilityReport } from '../../shared/jobs'
 import {
@@ -121,12 +120,9 @@ export interface DetachedDeps {
   pollBytes?: number
   /** How long one poll command may take before it counts as a dropped link. */
   pollTimeoutMs?: number
-  /** How long the loop waits between checks while the vault is locked. */
-  parkMs?: number
 }
 
 const DEFAULT_POLL_TIMEOUT_MS = 30_000
-const DEFAULT_PARK_MS = 10_000
 
 /**
  * A global cap on hosts dialling at once.
@@ -184,7 +180,6 @@ export function detachedJobExecutor(deps: DetachedDeps): DetachedExecutor {
   const pollMs = deps.pollMs ?? JOB_POLL_MS
   const pollBytes = deps.pollBytes ?? JOB_POLL_BYTES
   const pollTimeoutMs = deps.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS
-  const parkMs = deps.parkMs ?? DEFAULT_PARK_MS
   const gate = new Gate(JOB_RECONNECT_GLOBAL_MAX)
 
   /** Probe results, one per server, for the life of this app run. Not
@@ -427,34 +422,6 @@ export function detachedJobExecutor(deps: DetachedDeps): DetachedExecutor {
       // now there really is something on the other end.
       if (req.alive && !req.alive()) {
         return { ok: false, code: null, detachedHandle: { ...handle }, finalState: 'detached' }
-      }
-
-      // PARK, do not error. `credentialResolver` throws VaultLockedError and a
-      // loop that let that through would end a job which is running perfectly
-      // well on fifteen hosts, because of something local and temporary. This
-      // is fleetSampler's rule; the difference is that a parked SAMPLE loses a
-      // data point and a parked JOB loses nothing at all, because the byte
-      // offset makes the next poll pick up exactly where this one would have.
-      if (deps.credentialReady && !deps.credentialReady(req.serverId)) {
-        /**
-         * Carries the marker, so the screen can offer the unlock.
-         *
-         * This note is prose about a state the reader can fix in one press,
-         * and it reached the panel as a plain string — so the row said "the
-         * vault is locked" and offered nothing, which means: find the vault,
-         * work out what a vault is, unlock it, come back. `isVaultLocked`
-         * matches on the marker rather than on wording, so tagging it here is
-         * what lets every renderer attach an unlock without any of them
-         * pattern-matching an English sentence.
-         */
-        say(
-          'detached',
-          `${VAULT_LOCKED}: Paused — this server's credential is in the vault, and the vault ` +
-            'is locked, so it cannot be polled. The job is still running on it and polling ' +
-            'resumes when the vault is unlocked.'
-        )
-        await sleep(parkMs)
-        continue
       }
 
       if (immediate) immediate = false

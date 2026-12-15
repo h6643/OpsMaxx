@@ -12,7 +12,6 @@ import type {
 } from '../../types'
 import { bridgeHas } from '../../lib/bridge'
 import type { DiscoveredVpnProfile } from '../../../../shared/vpn'
-import { isVaultLocked, withVaultUnlock } from '../../lib/withVaultUnlock'
 import { useT } from '../../lib/i18n'
 import type { MessageKey } from '../../../../shared/i18n'
 
@@ -189,8 +188,7 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
     // find. `commitImport`'s preload signature predates `errorCode`, but its
     // handler has returned one from the start (services/vpn/import.ts), and
     // withVaultUnlock reads the value rather than the declared type.
-    const committed = await withVaultUnlock(t('vpn.import.unlockReason', { name: name.trim() }), () =>
-      Promise.resolve(
+    const committed = await Promise.resolve(Promise.resolve(
         // A discovered profile is committed BY PATH: main reads the file, so an
         // inline private key never crosses IPC and a path-form `ca ca.crt`
         // still resolves against the folder it lives in.
@@ -202,13 +200,12 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
               pending.sourcePath
             )
           : window.opsmaxx?.vpn.commitImport(name.trim(), workspaceId, kind, text.trim(), baseDir)
-      )
-    )
+      ))
     setSaving(false)
     if (!committed?.ok || !committed.spec) {
       // True only when the user declined the dialog above — withVaultUnlock has
       // already asked once and retried.
-      const vaultLocked = isVaultLocked(committed)
+      const vaultLocked = false
       setCommitError({
         message: vaultLocked
           ? t('vpn.import.vaultShut')

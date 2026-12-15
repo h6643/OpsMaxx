@@ -181,7 +181,6 @@ export interface SshPromptRequest {
 import type { DbConnectConfig, DbInfo, DbQueryResult, DbTestResult } from '../shared/db'
 import type { DbShellResult } from '../shared/dbshell'
 import type { DbOpsReport } from '../shared/dbOps'
-import type { VaultEntry, VaultListResult, VaultResult, VaultStatus } from '../shared/vault'
 import type { KernelStatus } from '../shared/kernelStatus'
 import type { StorageLayout } from '../shared/storageLayout'
 import type { NetworkInfo } from '../shared/network'
@@ -212,7 +211,6 @@ import type {
   VpnDiagnoseTarget,
   DiscoveredVpnProfile
 } from '../shared/vpn'
-import type { VaultIndexResult } from '../shared/vaultIndex'
 import type { KnownHost } from '../main/services/knownhosts'
 import type { SshConfigHost } from '../shared/sshconfig'
 import type {
@@ -376,20 +374,17 @@ const api = {
     }
   },
   /**
-   * Importing from another password manager.
-   *
-   * Preview only from here: the entries come back decrypted, the renderer
-   * shows them, and saving goes through the ordinary `vault.save` -- so an
-   * import cannot reach the vault by a path nothing else uses.
+   * Bitwarden import used to write into the vault, which no longer exists.
+   * Kept as a shape-compatible stub that always reports the feature is gone.
    */
   importVault: {
-    bitwardenPreview: (source: {
+    bitwardenPreview: (_source: {
       serverURL: string
       email: string
       password: string
       twoFactorCode?: string
-    }): Promise<{ entries?: VaultEntry[]; skipped?: { name: string; reason: string }[]; error?: string }> =>
-      ipcRenderer.invoke('import:bitwardenPreview', source)
+    }): Promise<{ error: string }> =>
+      ipcRenderer.invoke('import:bitwardenPreview')
   },
   /**
    * Setting up a fresh machine from a manifest.
@@ -639,6 +634,10 @@ const api = {
     openKeyMaterial: (): Promise<{ path: string; material: string | null } | null> =>
       ipcRenderer.invoke('dialog:openKeyMaterial'),
     openUpload: (): Promise<string[] | null> => ipcRenderer.invoke('dialog:openUpload'),
+    /** One folder to upload: the Files view sends it to main, which copies its
+     *  contents recursively. Kept apart from openUpload because the OS dialog
+     *  is either/or. */
+    openUploadDir: (): Promise<string | null> => ipcRenderer.invoke('dialog:openUploadDir'),
     /** A folder for downloads. Main remembers it; sftp.download refuses any
      *  folder that did not come back from this picker. */
     pickDownloadFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:pickDownloadFolder'),
@@ -2098,77 +2097,6 @@ const api = {
       ipcRenderer.on('inspect:cleared', h)
       return () => ipcRenderer.removeListener('inspect:cleared', h)
     }
-  },
-  /**
-   * The vault as NAMES, for a picker.
-   *
-   * A separate namespace from `vault` on purpose: `vault.list()` returns
-   * passwords, `vault` is forbidden to modules, and a names-only method sitting
-   * inside it would make the whole namespace legal for them again. See
-   * `shared/vaultIndex.ts`.
-   */
-  vaultIndex: {
-    list: (): Promise<VaultIndexResult> => ipcRenderer.invoke('vault-index:list')
-  },
-  vault: {
-    status: (): Promise<VaultStatus> => ipcRenderer.invoke('vault:status'),
-
-    /** What is configured that cannot run while the vault is shut, one phrase
-     *  per surface — for the launch prompt in docs/plans/vault-ux.md §5.1. */
-
-    waiting: (): Promise<string[]> => ipcRenderer.invoke('vault:waiting'),
-    create: (password: string): Promise<VaultResult> => ipcRenderer.invoke('vault:create', password),
-    unlock: (password: string): Promise<VaultResult> => ipcRenderer.invoke('vault:unlock', password),
-    lock: (): Promise<VaultResult> => ipcRenderer.invoke('vault:lock'),
-    list: (): Promise<VaultListResult> => ipcRenderer.invoke('vault:list'),
-    save: (entries: VaultEntry[]): Promise<VaultResult> => ipcRenderer.invoke('vault:save', entries),
-    changePassword: (current: string, next: string): Promise<VaultResult> =>
-      ipcRenderer.invoke('vault:change-password', current, next),
-    destroy: (): Promise<VaultResult> => ipcRenderer.invoke('vault:destroy'),
-    bioSupport: (): Promise<{ available: boolean; kind: string; reason?: string }> =>
-      ipcRenderer.invoke('vault:bio-support'),
-    bioEnabled: (): Promise<boolean> => ipcRenderer.invoke('vault:bio-enabled'),
-    bioEnable: (scope: 'session' | 'persistent' = 'session'): Promise<VaultResult> =>
-      ipcRenderer.invoke('vault:bio-enable', scope),
-    bioScope: (): Promise<'session' | 'persistent' | null> => ipcRenderer.invoke('vault:bio-scope'),
-    setAutoLock: (minutes: number): Promise<void> => ipcRenderer.invoke('vault:set-auto-lock', minutes),
-    onAutoLocked: (cb: () => void): (() => void) => {
-      const h = (): void => cb()
-      ipcRenderer.on('vault:auto-locked', h)
-      return () => ipcRenderer.removeListener('vault:auto-locked', h)
-    },
-    /**
-     * The idle timeout, which now SECURES rather than locks.
-     *
-     * A separate channel rather than a payload on the one above, because the
-     * renderer does the same thing on both — drop every decrypted entry — and
-     * says something different about it. "Locked" is a thing the user must
-     * undo before anything works again; "secured" is a thing they only notice
-     * if they wanted to look at the vault. One channel with a flag would have
-     * made every existing subscriber's ignorance of the flag look deliberate.
-     */
-    onSecured: (cb: () => void): (() => void) => {
-      const h = (): void => cb()
-      ipcRenderer.on('vault:secured', h)
-      return () => ipcRenderer.removeListener('vault:secured', h)
-    },
-    /**
-     * Sync replaced the vault file with a copy this device's key cannot open.
-     *
-     * A third channel rather than a flag on `vault:auto-locked`, for the same
-     * reason `onSecured` is a channel rather than a flag on it: the renderer
-     * does the same thing to the data and has to say something different about
-     * it. "Locked after inactivity" sends a user looking for a timeout they
-     * did not set; what happened is that another of their devices' vaults
-     * arrived and it opens with THAT device's master password.
-     */
-    onReplaced: (cb: () => void): (() => void) => {
-      const h = (): void => cb()
-      ipcRenderer.on('vault:replaced', h)
-      return () => ipcRenderer.removeListener('vault:replaced', h)
-    },
-    bioDisable: (): Promise<VaultResult> => ipcRenderer.invoke('vault:bio-disable'),
-    bioUnlock: (): Promise<VaultResult> => ipcRenderer.invoke('vault:bio-unlock')
   },
   workspaceLock: {
     ids: (): Promise<string[]> => ipcRenderer.invoke('wslock:ids'),

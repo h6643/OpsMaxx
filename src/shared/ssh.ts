@@ -176,6 +176,9 @@ export interface SftpProgress {
 export interface SftpUploadSummary {
   uploaded: string[]
   failed: { name: string; error: string }[]
+  /** Files the transfer tried, which a folder upload makes larger than the
+   *  number of paths in the request. Absent from older main processes. */
+  total?: number
   // Stopped by the user. The file that was in flight is in neither list.
   cancelled?: boolean
   // Partial or temporary files that could not be removed, so the user is told
@@ -193,8 +196,11 @@ export interface SftpUploadSummary {
 export interface SftpDownloadSummary {
   // The local names files were saved under, which differ from the remote ones
   // when a name had to be cleaned or a file of that name was already there.
+  // Relative paths, `/`-separated, for files that came out of a folder.
   saved: string[]
   failed: { name: string; error: string }[]
+  /** Files the transfer tried, folder contents included. */
+  total?: number
   cancelled?: boolean
   leftover?: string[]
 }

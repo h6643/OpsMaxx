@@ -1,39 +1,33 @@
-// Minting a WireGuard keypair, and storing one. Two operations, deliberately
-// not one.
+// Minting a WireGuard keypair. Storing one was the other half, and it is gone.
 //
 // OpsMaxx mints key material in exactly one place, and this is it. The split
-// below is the whole design: `mintKeypair` makes a pair and touches nothing,
-// `storeKeypair` is the only thing here that writes to the vault. The profile
-// form generates through the first and, if and only if the user presses Save,
-// stores through the second.
+// that used to be here is still here, but for the opposite reason: `mintKeypair`
+// makes a pair and touches nothing, and `storeKeypair` no longer stores anywhere
+// because the store it wrote to was deleted.
 //
-// It used to be a single operation that did both, and the cost was an orphan:
-// open the profile dialog, press "Generate keypair", press Cancel, and a vault
-// entry stayed behind that no profile referenced. The user had asked for a key
-// and then said no.
+// The reason the split was introduced was an orphan: open the profile dialog,
+// press "Generate keypair", press Cancel, and an entry stayed behind that no
+// profile referenced. That failure is now impossible, but so is the thing the
+// split was protecting. The two names are kept rather than merged because the
+// request types are still what the renderer sends, and a caller written against
+// the old signature should fail loudly rather than silently.
 //
-// This could equally have been one function with a `store: boolean`. It is not,
-// because a boolean deciding whether a secret is persisted is a boolean that
-// eventually gets passed wrong, and it fails silently in both directions — pass
-// it when you meant to store and the key is lost, omit it and the orphan is
-// back. Two names, no argument to get wrong.
+// Consequence, stated once and not repeated at each call site: a WireGuard
+// profile cannot be saved with a key this app holds. The user can still mint a
+// pair, read the halves off the form, and paste the private key into their own
+// config. They just cannot leave it here.
 
 import type { VpnKeygenResult, VpnMintResult } from '../../../shared/vpn'
-import { isVaultLockedError } from '../credentialResolver'
 import { wireguardDriver } from './drivers/wireguard'
-import { toVpnResult } from './errors'
-import { deleteVpnSecrets, stageImportedSecrets } from './vaultBridge'
+import { describeVpnError, toVpnResult } from './errors'
 
 export interface StoreKeypairRequest {
-  /** Names the vault entry, so key material stays recognisable from the vault
-   *  UI on its own — exactly as an imported profile's entry is. */
+  /** Kept on the request, and no longer read: there is no store to name it in. */
   profileName: string
   workspaceId: string
-  /** The key to store. Minted here a moment ago, or pasted by the user; by this
-   *  point the difference no longer matters. */
+  /** The only field still read. Minted here a moment ago, or pasted by the user. */
   privateKey: string
-  /** The entry this profile pointed at before, released once the new one is
-   *  safely written. */
+  /** Kept on the request, and no longer read: nothing to release any more. */
   replaces?: string
 }
 
@@ -58,49 +52,22 @@ export async function mintKeypair(): Promise<VpnMintResult> {
 }
 
 /**
- * Store a keypair and hand back the ref the profile should carry.
+ * Refused: there is no longer anywhere to put a WireGuard private key.
  *
- * Goes through `stageImportedSecrets`, the same function an imported `.conf`
- * stores through, so there is exactly one road into the vault for a WireGuard
- * private key rather than a second one that has to be kept in step.
+ * `mintKeypair` still makes a pair, so the form can show the halves and let the
+ * user copy them; it is only the persisting that is gone. The refusal comes
+ * before any key is minted, because the public half is what the user would go
+ * and authorise on their server — returning one for a key this app cannot keep
+ * means authorising a tunnel that never completes.
  *
- * The public key is derived rather than accepted from the caller. Trusting a
- * public half sent alongside a private one would let a mismatched pair be
- * stored and displayed as if it were real, and that is the worst failure
- * available here: the profile saves, the key looks right on screen, the user
- * authorises it on their server, and the handshake silently never completes.
+ * The request fields are kept and marked unread rather than dropped, so a
+ * caller written against the old signature still type-checks loudly instead of
+ * silently.
  */
 export async function storeKeypair(req: StoreKeypairRequest): Promise<VpnKeygenResult> {
-  try {
-    const privateKey = req.privateKey.trim()
-    if (!privateKey) {
-      return { ok: false, error: 'No private key was supplied.', errorCode: 'internal' }
-    }
-    const pair = await wireguardDriver.keygen({ publicKeyFor: privateKey })
-    const name = req.profileName.trim() || 'WireGuard'
-    const staged = await stageImportedSecrets(name, req.workspaceId, 'wireguard', { privateKey })
-    // Only once the replacement is safely written. Releasing first would lose
-    // the old key to a vault write that then failed.
-    if (req.replaces && req.replaces !== staged.vaultEntryId) {
-      await deleteVpnSecrets(req.replaces).catch(() => undefined)
-    }
-    return {
-      ok: true,
-      // Returned so the user can reveal and copy the key they just made.
-      // Nothing persists it: the profile carries the ref below instead.
-      privateKey,
-      publicKey: pair.publicKey,
-      privateKeyRef: staged.refs.privateKey,
-      vaultEntryId: staged.vaultEntryId
-    }
-  } catch (e) {
-    if (isVaultLockedError(e)) {
-      return {
-        ok: false,
-        error: 'Unlock the vault before saving this key — this is where it will be stored.',
-        errorCode: 'vault-locked'
-      }
-    }
-    return toVpnResult(e)
+  void req
+  if (!req.privateKey.trim()) {
+    return { ok: false, error: 'No private key was supplied.', errorCode: 'internal' }
   }
+  return { ok: false, error: describeVpnError('no-secret-store'), errorCode: 'no-secret-store' }
 }
