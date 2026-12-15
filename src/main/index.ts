@@ -119,7 +119,6 @@ import {
 import {
   RETENTION_FULL_DAYS,
   RETENTION_HOURLY_DAYS,
-  databaseSubject,
   loadHistory,
   historyDisabledReason,
   type EventCursor,
@@ -210,28 +209,19 @@ import {
 } from './services/webhookAlerts'
 import type { AlertPayload, StoredAlertRow, StoredDbAlertRow } from '../shared/webhook'
 import { ALERT_HISTORY_KIND, DB_ALERT_HISTORY_KINDS, sanitiseStoredAlert } from '../shared/webhook'
-import { dbTest, dbQuery, dbInfo, dbClose, dbDisposeAll } from './services/db'
-import { dbShell } from './services/dbshell'
-import { DB_OPS_ROW_LIMIT, dbOps } from './services/dbOps'
-import { reportSizeSample } from '../shared/dbSizeSample'
 import { forecastBytes } from '../shared/bytesForecast'
-import { DbSampler, type DbSamplerConfig } from './services/dbSampler'
 import {
   vpnEditCancel,
   vpnEditCommit,
   vpnEditRead
 } from './services/vpn/edit'
 import type { PackageManager } from '../shared/hostFacts'
-import type { DbConnectConfig } from '../shared/db'
-import { notableDbEvents } from '../shared/dbOps'
 import { setSecret, getSecret, deleteSecret, secretsAvailable, listMachineGrants } from './services/secrets'
 import { wsLockIds, wsLockSet, wsLockVerify, wsLockRemove, wsLockDelete } from './services/wslock'
-import { tunnelStart, tunnelStop, tunnelList, tunnelDisposeAll } from './services/tunnel'
 import { rdpAdvisory, rdpLastError, rdpMintTicket, stopRdpRelay } from './services/rdpRelay'
 import type { RdpDesktopSize } from '../shared/rdp'
-import type { TunnelConfig, TunnelSshConfig } from '../shared/tunnel'
 import { knownHostList, knownHostForget } from './services/knownhosts'
-import { askToUseDatabase, askToUseRecord, confirmRecord, confirmSecretOwner, heldRecords, pendingWorkspace, seedLinkMarks } from './services/syncTrust'
+import { askToUseRecord, confirmRecord, confirmSecretOwner, heldRecords, pendingWorkspace, seedLinkMarks } from './services/syncTrust'
 import { credentialToStore } from './services/credentialLink'
 import {
   setVpnPrompter,
@@ -289,7 +279,7 @@ import type { InspectStartOptions } from '../shared/inspect'
 import { storeFrpToken } from './services/vpn/frpSetup'
 import { storeOpenVpnCredentials } from './services/vpn/openvpnCredentials'
 import { toVpnResult } from './services/vpn/errors'
-import { preparedSshTarget, withVpnTransportDb } from './services/vpn/transport'
+import { preparedSshTarget } from './services/vpn/transport'
 import { configureDockerDb, listDbContainers } from './services/dockerDb'
 import { brokerFor } from './services/cloud/providers'
 import {
@@ -412,7 +402,6 @@ import type { RuleDraftWire } from '../shared/rules'
 import { loadData, saveData } from './services/store'
 import type { SshConnectConfig } from '../shared/ssh'
 import {
-  resolveDbSecrets,
   credentialResolvable,
   credentialShapeForServer,
   forgetKbAnswer,
@@ -454,7 +443,6 @@ import {
   refreshMcpDataCache,
   listCachedWorkspaces,
   listCachedServers,
-  listCachedDatabases,
   getCachedServer,
   serverToSshConfig
 } from './services/mcpDataCache'
@@ -733,7 +721,11 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.mjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      // Nothing in this window is prose that needs a dictionary: the terminal
+      // and both editors bring their own identifiers, and Chromium's spell
+      // checker loads a per-language dictionary into every renderer for it.
+      spellcheck: false
     }
   })
 
@@ -2187,7 +2179,6 @@ async function closeLiveSessions(): Promise<void> {
   sftpDisposeAll()
   localFilesDisposeAll()
   metricsDisposeAll()
-  dbDisposeAll()
   externalEditDisposeAll()
 
   // Last, and deliberately: the vault is what several of the above were using
@@ -2527,40 +2518,6 @@ ipcMain.handle('fleet:configure', (_e, cfg: FleetSamplerConfig) => {
 })
 ipcMain.handle('fleet:status', () => fleetSampler.status())
 
-/**
- * Item 47's database size sampler.
- *
- * Its own instance and its own toggle rather than a metric on the fleet sweep,
- * because what it costs is different in kind: a metrics sweep is an SSH exec
- * channel and this takes a CONNECTION on somebody's database server. It is
- * handed resolved configs, exactly as the fleet sampler is handed targets, so
- * the vault-shaped decisions stay in one place.
- *
- * The probe reuses `dbOps` and `reportSizeSample` -- the same read and the same
- * refusals the panel uses. A second path to a size number would be a second
- * place for MySQL's capped total to be recorded by mistake.
- */
-const dbSampler = new DbSampler({
-  probe: async (t) => {
-    const cfg = t.cfg as DbConnectConfig
-    const report = await dbOps(withVpnTransportDb(resolveDbSecrets(cfg)))
-    const sample = reportSizeSample(report, cfg.database ?? '', DB_OPS_ROW_LIMIT)
-    return sample.ok ? sample.bytes : null
-  },
-  record: (connectionId, at, bytes) => {
-    historyStore?.recordSamples(databaseSubject(connectionId), at, { dbBytes: bytes })
-  },
-  // The same reading the fleet sampler takes, and for the same reason -- per
-  // record, so a database whose password is in the OS keychain is not stopped
-  // by some other record referencing a shut vault.
-  credentialReady: (id) => credentialResolvable(id)
-})
-
-ipcMain.handle('db:sampler-configure', (_e, cfg: DbSamplerConfig) => {
-  dbSampler.configure(cfg)
-  return dbSampler.status()
-})
-ipcMain.handle('db:sampler-status', () => dbSampler.status())
 // The hourly host-facts collection for one server, as the sampler last saw it.
 //
 // A read of what the sweep already has — it never triggers a probe. A view that
@@ -3225,13 +3182,6 @@ function rebootOrderingRefusal(req: JobRunRequest): string | null {
       host: srv.host,
       port: srv.port,
       route: srv.route
-    })),
-    listCachedDatabases().map((db) => ({
-      id: db.id,
-      name: db.name,
-      kind: db.kind,
-      database: db.database,
-      sshServerId: db.sshServerId
     }))
   )
 
@@ -4636,36 +4586,6 @@ ipcMain.handle('capacity:trends', (_e, hostId: unknown, windowDays: unknown) =>
   capacityReportFor(hostId, windowDays)
 )
 
-/**
- * A database's size series, and what it forecasts.
- *
- * A separate channel from `capacity:trends` rather than a tenth metric on it,
- * for the reason `bytesForecast.ts` gives: that report carries percentage
- * thresholds and a percentage forecaster, and neither means anything in bytes.
- *
- * The ceiling comes from the CALLER, because nothing here knows one -- a
- * database is too big relative to a disk, a quota or somebody's judgement, and
- * inventing one would put a crossing date on screen that nobody chose.
- */
-ipcMain.handle(
-  'capacity:db-growth',
-  (_e, connectionId: unknown, windowDays: unknown, ceilingBytes: unknown) => {
-    if (!historyStore) return null
-    if (typeof connectionId !== 'string' || connectionId === '') return null
-    const days =
-      typeof windowDays === 'number' && Number.isFinite(windowDays)
-        ? Math.max(1, Math.min(RETENTION_HOURLY_DAYS, Math.floor(windowDays)))
-        : 30
-    const now = Date.now()
-    const from = now - days * 86_400_000
-    const points = historyStore.readSeries(databaseSubject(connectionId), 'dbBytes', from, now)
-    const ceiling =
-      typeof ceilingBytes === 'number' && Number.isFinite(ceilingBytes) && ceilingBytes > 0
-        ? ceilingBytes
-        : null
-    return forecastBytes(points, ceiling, now)
-  }
-)
 
 // The agent's half of the same answer. Wired the way the fleet sampler is,
 // rather than by mcpServer importing the history store: main owns the store's
@@ -4818,96 +4738,6 @@ ipcMain.handle('fleet:collect-now', (_e, serverIds?: string[]) =>
   fleetSampler.collectNow(Array.isArray(serverIds) ? serverIds : undefined)
 )
 
-// ---- Databases ----
-// withVpnTransportDb resolves the profile from the saved record, so a
-// connection cannot skip its VPN just because one call site predates the
-// feature.
-// Every one of these is a person in the database panel, so a connection whose
-// address changed on another device is asked about first; the resolver then
-// refuses on its own if they said no. The sampler and the bridge never ask.
-const dbForPerson = async (cfg: DbConnectConfig): Promise<DbConnectConfig> => {
-  await askToUseDatabase(cfg)
-  return withVpnTransportDb(resolveDbSecrets(cfg))
-}
-ipcMain.handle('db:test', async (_e, cfg: DbConnectConfig) => dbTest(await dbForPerson(cfg)))
-ipcMain.handle('db:query', async (_e, cfg: DbConnectConfig, text: string) =>
-  // A person typed this query. The MCP bridge's query_database keeps the
-  // default and never raises a dialog on a bastion.
-  dbQuery(await dbForPerson(cfg), text, true)
-)
-ipcMain.handle('db:info', async (_e, cfg: DbConnectConfig) => dbInfo(await dbForPerson(cfg)))
-ipcMain.handle('db:shell', async (_e, cfg: DbConnectConfig, line: string) =>
-  dbShell(await dbForPerson(cfg), line)
-)
-ipcMain.handle('db:close', (_e, id: string) => dbClose(id))
-// Operational reads (roadmap 18). Strictly read-only — see the refusal written
-// down at the top of src/shared/dbOps.ts. Notable states are recorded as
-// history events so item 19b can alert on them later; the alerting itself is
-// deliberately NOT here.
-/**
- * The verdict each question was last recorded at, per connection.
- *
- * `db:ops` runs when somebody presses a button, and it used to write a fresh
- * history row stamped `Date.now()` on every read. The alert store's dedupe key
- * includes `at`, so six reads of ONE standing replication alarm were six
- * distinct occurrences: five notifications, the fifth announcing "this has
- * happened 5 times in 6 hours" about something that happened once and was read
- * five times, and a flap damp earned by pressing Refresh.
- *
- * So an unchanged verdict is not a new occurrence. The row that already stands
- * keeps its original `at`, which is the honest timestamp: it is when the
- * condition was first seen, not when somebody last looked at it.
- *
- * In memory, and deliberately not seeded from the store. A restart is allowed
- * to write one fresh row per standing verdict — that is once per launch rather
- * than once per press, and the alternative is reading history back on a path
- * that is already doing a database round trip. `ok` is tracked here even though
- * it is never written, because it is what tells a later alarm on the same
- * question that it is a NEW occurrence rather than the same one being re-read.
- */
-const dbVerdictSeen = new Map<string, string>()
-
-ipcMain.handle('db:ops', async (_e, cfg: DbConnectConfig) => {
-  const report = await dbOps(await dbForPerson(cfg), true)
-  // Item 47's growth series. Recorded HERE rather than inside `dbOps` so that
-  // function stays a pure read with no store dependency, and recorded only
-  // when the report yields a number this can honestly plot -- see
-  // shared/dbSizeSample.ts, where MySQL's capped total and an unmatched
-  // database name are both refusals rather than rows.
-  //
-  // A failure to write is swallowed on purpose: an operational read that
-  // answered every question must not report itself as failed because a series
-  // nobody asked for could not be appended to.
-  try {
-    const sample = reportSizeSample(report, cfg.database ?? '', DB_OPS_ROW_LIMIT)
-    if (sample.ok) {
-      historyStore?.recordSamples(databaseSubject(report.connectionId), report.at, {
-        dbBytes: sample.bytes
-      })
-    }
-  } catch {
-    /* the read is the answer; the series is a by-product */
-  }
-  if (report.ok) {
-    // Every answer, not just the notable ones: a question that has gone back to
-    // `ok` has to be forgotten, or the next time it alarms it looks like the
-    // same alarm being re-read and is never written down.
-    const notable = new Map(
-      notableDbEvents(report).map((e) => [`${report.connectionId}\u0000${String(e.payload.question)}`, e])
-    )
-    for (const a of report.answers) {
-      const seenKey = `${report.connectionId}\u0000${a.id}`
-      const event = notable.get(seenKey)
-      const level = event ? String(event.payload.level) : a.verdict.level
-      if (dbVerdictSeen.get(seenKey) === level) continue
-      dbVerdictSeen.set(seenKey, level)
-      // hostId is null: a database connection is not a fleet host, and inventing
-      // one would put rows in a host's timeline that host never produced.
-      if (event) historyStore?.recordEvent(event.kind, null, event.payload)
-    }
-  }
-  return report
-})
 
 // ---- SSH config import ----
 ipcMain.handle('sshconfig:read', () => {
@@ -5580,15 +5410,6 @@ onUpdaterStatus((s) => {
 // ---- Known hosts ----
 ipcMain.handle('knownhosts:list', () => knownHostList())
 ipcMain.handle('knownhosts:forget', (_e, id: string) => knownHostForget(id))
-
-// ---- Tunnels ----
-ipcMain.handle('tunnel:start', (e, cfg: TunnelConfig, ssh: TunnelSshConfig) =>
-  // Somebody pressed Start. The MCP bridge's set_tunnel keeps the default and
-  // never puts a dialog on screen.
-  tunnelStart(e.sender, cfg, preparedSshTarget(ssh), true)
-)
-ipcMain.handle('tunnel:stop', (_e, id: string) => tunnelStop(id))
-ipcMain.handle('tunnel:list', () => tunnelList())
 
 // ---- RDP ----
 // The renderer names a saved server and nothing else. Every field that decides
@@ -6334,8 +6155,6 @@ function quitTeardown(): void {
   const sweepDeadline = new Promise<void>((resolve) => setTimeout(resolve, HISTORY_LAST_SWEEP_MS))
   const historyClosed = Promise.race([lastSweep, sweepDeadline]).then(() => historyStore?.close())
   metricsDisposeAll()
-  dbDisposeAll()
-  tunnelDisposeAll()
   // Closes the loopback listener as well as any live desktop. A relay that
   // outlived the window would be an unowned local proxy holding a TLS session
   // to a machine nobody is looking at any more.

@@ -948,19 +948,6 @@ export const CAPACITY_THRESHOLDS: Partial<Record<CapacityMetric, number>> = {
 
 export interface CapacityBridge {
   trends(hostId: string, windowDays: number): Promise<CapacityReport | null>
-  /**
-   * A database's size series, forecast in BYTES.
-   *
-   * A separate channel and a separate return type, not a tenth metric on
-   * `trends`: this file is percentages only and says so at the top, and its
-   * thresholds and flat rule mean nothing against a byte count. `ceilingBytes`
-   * comes from the caller because nothing in this app knows one.
-   */
-  dbGrowth?(
-    connectionId: string,
-    windowDays: number,
-    ceilingBytes?: number
-  ): Promise<BytesReading | null>
 }
 
 /**

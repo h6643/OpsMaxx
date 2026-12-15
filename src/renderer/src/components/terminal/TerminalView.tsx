@@ -364,7 +364,6 @@ function RealTerminal({
   onClose?: () => void
   closeLabel?: string
 }): React.JSX.Element {
-  const t = useT()
   const hostRef = useRef<HTMLDivElement>(null)
   const zoom = useApp((s) => s.zoomTerminal)
   const [finding, setFinding] = useState(false)
@@ -617,16 +616,24 @@ function RealTerminal({
       }}
     >
       <div className="xterm-host" ref={hostRef} />
-      {/* The offer, at the end of the line it applies to. Right-aligned so it
-          does not sit on top of the prompt, and transparent to the mouse: the
-          keys are the whole interface, and a click meant for the terminal must
-          reach it. */}
+      {/* The offer, inline at the caret: the missing tail of the command, in
+          the terminal's own font, transparent to the mouse. Accept with Right or
+          End to complete the line, Enter to complete and run, Esc to take it
+          back. */}
       {hint && !dead && (
-        <div className="term-hint" aria-hidden>
-          <span className="term-hint-key">{t('terminal.hint.accept')}</span>
-          <span className="term-hint-cmd">{hint}</span>
-          <span className="term-hint-key">{t('terminal.hint.dismiss')}</span>
-        </div>
+        <span
+          className="term-ghost"
+          aria-hidden
+          style={{
+            left: hint.left,
+            top: hint.top,
+            fontSize: hint.fontSize,
+            fontFamily: hint.fontFamily,
+            lineHeight: `${hint.cellH}px`
+          }}
+        >
+          {hint.remainder}
+        </span>
       )}
       {dead && (
         <DeadSession

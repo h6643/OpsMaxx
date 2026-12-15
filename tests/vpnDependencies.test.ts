@@ -5,14 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // graph rules — which references count, and which of them block what — instead
 // of about JSON parsing, which mcpDataCache.test.ts already covers.
 const servers: { id: string; name: string; vpnProfileId: string | null }[] = []
-const databases: { id: string; name: string; vpnProfileId: string | null }[] = []
-const tunnels: { id: string; name: string; serverId: string | null }[] = []
 const vpnIds = new Set<string>()
 
 vi.mock('../src/main/services/mcpDataCache', () => ({
   listCachedServers: () => servers,
-  listCachedDatabases: () => databases,
-  listCachedTunnels: () => tunnels,
   getCachedVpn: (id: string) => (vpnIds.has(id) ? { id } : null)
 }))
 
@@ -23,39 +19,23 @@ const {
   registerVpnConsumer,
   vpnDeleteBlockers,
   vpnDependents,
-  vpnForDatabase,
   vpnForServer
 } = await import('../src/main/services/vpn/dependencies')
 
 beforeEach(() => {
   servers.length = 0
-  databases.length = 0
-  tunnels.length = 0
   vpnIds.clear()
   clearAllVpnConsumers()
 })
 
 describe('stored references', () => {
-  it('finds servers and databases that name the profile', () => {
+  it('finds servers that name the profile', () => {
     servers.push({ id: 's1', name: 'bastion', vpnProfileId: 'v1' })
     servers.push({ id: 's2', name: 'other', vpnProfileId: null })
-    databases.push({ id: 'd1', name: 'prod', vpnProfileId: 'v1' })
-    databases.push({ id: 'd2', name: 'local', vpnProfileId: 'v2' })
 
     const deps = vpnDependents('v1')
-    expect(deps.map((d) => `${d.kind}:${d.id}`).sort()).toEqual(['database:d1', 'server:s1'])
+    expect(deps.map((d) => `${d.kind}:${d.id}`).sort()).toEqual(['server:s1'])
     expect(deps.every((d) => !d.live)).toBe(true)
-  })
-
-  it('follows a tunnel to the VPN of the server it rides', () => {
-    // A tunnel names a server, not a VPN, so a naive scan misses it entirely
-    // and the confirmation dialog under-reports what it is about to close.
-    servers.push({ id: 's1', name: 'bastion', vpnProfileId: 'v1' })
-    tunnels.push({ id: 't1', name: 'pg-forward', serverId: 's1' })
-    tunnels.push({ id: 't2', name: 'unrelated', serverId: 's9' })
-
-    const deps = vpnDependents('v1')
-    expect(deps.filter((d) => d.kind === 'tunnel').map((d) => d.id)).toEqual(['t1'])
   })
 
   it('reports nothing for a profile with no references', () => {
@@ -130,14 +110,7 @@ describe('resolution for dialling', () => {
     expect(vpnForServer('s1')).toBeNull()
   })
 
-  it('returns null for an unknown server or database', () => {
+  it('returns null for an unknown server', () => {
     expect(vpnForServer('nope')).toBeNull()
-    expect(vpnForDatabase('nope')).toBeNull()
-  })
-
-  it('resolves databases the same way', () => {
-    vpnIds.add('v1')
-    databases.push({ id: 'd1', name: 'prod', vpnProfileId: 'v1' })
-    expect(vpnForDatabase('d1')).toBe('v1')
   })
 })

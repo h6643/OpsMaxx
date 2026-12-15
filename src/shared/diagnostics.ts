@@ -64,13 +64,11 @@ export interface DiagnosticsCrash {
   componentStack: string | null
 }
 
-/** Counts, never names. "four databases" is support information; which four
+/** Counts, never names. "four servers" is support information; which four
  *  they are is the user's estate. */
 export interface DiagnosticsCounts {
   workspaces: number
   servers: number
-  databases: number
-  tunnels: number
   vpnProfiles: number
 }
 

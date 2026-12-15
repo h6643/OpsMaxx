@@ -216,6 +216,12 @@ const SETTING_INDEX: SettingEntry[] = [
   },
   {
     section: 'terminal',
+    titleKey: 'settingsPage.terminal.remoteShellIntegration.title',
+    descKey: 'settingsPage.index.remoteShellIntegration.desc',
+    aliases: 'ssh remote osc 133 prompt marks hints zsh bash'
+  },
+  {
+    section: 'terminal',
     titleKey: 'settingsPage.terminal.clickToMove.title',
     descKey: 'settingsPage.index.clickToMove.desc',
     aliases: 'mouse click cursor position move caret cmux'
@@ -840,6 +846,12 @@ export function Settings(): React.JSX.Element {
                 desc={t('settingsPage.terminal.shellIntegration.desc')}
                 checked={settings.shellIntegration === true}
                 onChange={(v) => setSettings({ shellIntegration: v })}
+              />
+              <SettingSwitch
+                label={t('settingsPage.terminal.remoteShellIntegration.title')}
+                desc={t('settingsPage.terminal.remoteShellIntegration.desc')}
+                checked={settings.remoteShellIntegration === true}
+                onChange={(v) => setSettings({ remoteShellIntegration: v })}
               />
               <SettingSwitch
                 label={t('settingsPage.terminal.clickToMove.title')}

@@ -654,10 +654,6 @@ describe('modes on the live bridge', () => {
     expect(asked).toEqual([])
   })
 
-  it('Read only still lists tunnels, which is a read', async () => {
-    const { c } = await agent('readOnly')
-    expect(await call(c, 'list_tunnels', {})).toContain('DB Forward')
-  })
 
   it('Ask first asks for a command the group allows outright', async () => {
     const { c } = await agent('ask')
@@ -686,36 +682,11 @@ describe('modes on the live bridge', () => {
     expect(ran).toEqual([{ server: '10.0.0.1', command: 'uptime' }])
   })
 
-  it('a Protected carrier server caps starting the tunnel it carries', async () => {
-    // Only the server is marked, not its workspace: set_tunnel has to pass the
-    // tunnel's carrier for the mark to reach it.
-    const { c } = await agent('bypass')
-    const out = await call(c, 'set_tunnel', { tunnelName: 'Vault Forward', running: true })
-    expect(asked).toHaveLength(1)
-    expect(asked[0].protectedTarget).toBe(true)
-    expect(out).toContain('Denied')
-  })
-
-  it('...while the tunnel on an unprotected carrier starts under Bypass without asking', async () => {
-    const { c } = await agent('bypass')
-    await call(c, 'set_tunnel', { tunnelName: 'DB Forward', running: true })
-    expect(asked).toEqual([])
-  })
-
   it("a Protected server's ask is one call at a time, never remembered for the session", async () => {
     const { c } = await agent('bypass')
     await call(c, 'execute_command', { serverName: 'Vault', command: 'uptime' })
     expect(asked).toHaveLength(1)
     expect(asked[0].sessionGrant).toBeUndefined()
-  })
-
-  it('a database reached through a Protected server is capped too', async () => {
-    const { c } = await agent('bypass')
-    const out = await call(c, 'query_database', { databaseName: 'Ledger', statement: 'DROP TABLE t' })
-    expect(asked).toHaveLength(1)
-    expect(asked[0].protectedTarget).toBe(true)
-    expect(out).toContain('Denied')
-    expect(queries).toEqual([])
   })
 
   it('no mode lets an agent save a connection to the OpsMaxx machine itself', async () => {
@@ -742,20 +713,6 @@ describe('modes on the live bridge', () => {
     expect(asked).toEqual([])
     expect(ran).toEqual([])
   })
-
-  // The bug this release fixed: the database, tunnel and VPN tools resolved the
-  // workspace with a helper that read an explicit No AI Access as "no
-  // assignment", so a workspace somebody had deliberately shut stayed open to
-  // them.
-  it.each(['auto', 'bypass'] as SessionMode[])(
-    'query_database is denied in a workspace set to No AI Access (%s)',
-    async (mode) => {
-      const { c } = await agent(mode)
-      const out = await call(c, 'query_database', { databaseName: 'Orders', statement: 'SELECT 1' })
-      expect(out).toMatch(/^Denied: .*No AI Access/)
-      expect(queries).toEqual([])
-    }
-  )
 
   it('Bypass reaches frp, the one refusal no access group can lift', async () => {
     const { c, name } = await agent('bypass')

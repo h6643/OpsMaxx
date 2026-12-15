@@ -8,6 +8,7 @@ import {
   integrationFor,
   parseOsc133,
   snippetFor,
+  REMOTE_INTEGRATION_BOOTSTRAP,
   zshPassthrough,
   type IntegrationShell
 } from '../src/shared/shellIntegration'
@@ -393,5 +394,31 @@ describe('cdLine', () => {
   it('refuses a backslash, which fish reads as an escape inside single quotes', () => {
     expect(cdLine('/tmp/ends-in\\')).toBeNull()
     expect(cdLine('C:\\Users\\x')).toBeNull()
+  })
+})
+
+describe('the remote install line', () => {
+  const LINE = REMOTE_INTEGRATION_BOOTSTRAP
+
+  it('installs the four marks and the cwd report, not just the cwd', () => {
+    for (const mark of ['133;A', '133;B', '133;C', '133;D']) expect(LINE).toContain(mark)
+    expect(LINE).toContain(']7;file://')
+    expect(LINE).toContain('PROMPT_COMMAND=')
+    expect(LINE).toContain('precmd_functions+=(__om_precmd)')
+  })
+
+  it('is one guarded line, and nothing inside the eval needs escaping again', () => {
+    expect(LINE.startsWith(' ')).toBe(true)
+    expect(LINE.endsWith('\n')).toBe(true)
+    const body = LINE.slice(1, -1)
+    expect(body).not.toContain('\n')
+    expect(body.startsWith('test -n "$BASH_VERSION$ZSH_VERSION" && eval \'')).toBe(true)
+    // Two delimiters only: a quote inside would end the eval argument early and
+    // turn the rest of the line into a separate command.
+    expect(body.split("'")).toHaveLength(3)
+  })
+
+  it('never reports the command line itself', () => {
+    expect(LINE).not.toContain('633;E')
   })
 })

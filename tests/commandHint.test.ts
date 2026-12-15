@@ -146,9 +146,9 @@ describe('accepting and dismissing', () => {
     return s
   }
 
-  it('sends the suggestion and clears the box', () => {
+  it('sends only the rest of the line, which is what the prompt lacks', () => {
     const { state, send } = hintAccept(offer())
-    expect(send).toBe('git status')
+    expect(send).toBe(' status')
     expect(state.typed).toBe('')
     expect(state.active).toBeNull()
   })

@@ -46,11 +46,15 @@
 // code, for the strictly worse property of modifying terminals this app does
 // not own. Turning the setting off is enough to undo all of this.
 //
-// A remote SSH session gets no OSC 133 and degrades to silence. A remote host
-// that already emits OSC 133 from its own dotfiles works for free, because the
-// renderer parses the marks wherever they come from. Its cwd is a separate
-// story: REMOTE_CWD_BOOTSTRAP at the bottom of this file is typed INTO the
-// remote shell, because there is no spawn here to attach anything to.
+// A remote SSH session gets nothing at spawn, because there is no spawn here:
+// ssh2 opens a channel and the far end runs whatever that account's login shell
+// is. It CAN be asked, though — REMOTE_INTEGRATION_BOOTSTRAP below is typed into
+// the session once, when "Remote shell integration" is on, and installs the
+// same marks for bash and zsh. A remote host that already emits OSC 133 from
+// its own dotfiles works for free either way, because the renderer parses the
+// marks wherever they come from. Its cwd is a separate story:
+// REMOTE_CWD_BOOTSTRAP is the narrower version of the same trick, for the Files
+// pane alone.
 //
 // ── Why the bodies are constants ───────────────────────────────────────────
 //
@@ -280,6 +284,38 @@ export const REMOTE_CWD_BOOTSTRAP =
   `if [ -n "$ZSH_VERSION" ]; then precmd_functions+=(__om_cwd); ` +
   `else PROMPT_COMMAND="__om_cwd\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; fi; ` +
   `__om_cwd'\n`
+
+/**
+ * The same one-line install, with the whole OSC 133 contract rather than only
+ * the cwd report. This is what makes command hints and click-to-move work on an
+ * SSH session; it is opt-in because it is typed into somebody else's shell.
+ *
+ * `eval`'s argument is single-quoted so nothing expands on the way in, which is
+ * also why the body may not contain a single quote: every byte inside is shell
+ * code that runs once, at install time. It captures the prompt suffix bytes at
+ * assignment (command substitution) rather than relying on prompt expansion of
+ * a variable — zsh only expands `${…}` in PS1 with PROMPT_SUBST, which is not a
+ * safe thing to switch on for the user.
+ *
+ * Safe in a shell it does not fit by the same `test … && eval` guard as the cwd
+ * one: fish and sh fail the test and never parse the body. Sending it twice
+ * installs a second hook that marks the same prompt twice, which is harmless;
+ * callers still send it once per session.
+ */
+export const REMOTE_INTEGRATION_BOOTSTRAP =
+  ` test -n "$BASH_VERSION$ZSH_VERSION" && eval '` +
+  `__om_s=0; ` +
+  `__om_precmd() { __om_s=$?; printf "\\033]133;D;%s\\007" "$__om_s"; printf "\\033]133;A\\007"; printf "\\033]7;file://%s\\007" "$PWD"; }; ` +
+  `__om_preexec() { printf "\\033]133;C\\007"; }; ` +
+  `if [ -n "$ZSH_VERSION" ]; then ` +
+  `precmd_functions+=(__om_precmd); preexec_functions+=(__om_preexec); ` +
+  `PS1="$PS1%{$(printf "\\033]133;B\\007")%}"; ` +
+  `else ` +
+  `PROMPT_COMMAND="__om_precmd\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; ` +
+  `PS0="$(printf "\\033]133;C\\007")"; ` +
+  `PS1="$PS1\\[$(printf "\\033]133;B\\007")\\]"; ` +
+  `fi; ` +
+  `__om_precmd'\n`
 
 /**
  * The text "cd terminal here" types, or null when the path cannot be typed.

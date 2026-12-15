@@ -7,8 +7,6 @@
 // store.ts's job.
 import { loadData } from './store'
 import type { SshAuth, SshHop } from '../../shared/ssh'
-import type { DbKind } from '../../shared/db'
-import type { TunnelKind } from '../../shared/tunnel'
 import type { VpnKind, VpnMode } from '../../shared/vpn'
 import type { CicdProvider } from '../../shared/cicd'
 import type { RdpSettings } from '../../shared/rdp'
@@ -76,48 +74,6 @@ export interface CachedServer {
   legacyAlgorithms?: true
 }
 
-export interface CachedDatabase {
-  id: string
-  /**
-   * Which revision of the record this is. See `DatabaseConn.rev`.
-   *
-   * Cached because main keys its client cache on the database id and compares
-   * revisions on every hit. A bridge caller that sent none while the app sent
-   * one would not merely open a second client -- both would be claiming the
-   * SAME key, so each call would close the other's and rebuild, thrashing the
-   * connection for as long as both were in use.
-   */
-  rev?: number
-  workspaceId: string
-  name: string
-  kind: DbKind
-  host: string
-  port: number
-  username: string
-  database: string
-  ssl: boolean
-  /** Absent means the certificate is checked. Set by a person, never an agent. */
-  tlsVerify?: boolean
-  uri: boolean
-  // Reached through this SSH server when set, exactly as an interactive
-  // connection would be.
-  sshServerId: string | null
-  // A Docker container named in place of an address. See shared/dockerDb.ts.
-  container: string | null
-  // As on CachedServer: main-internal, and never returned to an agent.
-  vpnProfileId: string | null
-}
-
-export interface CachedTunnel {
-  id: string
-  workspaceId: string
-  name: string
-  kind: TunnelKind
-  serverId: string | null
-  listen: string
-  target: string
-}
-
 // Deliberately narrower than VpnProfile. The MCP bridge is allowed to say a
 // profile exists, what engine carries it and how many things it exposes; it is
 // never allowed to say WHERE it points. So the endpoint, the peer keys, the
@@ -170,8 +126,6 @@ interface DataShape {
   workspaces?: unknown
   folders?: unknown
   servers?: unknown
-  databases?: unknown
-  tunnels?: unknown
   vpns?: unknown
   cicdConnections?: unknown
 }
@@ -289,38 +243,6 @@ function parseRdp(raw: unknown): RdpSettings | null {
   }
 }
 
-function isDbKind(v: unknown): v is DbKind {
-  return v === 'postgres' || v === 'mysql' || v === 'mssql' || v === 'mongodb' || v === 'redis' || v === 'clickhouse'
-}
-
-function isTunnelKind(v: unknown): v is TunnelKind {
-  return v === 'local' || v === 'remote' || v === 'socks'
-}
-
-function parseDatabases(raw: unknown): CachedDatabase[] {
-  if (!Array.isArray(raw)) return []
-  return raw
-    .filter(isRecord)
-    .filter((d) => typeof d.id === 'string' && typeof d.workspaceId === 'string')
-    .map((d) => ({
-      id: d.id as string,
-      workspaceId: d.workspaceId as string,
-      name: asString(d.name, asString(d.host)),
-      kind: isDbKind(d.kind) ? d.kind : 'postgres',
-      host: asString(d.host),
-      port: asNumber(d.port, 0),
-      username: asString(d.username),
-      database: asString(d.database),
-      ssl: d.ssl === true,
-      ...(d.tlsVerify === false ? { tlsVerify: false } : {}),
-      uri: d.uri === true,
-      sshServerId: typeof d.sshServerId === 'string' ? d.sshServerId : null,
-      container: typeof d.container === 'string' && d.container !== '' ? d.container : null,
-      vpnProfileId: typeof d.vpnProfileId === 'string' ? d.vpnProfileId : null,
-      ...(typeof d.rev === 'number' ? { rev: d.rev } : {})
-    }))
-}
-
 function isVpnKind(v: unknown): v is VpnKind {
   return v === 'wireguard' || v === 'openvpn' || v === 'frp'
 }
@@ -371,28 +293,6 @@ function parseCicdConnections(raw: unknown): CachedCicdConnection[] {
     }))
 }
 
-function parseTunnels(raw: unknown): CachedTunnel[] {
-  if (!Array.isArray(raw)) return []
-  return raw
-    .filter(isRecord)
-    .filter((t) => typeof t.id === 'string' && typeof t.workspaceId === 'string')
-    .map((t) => ({
-      id: t.id as string,
-      workspaceId: t.workspaceId as string,
-      name: asString(t.name, t.id as string),
-      kind: isTunnelKind(t.kind) ? t.kind : 'local',
-      serverId: typeof t.serverId === 'string' ? t.serverId : null,
-      listen: asString(t.listen),
-      target: asString(t.target)
-    }))
-}
-
-// Builds the same shape the renderer sends over ssh:connect/sftp:connect for
-// this server, so the MCP bridge authenticates through the identical
-// jump-host chain and credential resolver as an interactive session. The
-// sessionId/cols/rows fields exist only to satisfy sftp.ts/metrics.ts's
-// SshConnectConfig parameter type — they have no interactive terminal, so
-// there is no real PTY size to report.
 export function serverToSshConfig(
   server: CachedServer
 ): CachedHop & { hops: CachedHop[]; sessionId: string; cols: number; rows: number } {
@@ -417,8 +317,6 @@ export function serverToSshConfig(
 let workspaces: CachedWorkspace[] = []
 let folders: CachedFolder[] = []
 let servers: CachedServer[] = []
-let databases: CachedDatabase[] = []
-let tunnels: CachedTunnel[] = []
 let vpns: CachedVpn[] = []
 let cicdConnections: CachedCicdConnection[] = []
 
@@ -427,34 +325,12 @@ export function refreshMcpDataCache(data?: unknown): void {
   workspaces = parseWorkspaces(raw?.workspaces)
   folders = parseFolders(raw?.folders)
   servers = parseServers(raw?.servers)
-  databases = parseDatabases(raw?.databases)
-  tunnels = parseTunnels(raw?.tunnels)
   vpns = parseVpns(raw?.vpns)
   cicdConnections = parseCicdConnections(raw?.cicdConnections)
 }
 
 // Same scoping rule as servers: a session only ever sees what is inside the
 // workspace(s) it was granted, and never a credential.
-export function listCachedDatabases(workspaceId?: string | string[]): CachedDatabase[] {
-  if (!workspaceId) return databases
-  const ids = Array.isArray(workspaceId) ? workspaceId : [workspaceId]
-  return databases.filter((d) => ids.includes(d.workspaceId))
-}
-
-export function getCachedDatabase(id: string): CachedDatabase | null {
-  return databases.find((d) => d.id === id) ?? null
-}
-
-export function listCachedTunnels(workspaceId?: string | string[]): CachedTunnel[] {
-  if (!workspaceId) return tunnels
-  const ids = Array.isArray(workspaceId) ? workspaceId : [workspaceId]
-  return tunnels.filter((t) => ids.includes(t.workspaceId))
-}
-
-export function getCachedTunnel(id: string): CachedTunnel | null {
-  return tunnels.find((t) => t.id === id) ?? null
-}
-
 export function listCachedVpns(workspaceId?: string | string[]): CachedVpn[] {
   if (!workspaceId) return vpns
   const ids = Array.isArray(workspaceId) ? workspaceId : [workspaceId]

@@ -1,10 +1,5 @@
 import type { VpnDependent } from '../../../shared/vpn'
-import {
-  getCachedVpn,
-  listCachedDatabases,
-  listCachedServers,
-  listCachedTunnels
-} from '../mcpDataCache'
+import { getCachedVpn, listCachedServers } from '../mcpDataCache'
 
 // What breaks if this VPN goes away.
 //
@@ -59,24 +54,6 @@ export function vpnDependents(vpnProfileId: string): VpnDependent[] {
       out.push({ kind: 'server', id: s.id, name: s.name, live: false })
     }
   }
-  for (const d of listCachedDatabases()) {
-    if (d.vpnProfileId === vpnProfileId) {
-      out.push({ kind: 'database', id: d.id, name: d.name, live: false })
-    }
-  }
-  // A tunnel rides a server, so it inherits that server's VPN rather than
-  // naming one itself. Resolving it here means the confirmation dialog can say
-  // "and 2 tunnels" instead of leaving the user to work that out.
-  const viaServer = new Set(
-    listCachedServers()
-      .filter((s) => s.vpnProfileId === vpnProfileId)
-      .map((s) => s.id)
-  )
-  for (const t of listCachedTunnels()) {
-    if (t.serverId && viaServer.has(t.serverId)) {
-      out.push({ kind: 'tunnel', id: t.id, name: t.name, live: false })
-    }
-  }
 
   for (const dep of live.get(vpnProfileId)?.values() ?? []) out.push(dep)
   return out
@@ -104,13 +81,6 @@ export function vpnDeleteBlockers(vpnProfileId: string): VpnDependent[] {
 export function vpnForServer(serverId: string): string | null {
   const s = listCachedServers().find((x) => x.id === serverId)
   const id = s?.vpnProfileId ?? null
-  if (!id) return null
-  return getCachedVpn(id) ? id : null
-}
-
-export function vpnForDatabase(databaseId: string): string | null {
-  const d = listCachedDatabases().find((x) => x.id === databaseId)
-  const id = d?.vpnProfileId ?? null
   if (!id) return null
   return getCachedVpn(id) ? id : null
 }

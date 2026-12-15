@@ -99,7 +99,6 @@ import type {
   JobTemplatesBridge
 } from '../shared/jobCompose'
 import type { StoreAlertKind } from '../shared/webhook'
-import type { BytesReading } from '../shared/bytesForecast'
 import type { EnginePrecheckProbe } from '../shared/enginePrecheck'
 import type { PackageManager } from '../shared/hostFacts'
 import type { ImageScanProbe } from '../shared/imageScan'
@@ -178,15 +177,11 @@ export interface SshPromptRequest {
   instructions: string
   prompts: { prompt: string; echo: boolean }[]
 }
-import type { DbConnectConfig, DbInfo, DbQueryResult, DbTestResult } from '../shared/db'
-import type { DbShellResult } from '../shared/dbshell'
-import type { DbOpsReport } from '../shared/dbOps'
 import type { KernelStatus } from '../shared/kernelStatus'
 import type { StorageLayout } from '../shared/storageLayout'
 import type { NetworkInfo } from '../shared/network'
 import type { ListeningPortsInfo } from '../shared/listeningPorts'
 import type { RdpDesktopSize, RdpTicketResult } from '../shared/rdp'
-import type { TunnelConfig, TunnelResult, TunnelSshConfig, TunnelStatus } from '../shared/tunnel'
 import type {
   FrpTokenResult,
   OpenVpnCredentialsRequest,
@@ -1182,13 +1177,7 @@ const api = {
   // panel calls at runtime and finds undefined.
   capacity: {
     trends: (hostId: string, windowDays: number): Promise<CapacityReport | null> =>
-      ipcRenderer.invoke('capacity:trends', hostId, windowDays),
-    dbGrowth: (
-      connectionId: string,
-      windowDays: number,
-      ceilingBytes?: number
-    ): Promise<BytesReading | null> =>
-      ipcRenderer.invoke('capacity:db-growth', connectionId, windowDays, ceilingBytes)
+      ipcRenderer.invoke('capacity:trends', hostId, windowDays)
   } satisfies CapacityBridge,
   // Roadmap item 27. Four channels and deliberately no fifth: there is no
   // `run` and no `test`, because a button that fired a rule on demand would be
@@ -1703,35 +1692,6 @@ const api = {
       return () => ipcRenderer.removeListener('fleet:progress', h)
     }
   },
-  db: {
-    test: (cfg: DbConnectConfig): Promise<DbTestResult> => ipcRenderer.invoke('db:test', cfg),
-    query: (cfg: DbConnectConfig, text: string): Promise<DbQueryResult> =>
-      ipcRenderer.invoke('db:query', cfg, text),
-    info: (cfg: DbConnectConfig): Promise<DbInfo> => ipcRenderer.invoke('db:info', cfg),
-    shell: (cfg: DbConnectConfig, line: string): Promise<DbShellResult> =>
-      ipcRenderer.invoke('db:shell', cfg, line),
-    close: (id: string): Promise<void> => ipcRenderer.invoke('db:close', id),
-    // Read-only operational answers for PostgreSQL and MySQL/MariaDB. There is
-    // no write counterpart and there is not meant to be one.
-    ops: (cfg: DbConnectConfig): Promise<DbOpsReport> => ipcRenderer.invoke('db:ops', cfg),
-    /**
-     * The size sampler's desired state, and what it is doing.
-     *
-     * These handlers have existed in main since the sampler was written and
-     * had no bridge and no caller, so the sampler never ran at all — every
-     * database size series was empty and nothing said why. The renderer owns
-     * the connection list, so it is the only thing that can say what to sample.
-     *
-     * `targets` carry a resolved config and NO credential: main looks one up by
-     * the record's id, which is what keeps every password on that side.
-     */
-    samplerConfigure: (cfg: {
-      enabled: boolean
-      targets: { connectionId: string; cfg: DbConnectConfig }[]
-      intervalMs: number
-    }): Promise<unknown> => ipcRenderer.invoke('db:sampler-configure', cfg),
-    samplerStatus: (): Promise<unknown> => ipcRenderer.invoke('db:sampler-status')
-  },
   notify: {
     show: (title: string, body: string): Promise<boolean> =>
       ipcRenderer.invoke('notify:show', title, body)
@@ -1855,18 +1815,6 @@ const api = {
      *  about TLS. */
     advisory: (serverId: string): Promise<string | null> =>
       ipcRenderer.invoke('rdp:advisory', serverId)
-  },
-  tunnel: {
-    start: (cfg: TunnelConfig, ssh: TunnelSshConfig): Promise<TunnelResult> =>
-      ipcRenderer.invoke('tunnel:start', cfg, ssh),
-    stop: (id: string): Promise<void> => ipcRenderer.invoke('tunnel:stop', id),
-    list: (): Promise<TunnelStatus[]> => ipcRenderer.invoke('tunnel:list'),
-    onStatus: (id: string, cb: (s: TunnelStatus) => void): (() => void) => {
-      const ch = `tunnel:status:${id}`
-      const h = (_e: IpcRendererEvent, s: TunnelStatus): void => cb(s)
-      ipcRenderer.on(ch, h)
-      return () => ipcRenderer.removeListener(ch, h)
-    }
   },
   vpn: {
     list: (): Promise<VpnStatus[]> => ipcRenderer.invoke('vpn:list'),

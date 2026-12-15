@@ -176,8 +176,6 @@ describe('the diagnostics payload', () => {
 
     expect(fields.get('servers')).toBe('2')
     expect(fields.get('workspaces')).toBe('2')
-    expect(fields.get('databases')).toBe('1')
-    expect(fields.get('tunnels')).toBe('1')
     expect(fields.get('vpnProfiles')).toBe('1')
     expect(fields.get('enabled')).toBe('cron docker')
     expect(fields.get('channel')).toBe('stable')
@@ -205,9 +203,7 @@ describe('the diagnostics payload', () => {
       'version'
     ])
     expect(Object.keys(d.counts).sort()).toEqual([
-      'databases',
       'servers',
-      'tunnels',
       'vpnProfiles',
       'workspaces'
     ])

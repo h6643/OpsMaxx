@@ -60,25 +60,6 @@ describe('server instructions', () => {
     expect(instructions).toMatch(/never see hostnames/i)
   })
 
-  // This assertion used to require the OPPOSITE, and so pinned the bug in place:
-  // the instructions claimed tunnels, port forwarding and databases did not exist
-  // while list_tunnels, set_tunnel, list_databases and query_database were all
-  // registered and allowed. The agent was being told to refuse work it was
-  // permitted to do, and the test guarded that.
-  it('never claims a registered tool is unavailable', () => {
-    const instructions = client.getInstructions() ?? ''
-    const index = instructions.indexOf('Not available')
-    expect(index).toBeGreaterThan(-1)
-    const notAvailable = instructions.slice(index).toLowerCase()
-    const claims: [string, string][] = [
-      ['tunnel', 'list_tunnels'],
-      ['port forwarding', 'set_tunnel'],
-      ['database', 'list_databases']
-    ]
-    for (const [topic, tool] of claims) {
-      if (tools.some((t) => t.name === tool)) expect(notAvailable).not.toContain(topic)
-    }
-  })
 
   it('names the areas that genuinely have no tool, so the agent does not shell out to reach them', () => {
     const instructions = (client.getInstructions() ?? '').toLowerCase()
@@ -142,23 +123,15 @@ describe('tool metadata', () => {
       // Arbitrary text run inside a container, whose effects OpsMaxx does not
       // model -- execute_command's reason, one hop further in.
       'pod_command',
-      'query_database',
       'rerun_run',
       // Dials a real host and hangs up. It runs nothing and returns nothing
       // from the far end, but whether the connection comes up is a fact about
       // the outside world and not about OpsMaxx's own configuration.
       'test_connection',
-      // The database half of test_connection, for the same reason.
-      'test_database',
       'trigger_run'
     ])
   })
 
-  it('does not let a tunnel tool claim an open world', () => {
-    // set_tunnel can only run a tunnel the user already defined, so its effects
-    // are fully described by OpsMaxx's own configuration.
-    expect(byName('set_tunnel').annotations?.openWorldHint).toBeFalsy()
-  })
 
   it('does not let a VPN tool claim an open world either', () => {
     // Same reasoning: set_vpn can only run a profile that already exists.

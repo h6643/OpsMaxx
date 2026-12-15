@@ -121,12 +121,17 @@ export function hintKey(state: CommandHintState, data: string): CommandHintState
 }
 
 /**
- * Enter: send the suggestion in place of the partial command, or say there was
- * nothing to send, which is what the caller then does on its own.
+ * Enter, or Right/End: the rest of the suggestion, ready to be typed into the
+ * line the user already has, or null when there was nothing to send.
+ *
+ * The remainder, not the whole command: the prefix is already on the line, and
+ * pasting the whole thing after it produced `git stag it status` — the exact
+ * accident the bar version had.
  */
 export function hintAccept(state: CommandHintState): { state: CommandHintState; send: string | null } {
   if (!state.active) return { state, send: null }
-  return { state: { ...state, typed: '', active: null }, send: state.active }
+  const send = state.active.slice(state.typed.length)
+  return { state: { ...state, typed: '', active: null }, send: send.length > 0 ? send : null }
 }
 
 /**

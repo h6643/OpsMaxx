@@ -407,6 +407,18 @@ export interface AppSettings {
    * and without them there is no prompt to anchor it to.
    */
   commandHints?: boolean
+  /**
+   * Ask each SSH shell to report OSC 133 and its cwd, by typing one line into
+   * it once the channel is ready. Optional, absence reads as OFF.
+   *
+   * Separate from `shellIntegration`, which is chosen at spawn and therefore
+   * only ever reaches local shells: this one is text written into somebody
+   * else's session, and it can land in a program that took the prompt before
+   * the line arrived. The setting exists so that is a decision rather than a
+   * surprise, and it is harmless in sh/fish (the line is guarded and they never
+   * parse it).
+   */
+  remoteShellIntegration?: boolean
   // Whether a job may detach from its channel and run on under a marker
   // directory (roadmap B2). Absence reads as ENABLED, in both the store and
   // main, for localTerminalEnabled's reason a few lines above: a `false` that

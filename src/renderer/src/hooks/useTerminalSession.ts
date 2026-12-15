@@ -12,7 +12,7 @@ import {
 } from './useSessionRecovery'
 import { useResolvedTheme } from './useResolvedTheme'
 import { resolveScheme, type TerminalScheme } from '../../../shared/terminalTheme'
-import { parseOsc133, parseOsc7 } from '../../../shared/shellIntegration'
+import { parseOsc133, parseOsc7, REMOTE_INTEGRATION_BOOTSTRAP } from '../../../shared/shellIntegration'
 import { parseOsc52 } from '../../../shared/osc52'
 import { NO_PROMPT, applyMark, movementFor, isClickNotDrag, type PromptState } from '../lib/clickToMove'
 import {
@@ -274,7 +274,7 @@ export function setupTerminalUX(
    * invisible to anyone who does not use it. `active` reads a ref, so the
    * handler built once per pane always answers for the line as it is now.
    */
-  hints?: { active: () => boolean; accept: () => void; dismiss: () => void }
+  hints?: { active: () => boolean; accept: () => void; complete: () => void; dismiss: () => void }
 ): () => void {
   const copySel = (): void => {
     const sel = term.getSelection()
@@ -362,24 +362,40 @@ export function setupTerminalUX(
       return false
     }
     /**
-     * Enter and Esc, and ONLY while an offer is showing.
+     * The hint's keys, and ONLY while an offer is showing.
      *
-     * Enter takes the suggestion rather than running the partial command, and
-     * Esc takes it back. With no offer both keys are the shell's, so nothing
-     * about a line typed without a hint changes. A modified Enter is left alone
-     * too: Alt+Enter and Ctrl+Enter mean something to a few shells, and this has
-     * no business rewriting them.
+     * Enter completes the line and runs it; Right or End completes it without
+     * running, the way an inline suggestion is accepted everywhere else; Esc
+     * takes it back. Any key that moves the cursor or edits the line elsewhere
+     * drops the offer instead of pretending the ghost still sits at the caret.
+     * Backspace is left to the shell and re-offers from the shorter line, and
+     * modifiers are not keys of their own.
      */
     if (hints && hints.active()) {
-      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
+      if (plain && e.key === 'Escape') {
         e.preventDefault()
         hints.dismiss()
         return false
       }
-      if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      if (plain && e.key === 'Enter') {
         e.preventDefault()
         hints.accept()
         return false
+      }
+      if (plain && (e.key === 'ArrowRight' || e.key === 'End')) {
+        e.preventDefault()
+        hints.complete()
+        return false
+      }
+      if (['Shift', 'Control', 'Alt', 'Meta', 'Backspace'].includes(e.key)) return true
+      if (
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        ['ArrowLeft', 'Home', 'ArrowUp', 'ArrowDown', 'Tab', 'PageUp', 'PageDown', 'Delete'].includes(e.key)
+      ) {
+        hints.dismiss()
       }
     }
     return true // everything else goes to the shell
@@ -418,6 +434,24 @@ export function setupTerminalUX(
  * to redial without costing the user the scrollback of the pane they were
  * reading.
  */
+/**
+ * The inline suggestion: the rest of the command, and where the caret is so the
+ * ghost can be drawn there.
+ *
+ * Coordinates are CSS pixels relative to the terminal wrapper (the offset
+ * parent of the absolutely-positioned ghost), measured at commit time. The
+ * offer is recomputed on every keystroke, and any key that moves the caret
+ * retracts it, so those coordinates describe the line as it is now.
+ */
+export interface HintOffer {
+  remainder: string
+  left: number
+  top: number
+  cellH: number
+  fontFamily: string
+  fontSize: number
+}
+
 export function useTerminalSession(
   transport: TerminalTransport,
   hostRef: React.RefObject<HTMLDivElement | null>,
@@ -446,9 +480,9 @@ export function useTerminalSession(
   cancelRecovery: () => void
   /** Copy a confirmed image to the server and paste its path. */
   pasteImage: (png: Uint8Array) => Promise<void>
-  /** The command hint on offer at this prompt, or null. */
-  hint: string | null
-  /** Take the offer: put it on the line and run it. */
+  /** The command hint on offer at this prompt, and where its ghost sits. */
+  hint: HintOffer | null
+  /** Complete the line and run it. */
   acceptHint: () => void
   /** Take it back. */
   dismissHint: () => void
@@ -488,13 +522,14 @@ export function useTerminalSession(
    * live listener without rebuilding the terminal and dropping the session.
    */
   const commandHints = useApp((s) => s.settings.commandHints === true)
+  const remoteShellIntegration = useApp((s) => s.settings.remoteShellIntegration === true)
   const commandHintsRef = useRef(commandHints)
   commandHintsRef.current = commandHints
   /** Everything the hint logic knows, kept off React's render path. */
   const hintRef = useRef<CommandHintState>(createHintState())
   /** Buffer row the last prompt was printed on; the harvest starts after it. */
   const lastPromptRowRef = useRef<number | null>(null)
-  const [hint, setHint] = useState<string | null>(null)
+  const [hint, setHint] = useState<HintOffer | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
   const sessionRef = useRef<string | null>(null)
@@ -503,15 +538,63 @@ export function useTerminalSession(
   const initialFontSize = useRef(fontSize)
 
   /**
-   * Keep the ref and the rendered bar in step.
+   * Where the ghost goes, in pixels relative to the terminal wrapper.
    *
-   * The state itself lives in the ref, because it changes on every keystroke and
-   * re-rendering this hook for that would be a pointless cost — the same reason
-   * the prompt state is a ref. React is told only when the OFFER changes.
+   * Measured from the PROMPT's input mark plus the typed characters, not from
+   * the live cursor: `onData` fires as the key is pressed, before the shell has
+   * echoed it back, so the cursor on screen is still one or more characters
+   * behind what the user has typed. The input column is fixed at the B mark, so
+   * adding the length is right the moment the key is folded.
+   *
+   * Hidden when the prompt is scrolled out of view, or when the suggestion
+   * would wrap onto the next row: wrapping the ghost correctly needs one span
+   * per row, and a suggestion that long is rare enough that the bar's old
+   * ambiguity was worse than simply not drawing it.
+   */
+  const hintAnchor = (typed: number, tail: number): Omit<HintOffer, 'remainder'> | null => {
+    const term = termRef.current
+    const host = hostRef.current
+    const wrap = host?.parentElement
+    const screen = host?.querySelector('.xterm-screen') as HTMLElement | null
+    const prompt = promptRef.current
+    if (!term || !wrap || !screen || prompt.inputRow === null || prompt.inputCol === null) return null
+    const buf = term.buffer.active
+    const cols = term.cols
+    const start = prompt.inputCol + typed
+    const end = start + tail
+    if (Math.floor(end / cols) !== Math.floor(start / cols)) return null
+    const row = prompt.inputRow + Math.floor(start / cols) - buf.viewportY
+    if (row < 0 || row >= term.rows) return null
+    const wr = wrap.getBoundingClientRect()
+    const sr = screen.getBoundingClientRect()
+    const cellW = sr.width / cols
+    const cellH = sr.height / term.rows
+    return {
+      left: sr.left - wr.left + (start % cols) * cellW,
+      top: sr.top - wr.top + row * cellH,
+      cellH,
+      fontFamily: term.options.fontFamily ?? 'monospace',
+      fontSize: term.options.fontSize ?? 13
+    }
+  }
+
+  /**
+   * Keep the ref and the rendered ghost in step.
+   *
+   * The state itself lives in the ref, because it changes on every keystroke
+   * and re-rendering for that would be a pointless cost — the same reason the
+   * prompt state is a ref. React is told only when the OFFER changes, and the
+   * offer carries the caret position measured now.
    */
   const commitHint = (next: CommandHintState): void => {
     hintRef.current = next
-    setHint(next.active)
+    if (!next.active) {
+      setHint(null)
+      return
+    }
+    const remainder = next.active.slice(next.typed.length)
+    const anchor = hintAnchor(next.typed.length, remainder.length)
+    setHint(anchor && remainder ? { remainder, ...anchor } : null)
   }
 
   /**
@@ -535,24 +618,30 @@ export function useTerminalSession(
     commitHint(hintKey(state, data))
   }
 
-  /** Enter on an offer: put the command on the line and run it. */
-  const acceptHint = useCallback((): void => {
+  /** The rest of the suggested command, typed into the line, and optionally run. */
+  const takeHint = (run: boolean): void => {
     const term = termRef.current
     if (!term) return
-    const { state, send } = hintAccept(hintRef.current)
+    const current = hintRef.current
+    const { state, send } = hintAccept(current)
     if (!send) return
-    commitHint(state)
-    // PASTED, not typed, so bracketed paste keeps a multi-word command on the
-    // line until the Enter that follows, and a shell cannot run it twice.
-    term.paste(send)
-    term.input('\r')
+    const full = current.active ?? ''
+    // SEND FIRST: term.input fires onData synchronously, and onInput folds what
+    // went out. Committing the cleared state before that would fold the tail
+    // into an empty line and leave every later keystroke counted from there.
+    term.input(send)
+    if (run) term.input('\r')
+    // Completing without running leaves the whole command on the line, so that
+    // is what later keystrokes continue from. Running is followed by a prompt,
+    // whose marks reset this anyway.
+    commitHint(run ? state : { ...state, typed: full })
     term.focus()
-  }, [])
+  }
+  const acceptHint = (): void => takeHint(true)
+  const completeHint = (): void => takeHint(false)
 
   /** Esc on an offer: take it back. */
-  const dismissHint = useCallback((): void => {
-    commitHint(hintDismiss(hintRef.current))
-  }, [])
+  const dismissHint = (): void => commitHint(hintDismiss(hintRef.current))
 
   /**
    * What the terminal's key handler is allowed to do about hints.
@@ -564,10 +653,12 @@ export function useTerminalSession(
   const hintApiRef = useRef({
     active: (): boolean => hintRef.current.active !== null,
     accept: (): void => acceptHint(),
+    complete: (): void => completeHint(),
     dismiss: (): void => dismissHint()
   })
   hintApiRef.current.active = (): boolean => hintRef.current.active !== null
   hintApiRef.current.accept = (): void => acceptHint()
+  hintApiRef.current.complete = (): void => completeHint()
   hintApiRef.current.dismiss = (): void => dismissHint()
 
   // Why the session ended, or null while it is alive. A closed session used to
@@ -808,6 +899,15 @@ export function useTerminalSession(
       })
     )
 
+    /**
+     * The remote shell is asked for its marks here, once.
+     *
+     * Only SSH has a serverId, and only when the setting is on: the line is
+     * typed into somebody else's session, so it is a decision rather than a
+     * side effect of connecting. `ready` is the closest thing to "the shell is
+     * running" this transport reports.
+     */
+    let askedForMarks = false
     const offData = transport.onData(sessionId, (d) => {
       // xterm calls back once the chunk has been parsed into the buffer. Main
       // stops reading the pty when too many code units are outstanding, so
@@ -826,6 +926,10 @@ export function useTerminalSession(
         transport.onLifecycle?.('online')
         setOnline(true)
         if (tabId) setTabSession(tabId, sessionId)
+        if (!askedForMarks && remoteShellIntegration && transport.serverId) {
+          askedForMarks = true
+          transport.write(sessionId, REMOTE_INTEGRATION_BOOTSTRAP)
+        }
       } else {
         term.writeln(
           `\r\n\x1b[31m${t('hooks.terminalSession.connectionFailedWith', { error: s.message ?? 'unknown error' })}\x1b[0m`

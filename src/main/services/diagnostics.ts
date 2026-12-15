@@ -2,13 +2,7 @@ import { app } from 'electron'
 import { release } from 'node:os'
 import { isPortable } from '../portable'
 import { getUpdatePrefs } from './updatePrefs'
-import {
-  listCachedDatabases,
-  listCachedServers,
-  listCachedTunnels,
-  listCachedVpns,
-  listCachedWorkspaces
-} from './mcpDataCache'
+import { listCachedServers, listCachedVpns, listCachedWorkspaces } from './mcpDataCache'
 import { getMcpConfig } from './mcpAuth'
 import { isLocalTerminalEnabled } from './localGate'
 import { isAccessWriteEnabled } from './accessWriteGate'
@@ -129,8 +123,6 @@ export function collectDiagnostics(
     counts: {
       workspaces: listCachedWorkspaces().length,
       servers: listCachedServers().length,
-      databases: listCachedDatabases().length,
-      tunnels: listCachedTunnels().length,
       vpnProfiles: listCachedVpns().length
     },
     modulesEnabled: MODULES.filter((m) => moduleEnabled(modules, m.id)).map((m) => m.id),

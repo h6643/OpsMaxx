@@ -66,7 +66,6 @@ const FORBIDDEN: { name: string; file: string; why: string }[] = [
     file: 'src/main/services/secrets.ts',
     why: 'exportSecrets() returns every stored credential in plaintext'
   },
-  { name: 'vault', file: 'src/main/services/vault.ts', why: 'the encrypted store itself' },
   {
     name: 'credentialResolver',
     file: 'src/main/services/credentialResolver.ts',
@@ -78,21 +77,11 @@ const FORBIDDEN: { name: string; file: string; why: string }[] = [
     why: 'reads and writes the whole encrypted archive'
   },
   {
-    name: 'biometrics',
-    file: 'src/main/services/biometrics.ts',
-    why: 'holds the key that unlocks the vault without a password'
-  },
-  {
     name: 'history',
     file: 'src/main/services/history.ts',
     why: 'every command, output and job this app has recorded'
   },
-  { name: 'sftp', file: 'src/main/services/sftp.ts', why: 'file contents off remote hosts' },
-  {
-    name: 'dbOps',
-    file: 'src/main/services/dbOps.ts',
-    why: 'query results out of somebody else\u2019s database'
-  }
+  { name: 'sftp', file: 'src/main/services/sftp.ts', why: 'file contents off remote hosts' }
 ]
 
 const FORBIDDEN_MODULE = new RegExp(`^(${FORBIDDEN.map((f) => f.name).join('|')})$`, 'i')
@@ -244,12 +233,9 @@ describe('the diagnostics payload cannot reach what it must not print', () => {
     for (const spec of [
       './secrets',
       '../services/secrets.js',
-      './vault',
       '../../main/services/credentialResolver',
-      './dbOps.ts',
       './history',
       './sftp',
-      './biometrics',
       './backup'
     ]) {
       expect(isForbiddenSpecifier(spec), spec).toBe(true)

@@ -448,8 +448,6 @@ const MUST_BE_IN_CLOSURE = [
   'src/main/services/cloud/cloudExec.ts',
   'src/main/services/cloud/providers/gcp.ts',
   'src/main/services/sftp.ts',
-  'src/main/services/db.ts',
-  'src/main/services/tunnel.ts',
   'src/main/services/metrics.ts',
   'src/main/services/vpn/managerApi.ts',
   'src/shared/mcp.ts',
