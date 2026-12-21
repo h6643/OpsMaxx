@@ -46,6 +46,11 @@ export const WINDOWS_PS_SCRIPT = [
   '$os = Get-CimInstance Win32_OperatingSystem',
   '$cs = Get-CimInstance Win32_ComputerSystem',
   '$cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average',
+  // Per-core utilisation. `Win32_Processor.LoadPercentage` above is per
+  // SOCKET, so a single pinned core on a many-core box is invisible in it.
+  // The formatted PerfOS counter is already scaled 0-100 per instance; the
+  // instance names are the core numbers, and `_Total` is dropped.
+  '$proc = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor',
   '$sys = $env:SystemDrive',
   '$ld = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID=\'$sys\'" | Select-Object -First 1',
   '$net = Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface | Where-Object { $_.Name -notmatch \'Loopback|isatap|Teredo|Pseudo\' }',
@@ -66,6 +71,7 @@ export const WINDOWS_PS_SCRIPT = [
   '  bootIso = $(if ($os.LastBootUpTime) { $os.LastBootUpTime.ToString(\'o\') } else { $null })',
   '  hostname = $env:COMPUTERNAME',
   '  kernel = "$($os.Caption) $($os.Version)"',
+  "  cpuCores = @($proc | Where-Object { $_.Name -match '^[0-9]+$' } | Sort-Object { [int]$_.Name } | ForEach-Object { [int]$_.PercentProcessorTime })",
   '  cores = $cs.NumberOfLogicalProcessors',
   '} | ConvertTo-Json -Compress'
 ].join('\n')
@@ -92,6 +98,7 @@ interface WindowsRaw {
   bootIso?: string | null
   hostname?: string | null
   kernel?: string | null
+  cpuCores?: number[] | number | null
   cores?: number | null
 }
 
@@ -128,6 +135,11 @@ export function parseWindowsMetrics(text: string, now: number = Date.now()): Hos
   const diskFree = finite(r?.diskFree)
   const diskUsed = diskTotal !== null && diskFree !== null ? Math.max(0, diskTotal - diskFree) : 0
 
+  const rawCores = r?.cpuCores
+  const corePcts = (Array.isArray(rawCores) ? rawCores : typeof rawCores === 'number' ? [rawCores] : [])
+    .map((v) => finite(v))
+    .filter((v): v is number => v !== null)
+
   const boot = r?.bootIso ? Date.parse(r.bootIso) : NaN
 
   return {
@@ -137,7 +149,9 @@ export function parseWindowsMetrics(text: string, now: number = Date.now()): Hos
     cpu: finite(r?.cpu),
     // `LoadPercentage` is per SOCKET, not per core, so there is nothing here
     // that answers "is one core pinned".
-    cpuCores: null,
+    // One core is a machine, not a split; cores.length > 1 is what the
+    // per-core strip in the panel draws from.
+    cpuCores: corePcts.length > 1 ? corePcts : null,
     memPct: memTotal > 0 && memAvailable !== null ? (memUsed / memTotal) * 100 : null,
     memUsed,
     memTotal,

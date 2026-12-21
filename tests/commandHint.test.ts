@@ -1,82 +1,65 @@
 import { describe, it, expect } from 'vitest'
 import {
   createHintState,
-  hintLine,
+  hintCommand,
   hintKey,
   hintAccept,
   hintPrompt,
   hintDismiss,
   suggest,
-  typedAt,
   HINT_HISTORY_CAP
 } from '../src/renderer/src/lib/commandHint'
 
-describe('typedAt', () => {
-  it('takes everything after the prompt marker', () => {
-    expect(typedAt('$ ls -la')).toBe('ls -la')
-    expect(typedAt('user@box:/srv$ git status')).toBe('git status')
-    expect(typedAt('➜ ~ ❯ npm test')).toBe('npm test')
-  })
-
-  it('uses the LAST marker, because an earlier one may be part of the command', () => {
-    expect(typedAt('$ ls /tmp/a $HOME/bin')).toBe('ls /tmp/a $HOME/bin')
-  })
-
-  it('reads output as output, so it is never offered as a command', () => {
-    expect(typedAt('total 40')).toBe('')
-    expect(typedAt('drwxr-xr-x 2 root root 4096 Jan 1 00:00 .')).toBe('')
-    expect(typedAt('')).toBe('')
-  })
-
-  it('does not mistake a marker at the very end of the row for one', () => {
-    expect(typedAt('ran $')).toBe('')
-  })
-})
-
-describe('hintLine', () => {
+describe('hintCommand', () => {
   it('learns a command the session already ran', () => {
-    const s = hintLine(createHintState(), '$ docker ps')
-    expect(s.history).toEqual(['docker ps'])
-  })
-
-  it('ignores output rows, so the screen does not become the candidate list', () => {
-    const s = hintLine(hintLine(createHintState(), 'Image   Size'), '$ docker ps')
+    const s = hintCommand(createHintState(), 'docker ps')
     expect(s.history).toEqual(['docker ps'])
   })
 
   it('moves a repeated command to the front rather than duplicating it', () => {
-    const s = hintLine(hintLine(hintLine(createHintState(), '$ git push'), '$ ls'), '$ git push')
+    const s = hintCommand(hintCommand(hintCommand(createHintState(), 'git push'), 'ls'), 'git push')
     expect(s.history).toEqual(['ls', 'git push'])
   })
 
   it('keeps the newest commands when the list outgrows its cap', () => {
     let s = createHintState()
-    for (let i = 0; i < HINT_HISTORY_CAP + 50; i++) s = hintLine(s, `$ cmd${i}`)
+    for (let i = 0; i < HINT_HISTORY_CAP + 50; i++) s = hintCommand(s, `cmd${i}`)
     expect(s.history).toHaveLength(HINT_HISTORY_CAP)
     expect(s.history[s.history.length - 1]).toBe(`cmd${HINT_HISTORY_CAP + 49}`)
     expect(s.history[0]).toBe(`cmd50`)
   })
 
   it('does not learn a line nobody is going to retype', () => {
-    const short = hintLine(createHintState(), '$ l')
+    const short = hintCommand(createHintState(), 'l')
     expect(short.history).toEqual([])
-    const long = hintLine(createHintState(), `$ ${'a'.repeat(240)}`)
+    const long = hintCommand(createHintState(), 'a'.repeat(240))
     expect(long.history).toEqual([])
+  })
+
+  it('learns nothing from an empty line, so Enter on nothing costs nothing', () => {
+    expect(hintCommand(createHintState(), '').history).toEqual([])
   })
 })
 
 describe('suggest', () => {
   const withHistory = (...lines: string[]) =>
-    lines.reduce((s, l) => hintLine(s, `$ ${l}`), createHintState())
+    lines.reduce((s, l) => hintCommand(s, l), createHintState())
   it('offers nothing below the minimum prefix', () => {
     const s = hintKey(withHistory('git status', 'git push'), 'g')
     expect(suggest(s)).toBeNull()
     expect(s.typed).toBe('g')
   })
 
-  it('offers the first longer command that starts with what is typed', () => {
+  it('offers a longer command that starts with what is typed', () => {
     const s = hintKey(hintKey(hintKey(withHistory('git status'), 'g'), 'i'), 't')
     expect(suggest(s)).toBe('git status')
+  })
+
+  it('offers the most recent match first, because that is the one being asked for', () => {
+    // Learned in this order, so `git log` is the newest of the three.
+    let s = withHistory('git push', 'git diff', 'git log')
+    s = hintKey(hintKey(hintKey(s, 'g'), 'i'), 't')
+    expect(s.active).toBe('git log')
   })
 
   it('does not offer the command that is already complete', () => {
@@ -85,19 +68,18 @@ describe('suggest', () => {
     expect(suggest(s)).toBeNull()
   })
 
-  it('moves on to the next one, and does not repeat a dismissal', () => {
-    // Learned in this order, so `git push` is the first one that starts with
-    // what is typed, and the rest come after it as that one is declined.
+  it('moves on to the newest remaining one, and does not repeat a dismissal', () => {
+    // Learned in this order, so the offers come newest-first as they are declined.
     let s = withHistory('git push', 'git diff', 'git log', 'git tag')
     s = hintKey(hintKey(hintKey(s, 'g'), 'i'), 't')
-    expect(s.active).toBe('git push')
+    expect(s.active).toBe('git tag')
     // A dismissal takes the offer back and hands the next one over at once.
-    s = hintDismiss(s)
-    expect(s.active).toBe('git diff')
     s = hintDismiss(s)
     expect(s.active).toBe('git log')
     s = hintDismiss(s)
-    expect(s.active).toBe('git tag')
+    expect(s.active).toBe('git diff')
+    s = hintDismiss(s)
+    expect(s.active).toBe('git push')
     s = hintDismiss(s)
     expect(s.active).toBeNull()
   })
@@ -105,7 +87,14 @@ describe('suggest', () => {
 
 describe('hintKey', () => {
   const withHistory = (lines: string[]) =>
-    lines.reduce((s, l) => hintLine(s, `$ ${l}`), createHintState())
+    lines.reduce((s, l) => hintCommand(s, l), createHintState())
+
+  it('matches a command whatever case was typed', () => {
+    let s = withHistory(['git status'])
+    s = hintKey(hintKey(s, 'G'), 'I')
+    expect(s.typed).toBe('GI')
+    expect(s.active).toBe('git status')
+  })
 
   it('keeps the guess when readline only moved the cursor', () => {
     let s = withHistory(['git status'])
@@ -141,14 +130,14 @@ describe('hintKey', () => {
 
 describe('accepting and dismissing', () => {
   const offer = () => {
-    let s = hintLine(createHintState(), '$ git status')
+    let s = hintCommand(createHintState(), 'git status')
     s = hintKey(hintKey(hintKey(s, 'g'), 'i'), 't')
     return s
   }
 
-  it('sends only the rest of the line, which is what the prompt lacks', () => {
+  it('sends the whole command, so its spelling can replace the typed one', () => {
     const { state, send } = hintAccept(offer())
-    expect(send).toBe(' status')
+    expect(send).toBe('git status')
     expect(state.typed).toBe('')
     expect(state.active).toBeNull()
   })

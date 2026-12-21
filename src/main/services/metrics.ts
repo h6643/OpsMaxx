@@ -3,6 +3,8 @@ import { acquire, release, type PooledConnection } from './ssh'
 import { parseMounts } from '../../shared/mounts'
 import type { HostMetrics, MetricsResult, PortListener, ServiceUnit, SshConnectConfig } from '../../shared/ssh'
 import { VPN_NEEDS_PERSON } from '../../shared/ssh'
+import { LocalizedError } from '../../shared/i18n'
+import { mt } from './locale'
 
 interface Conn {
   conn: PooledConnection
@@ -45,7 +47,7 @@ function exec(client: Client, cmd: string): Promise<string> {
       if (settled) return
       settled = true
       try { stream?.close() } catch { /* already gone */ }
-      reject(new Error('指标采集超时'))
+      reject(new LocalizedError('main.metrics.timeout'))
     }, EXEC_TIMEOUT_MS)
     client.exec(cmd, (err, s) => {
       if (err) {
@@ -650,7 +652,13 @@ async function sample(key: string, cfg: SshConnectConfig, allowPrompt = true): P
     recent.set(key, { at: Date.now(), result })
     return result
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err)
+    // Ours in the user's language; the server's own text as it said it.
+    const error =
+      err instanceof LocalizedError
+        ? mt(err.key, err.vars)
+        : err instanceof Error
+          ? err.message
+          : String(err)
     if ((err as { code?: unknown } | null)?.code === VPN_NEEDS_PERSON) return { ok: false, error, notDialled: true }
     return { ok: false, error }
   }

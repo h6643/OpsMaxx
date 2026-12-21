@@ -6,8 +6,10 @@
  * jsdom has neither the observers a live terminal needs nor a canvas to measure.
  * The hook reads the buffer, decides when to ask, and sends whatever this returns.
  *
- * The candidates are the commands this session has already run, read off the
- * screen when the shell prints its next prompt. Nothing is written to a host and
+ * The candidates are the commands this session has already run. The hook reads
+ * each one off the screen from the OSC 133 input mark — the exact column the
+ * shell's typing starts at — so the prompt itself may be anything: a `$`, a
+ * `#`, a coloured line, starship, p10k. Nothing is written to a host and
  * nothing is sent to it to learn: the history is what the terminal already shows.
  */
 
@@ -32,22 +34,18 @@ export const HINT_MIN_PREFIX = 2
 export const HINT_HISTORY_CAP = 400
 const HINT_MAX_LINE = 200
 
-const PROMPT_CHARS = '$#>%❯'
-
 export function createHintState(): CommandHintState {
   return { history: [], typed: '', active: null, suppressed: [] }
 }
 
 /**
- * Fold one buffer row into the candidates.
+ * Fold one finished command line into the candidates.
  *
- * Only a row between two prompts is a finished command line, and only those are
- * looked at: anything else on the screen is output, and output is exactly what
- * must never be offered as something to type again. A shell prints its prompt,
- * then the command, then the output, so the caller reads the rows in that order.
+ * The text is what the input mark says the line starts with — the prompt has
+ * already been cut away — so an empty line (Enter on nothing) and a line
+ * nobody is going to retype fall out on their own.
  */
-export function hintLine(state: CommandHintState, text: string): CommandHintState {
-  const command = typedAt(text)
+export function hintCommand(state: CommandHintState, command: string): CommandHintState {
   if (command.length < HINT_MIN_PREFIX || command.length > HINT_MAX_LINE) return state
   if (state.history[state.history.length - 1] === command) return state
   const history = state.history.filter((c) => c !== command)
@@ -57,32 +55,24 @@ export function hintLine(state: CommandHintState, text: string): CommandHintStat
 }
 
 /**
- * The command a finished line holds, or ''.
+ * The suggestion for what is being typed, or null when there is nothing to say.
  *
- * Everything from the last prompt marker onward. A marker is one of `$#>%❯`
- * followed by a space, and it has to be the LAST one: `ls /tmp/a $HOME/b` has a
- * `$` that is part of the command, and taking that one would offer `HOME/b`.
- *
- * No marker at all means the row is output, not a command, and '' is the answer
- * — the caller then learns nothing, which is right.
+ * Walked NEWEST-first: history is oldest-first, and of the commands that start
+ * with what is typed, the one run most recently is the one being asked for.
  */
-export function typedAt(line: string): string {
-  let from = -1
-  for (let i = 0; i < line.length - 1; i++) {
-    if (PROMPT_CHARS.includes(line[i]) && line[i + 1] === ' ') from = i + 2
-  }
-  return from < 0 ? '' : line.slice(from).trim()
-}
-
-/** The suggestion for what is being typed, or null when there is nothing to say. */
 export function suggest(state: CommandHintState): string | null {
   const typed = state.typed
   if (typed.length < HINT_MIN_PREFIX) return null
   // A prefix that already is a whole command has nothing left to complete.
+  // Compared exactly: a case-only difference IS worth offering, because the
+  // history's spelling is the one that ran before.
   if (state.history.includes(typed)) return null
-  const matches = state.history.filter((c) => c.startsWith(typed) && c !== typed)
-  if (matches.length === 0) return null
-  return matches.find((c) => !state.suppressed.includes(c)) ?? null
+  const lower = typed.toLowerCase()
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const c = state.history[i]
+    if (c !== typed && !state.suppressed.includes(c) && c.toLowerCase().startsWith(lower)) return c
+  }
+  return null
 }
 
 /**
@@ -96,8 +86,12 @@ export function suggest(state: CommandHintState): string | null {
 function offer(state: CommandHintState, typed: string): string | null {
   const fresh = suggest({ ...state, typed })
   if (fresh) return fresh
-  const match = state.history.find((c) => c !== typed && c.startsWith(typed) && !state.suppressed.includes(c))
-  return match ?? null
+  const lower = typed.toLowerCase()
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const c = state.history[i]
+    if (c !== typed && c.toLowerCase().startsWith(lower) && !state.suppressed.includes(c)) return c
+  }
+  return null
 }
 
 /** A keystroke, folded into the typed text. */
@@ -121,17 +115,21 @@ export function hintKey(state: CommandHintState, data: string): CommandHintState
 }
 
 /**
- * Enter, or Right/End: the rest of the suggestion, ready to be typed into the
- * line the user already has, or null when there was nothing to send.
+ * Right or End: **the whole suggested command**, or null when there was
+ * nothing to send.
  *
- * The remainder, not the whole command: the prefix is already on the line, and
- * pasting the whole thing after it produced `git stag it status` — the exact
- * accident the bar version had.
+ * Enter is deliberately NOT an accept key: it runs exactly what is on the line,
+ * and a completion must never be able to swap a different command in under it.
+ *
+ * The whole command, not the remainder, because matching is case-insensitive:
+ * typing `GIT STA` can offer `git status`, and appending only `tus` would leave
+ * `GIT STATUS` — a different command on a case-sensitive shell. The caller
+ * erases the typed characters and puts this on the line instead, so the line
+ * ends up exactly as the history ran it.
  */
 export function hintAccept(state: CommandHintState): { state: CommandHintState; send: string | null } {
   if (!state.active) return { state, send: null }
-  const send = state.active.slice(state.typed.length)
-  return { state: { ...state, typed: '', active: null }, send: send.length > 0 ? send : null }
+  return { state: { ...state, typed: '', active: null }, send: state.active }
 }
 
 /**

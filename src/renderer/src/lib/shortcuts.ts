@@ -67,7 +67,7 @@ function cmd({ nameKey, nameVars, groupKey, hintKey, ...rest }: CommandSpec): Co
 
 // Order here is the order shown in Settings.
 export const COMMANDS: Command[] = [
-  cmd({ id: 'palette', nameKey: 'lib.shortcuts.palette.name', groupKey: 'lib.shortcuts.group.general', scope: 'app', keys: 'Ctrl+K' }),
+  cmd({ id: 'palette', nameKey: 'lib.shortcuts.palette.name', groupKey: 'lib.shortcuts.group.general', scope: 'app', keys: 'Ctrl+P' }),
   cmd({
     id: 'palette-global',
     nameKey: 'lib.shortcuts.paletteGlobal.name',

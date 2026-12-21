@@ -617,9 +617,9 @@ function RealTerminal({
     >
       <div className="xterm-host" ref={hostRef} />
       {/* The offer, inline at the caret: the missing tail of the command, in
-          the terminal's own font, transparent to the mouse. Accept with Right or
-          End to complete the line, Enter to complete and run, Esc to take it
-          back. */}
+          the terminal's own font, transparent to the mouse. Right or End
+          completes the line without running it, Esc takes it back; Enter
+          always runs what is on the line. */}
       {hint && !dead && (
         <span
           className="term-ghost"

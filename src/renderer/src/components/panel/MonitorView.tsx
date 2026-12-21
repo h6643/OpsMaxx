@@ -2,7 +2,6 @@ import { Cpu, MemoryStick, HardDrive, ArrowDown, ArrowUp, Loader2, AlertTriangle
 import { useServerMetrics } from '../../hooks/useServerMetrics'
 import { Sparkline } from '../common/Sparkline'
 import { rate, bytes, clsx } from '../../lib/format'
-import { useFleet } from '../../store/fleet'
 import { LOCAL_ID } from '../../../../shared/execTarget'
 import type { Server } from '../../types'
 import { t as tr, useT } from '../../lib/i18n'
@@ -42,16 +41,16 @@ export function MonitorView({
 
   const totalKb = mounts.reduce((sum, d) => sum + d.totalKb, 0)
   const usedKb = mounts.reduce((sum, d) => sum + d.usedKb, 0)
-
-  // The distribution the host reported about itself, from the hourly facts
-  // sweep. Absent until that has run at least once, which is why it falls back
-  // to the stored `os` rather than blanking the row.
-  const facts = useFleet((st) => st.facts[server.id]?.facts ?? null)
-  const distro =
-    facts?.prettyName ??
-    (facts?.distroId
-      ? `${facts.distroId}${facts.distroVersion ? ` ${facts.distroVersion}` : ''}`
-      : null)
+  // The headline is the volume most writes go to — `/`, or the system drive on
+  // Windows — not the sum of every mount. Filesystems do not share free space:
+  // a full `/` cannot borrow from `/var`, so adding them produces a total
+  // nobody can use. The per-mount table below is the authoritative list.
+  const rootMount = mounts.find((d) => d.mount === '/' || d.mount === 'C:')
+  const summary = rootMount
+    ? { usedKb: rootMount.usedKb, totalKb: rootMount.totalKb, label: rootMount.mount }
+    : m.host && m.host.diskTotal > 0
+      ? { usedKb: m.host.diskUsed / 1024, totalKb: m.host.diskTotal / 1024, label: m.host.diskRoot ?? '/' }
+      : { usedKb, totalKb, label: mounts[0]?.mount ?? '' }
 
   const cpuDetails: [string, string][] = [
     [t('panel.monitor.info.cores'), t('panel.monitor.vcpu', { count: m.host?.cores ?? 8 })]
@@ -83,31 +82,13 @@ export function MonitorView({
 
   const info: [string, string][] = m.host
     ? [
-        [t('panel.monitor.info.hostname'), m.host.hostname],
-        // The DETECTED distribution, not the `os` field somebody typed when
-        // they added the server. hostFacts has parsed /etc/os-release into
-        // prettyName/distroId/distroVersion since it existed, and the
-        // inventory panel already shows it — this panel was the one still
-        // saying "Linux" at a person who wanted "Ubuntu 24.04".
-        [t('panel.monitor.info.os'), distro ?? server.os],
         [t('panel.monitor.info.kernel'), m.host.kernel],
         [t('panel.monitor.info.uptime'), uptimeLabel(m.host.uptime)],
-        [t('panel.monitor.info.disk'), bytes(m.host.diskTotal)],
-        [
-          // Says WHICH filesystem. The headline has always been the root one —
-          // every stored sample means that — and on a host whose data volume
-          // is the full one, an unlabelled "57%" reads as the whole machine.
-          t('panel.monitor.info.usedDisk', { root: m.host.diskRoot ?? '/' }),
-          `${bytes(m.host.diskUsed)}${m.host.diskPct === null ? '' : ` (${m.host.diskPct.toFixed(0)}%)`}`
-        ],
         [t('panel.monitor.info.serverIp'), server.host]
       ]
     : [
-        [t('panel.monitor.info.hostname'), server.name.toLowerCase().replace(/\s+/g, '-')],
-        [t('panel.monitor.info.os'), server.os],
         [t('panel.monitor.info.kernel'), '6.5.0-generic'],
         [t('panel.monitor.info.uptime'), '—'],
-        [t('panel.monitor.info.disk'), '320 GB SSD'],
         [t('panel.monitor.info.publicIp'), server.host],
         [t('panel.monitor.info.privateIp'), '—'],
         [t('panel.monitor.info.latency'), '—']
@@ -204,7 +185,7 @@ export function MonitorView({
             <AlertTriangle size={22} />
           </div>
           <h3>{t('panel.monitor.unavailable')}</h3>
-          <p className="mono">{m.error}</p>
+          <p className="mono">{m.error === 'unavailable' ? t('panel.monitor.noReading') : m.error}</p>
         </div>
       </div>
     )
@@ -212,17 +193,6 @@ export function MonitorView({
 
   return (
     <div className="content">
-      {real && (
-        <div className="row" style={{ marginBottom: 12 }}>
-          <span className="chip ok">{t('panel.monitor.live')}</span>
-          <span className="muted" style={{ fontSize: 12 }}>
-            {/* This machine is not reached over SSH, and saying so would be a
-                small lie in the one place the panel explains itself. */}
-            {local ? t('panel.monitor.pollingLocal') : t('panel.monitor.pollingSsh')}
-          </span>
-        </div>
-      )}
-
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="sidebar-title" style={{ marginBottom: 12 }}>
           {t('panel.monitor.systemInfo')}
@@ -281,8 +251,9 @@ export function MonitorView({
           <HardDrive size={14} />
           <b>{t('panel.diskPanel.title')}</b>
           <span className="spacer" />
+          <span className="faint mono">{summary.label}</span>
           <span className="chip mono">
-            {kb(usedKb)} / {kb(totalKb)}
+            {kb(summary.usedKb)} / {kb(summary.totalKb)}
           </span>
         </div>
 

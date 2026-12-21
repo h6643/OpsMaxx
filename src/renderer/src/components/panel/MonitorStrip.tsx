@@ -78,7 +78,7 @@ export function MonitorStrip({
         <Activity size={13} />
         <span>{t('panel.monitorStrip.title')}</span>
         {m.error ? (
-          <span className="ms-err">{m.error}</span>
+          <span className="ms-err">{m.error === 'unavailable' ? t('panel.monitor.noReading') : m.error}</span>
         ) : (
           <span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>
             {m.loading ? t('panel.monitorStrip.sampling') : t('panel.monitorStrip.live')}

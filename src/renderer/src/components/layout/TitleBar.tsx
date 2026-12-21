@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Search, Minus, Square, Copy, X, Settings } from 'lucide-react'
+import { Minus, Square, Copy, X, Settings } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { SessionTabStrip } from '../panel/SessionTabStrip'
-import { useShortcutHint } from '../../hooks/useShortcutHint'
 import { bridgeOn } from '../../lib/bridge'
 import { useT } from '../../lib/i18n'
 import { ACTIVITY_ITEMS } from './ActivityBar'
@@ -11,12 +10,8 @@ import { clsx } from '../../lib/format'
 
 export function TitleBar(): React.JSX.Element {
   const t = useT()
-  const togglePalette = useApp((s) => s.togglePalette)
   const activity = useApp((s) => s.activity)
   const setActivity = useApp((s) => s.setActivity)
-  // Ctrl+K does not reach the app from inside a terminal — the shell owns it —
-  // so the chip advertises the terminal binding whenever focus is in one.
-  const paletteKeys = useShortcutHint('palette', 'palette-global')
   const [maximized, setMaximized] = useState(false)
   const [isMac, setIsMac] = useState(false)
 
@@ -65,23 +60,11 @@ export function TitleBar(): React.JSX.Element {
 
       {/* Open sessions, where the workspace switcher used to be: every terminal
           you have is one click away from anywhere in the app. The strip owns its
-          own mount condition, so a workspace with nothing open leaves no gap
-          here and the search box keeps its place. */}
+          own mount condition, so a workspace with nothing open leaves no gap. */}
       <SessionTabStrip />
-
-      <div className="titlebar-search">
-        <button className="cmd-trigger" onClick={() => togglePalette(true)}>
-          <Search size={13} />
-          <span>{t('layout.titlebar.search')}</span>
-          <span className="cmd-keys">
-            {paletteKeys.map((k, i) => (
-              <span className="kbd" key={i}>
-                {k}
-              </span>
-            ))}
-          </span>
-        </button>
-      </div>
+      {/* Pushes the window controls to the right now that the command-palette
+          trigger that used to fill this space is gone. */}
+      <span className="titlebar-spacer" />
 
       {!isMac && (
         <div className="win-controls">

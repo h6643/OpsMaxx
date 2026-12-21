@@ -16,11 +16,12 @@ import { parseOsc133, parseOsc7, REMOTE_INTEGRATION_BOOTSTRAP } from '../../../s
 import { parseOsc52 } from '../../../shared/osc52'
 import { NO_PROMPT, applyMark, movementFor, isClickNotDrag, type PromptState } from '../lib/clickToMove'
 import {
+  HINT_MIN_PREFIX,
   createHintState,
   hintAccept,
+  hintCommand,
   hintDismiss,
   hintKey,
-  hintLine,
   hintPrompt,
   type CommandHintState
 } from '../lib/commandHint'
@@ -267,14 +268,14 @@ export function setupTerminalUX(
    */
   onImage?: () => Promise<boolean>,
   /**
-   * The command hint's two keys, when hints are on.
+   * The command hint's keys, when hints are on.
    *
-   * Enter and Esc are the only ones taken, and only while an offer is actually
-   * showing — with no offer every key is the shell's, which is what makes this
-   * invisible to anyone who does not use it. `active` reads a ref, so the
-   * handler built once per pane always answers for the line as it is now.
+   * Right/End and Esc are the only ones taken, and only while an offer is
+   * actually showing — with no offer every key is the shell's, which is what
+   * makes this invisible to anyone who does not use it. `active` reads a ref,
+   * so the handler built once per pane always answers for the line as it is now.
    */
-  hints?: { active: () => boolean; accept: () => void; complete: () => void; dismiss: () => void }
+  hints?: { active: () => boolean; complete: () => void; dismiss: () => void }
 ): () => void {
   const copySel = (): void => {
     const sel = term.getSelection()
@@ -364,23 +365,20 @@ export function setupTerminalUX(
     /**
      * The hint's keys, and ONLY while an offer is showing.
      *
-     * Enter completes the line and runs it; Right or End completes it without
-     * running, the way an inline suggestion is accepted everywhere else; Esc
-     * takes it back. Any key that moves the cursor or edits the line elsewhere
-     * drops the offer instead of pretending the ghost still sits at the caret.
-     * Backspace is left to the shell and re-offers from the shorter line, and
-     * modifiers are not keys of their own.
+     * Right or End completes the line without running it, the way an inline
+     * suggestion is accepted everywhere else; Esc takes it back. Enter is
+     * NEVER intercepted here: it must run exactly what is on the line, and a
+     * completion may not be able to swap a different command in under it.
+     * Any key that moves the cursor or edits the line elsewhere drops the offer
+     * instead of pretending the ghost still sits at the caret. Backspace is
+     * left to the shell and re-offers from the shorter line, and modifiers are
+     * not keys of their own.
      */
     if (hints && hints.active()) {
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
       if (plain && e.key === 'Escape') {
         e.preventDefault()
         hints.dismiss()
-        return false
-      }
-      if (plain && e.key === 'Enter') {
-        e.preventDefault()
-        hints.accept()
         return false
       }
       if (plain && (e.key === 'ArrowRight' || e.key === 'End')) {
@@ -482,10 +480,6 @@ export function useTerminalSession(
   pasteImage: (png: Uint8Array) => Promise<void>
   /** The command hint on offer at this prompt, and where its ghost sits. */
   hint: HintOffer | null
-  /** Complete the line and run it. */
-  acceptHint: () => void
-  /** Take it back. */
-  dismissHint: () => void
 } {
   const setTabSession = useApp((s) => s.setTabSession)
   const setTabCwd = useApp((s) => s.setTabCwd)
@@ -527,8 +521,12 @@ export function useTerminalSession(
   commandHintsRef.current = commandHints
   /** Everything the hint logic knows, kept off React's render path. */
   const hintRef = useRef<CommandHintState>(createHintState())
-  /** Buffer row the last prompt was printed on; the harvest starts after it. */
-  const lastPromptRowRef = useRef<number | null>(null)
+  /** This session ever printed an input mark; false means no hint can work here. */
+  const sawInputMarkRef = useRef(false)
+  /** The no-integration notice has been said; once per session. */
+  const hintPrereqSaidRef = useRef(false)
+  /** Printable characters folded without a mark, counting toward the notice. */
+  const hintPrereqCharsRef = useRef(0)
   const [hint, setHint] = useState<HintOffer | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
@@ -605,11 +603,35 @@ export function useTerminalSession(
    * words in the user's mouth. A line that was submitted, or killed, takes the
    * whole guess with it — if the prompt mark never arrives, a stale offer must
    * not outlive the line it described.
+   *
+   * When no input mark has ever arrived, no hint can work in this session and
+   * the user is typing as if one were coming: say once why none will. The
+   * failure mode this feature ships in otherwise is "I turned it on and
+   * nothing ever happens", with nothing to say where to look.
    */
   const foldHint = (data: string): void => {
     if (!commandHintsRef.current) return
     const prompt = promptRef.current
-    if (prompt.running || prompt.inputRow === null) return
+    if (prompt.running) return
+    if (prompt.inputRow === null) {
+      // eslint-disable-next-line no-control-regex
+      if (!sawInputMarkRef.current && !hintPrereqSaidRef.current && !/[\x00-\x1f\x7f]/.test(data)) {
+        hintPrereqCharsRef.current += data.length
+        if (hintPrereqCharsRef.current >= HINT_MIN_PREFIX) {
+          hintPrereqSaidRef.current = true
+          const s = useApp.getState().settings
+          const remote = !!transport.serverId
+          const on = remote ? s.remoteShellIntegration === true : s.shellIntegration === true
+          toast(
+            remote
+              ? t(on ? 'hooks.terminalSession.hintsRemoteShell' : 'hooks.terminalSession.hintsNeedsRemote')
+              : t(on ? 'hooks.terminalSession.hintsLocalShell' : 'hooks.terminalSession.hintsNeedsLocal'),
+            'info'
+          )
+        }
+      }
+      return
+    }
     const state = hintRef.current
     if (data === '\r' || data === '\n' || data === '\x03' || data === '\x15') {
       commitHint({ ...state, typed: '', active: null })
@@ -618,27 +640,28 @@ export function useTerminalSession(
     commitHint(hintKey(state, data))
   }
 
-  /** The rest of the suggested command, typed into the line, and optionally run. */
-  const takeHint = (run: boolean): void => {
+  /**
+   * Put the whole suggestion on the line, without running it. Enter stays the
+   * shell's, so completing is the only thing this ever does to the line.
+   */
+  const completeHint = (): void => {
     const term = termRef.current
-    if (!term) return
+    const id = sessionRef.current
+    if (!term || !id) return
     const current = hintRef.current
     const { state, send } = hintAccept(current)
     if (!send) return
-    const full = current.active ?? ''
-    // SEND FIRST: term.input fires onData synchronously, and onInput folds what
-    // went out. Committing the cleared state before that would fold the tail
-    // into an empty line and leave every later keystroke counted from there.
-    term.input(send)
-    if (run) term.input('\r')
-    // Completing without running leaves the whole command on the line, so that
-    // is what later keystrokes continue from. Running is followed by a prompt,
-    // whose marks reset this anyway.
-    commitHint(run ? state : { ...state, typed: full })
+    // Backspace the typed prefix away, then type the history's own spelling:
+    // matching is case-insensitive, so appending only the tail to `GIT STA`
+    // would leave `GIT STATUS`, which is a different command on a shell that
+    // cares about case. Written through the transport rather than term.input,
+    // because these bytes are a correction, not keystrokes to fold into what
+    // is being typed.
+    transport.write(id, '\x7f'.repeat(current.typed.length) + send)
+    // The whole command is on the line now, so later keystrokes continue from it.
+    commitHint({ ...state, typed: send })
     term.focus()
   }
-  const acceptHint = (): void => takeHint(true)
-  const completeHint = (): void => takeHint(false)
 
   /** Esc on an offer: take it back. */
   const dismissHint = (): void => commitHint(hintDismiss(hintRef.current))
@@ -652,12 +675,10 @@ export function useTerminalSession(
    */
   const hintApiRef = useRef({
     active: (): boolean => hintRef.current.active !== null,
-    accept: (): void => acceptHint(),
     complete: (): void => completeHint(),
     dismiss: (): void => dismissHint()
   })
   hintApiRef.current.active = (): boolean => hintRef.current.active !== null
-  hintApiRef.current.accept = (): void => acceptHint()
   hintApiRef.current.complete = (): void => completeHint()
   hintApiRef.current.dismiss = (): void => dismissHint()
 
@@ -743,6 +764,10 @@ export function useTerminalSession(
     const promptDisp = term.parser.registerOscHandler(133, (data) => {
       const mark = parseOsc133(data)
       if (mark) {
+        // Where the PREVIOUS prompt's input began, captured before this mark
+        // can invalidate it. That position — not the prompt's text — is what
+        // says where the finished command line starts, whatever the prompt is.
+        const prevInput = mark.kind === 'prompt-start' ? promptRef.current : null
         promptRef.current = applyMark(promptRef.current, mark, {
           row: term.buffer.active.baseY + term.buffer.active.cursorY,
           col: term.buffer.active.cursorX,
@@ -751,33 +776,39 @@ export function useTerminalSession(
           // click handler the position is stale.
           cols: term.cols
         })
-        /**
-         * A new prompt ends the previous command line, and the rows between the
-         * two are what it was.
-         *
-         * Read from the buffer rather than from the keys typed, for two reasons:
-         * the keys do not say where the line started, and a command still has to
-         * be learned when it was recalled with the up arrow or completed by the
-         * shell. `hintLine` throws away any row that is not a command, so the
-         * output in between costs nothing.
-         */
+        if (mark.kind === 'input-start') sawInputMarkRef.current = true
         if (mark.kind === 'prompt-start') {
-          const buffer = term.buffer.active
-          const end = buffer.baseY + buffer.cursorY
-          const from = lastPromptRowRef.current
+          /**
+           * A new prompt ends the previous command line. It sits on the
+           * previous prompt's input row, from the input column on. Read from
+           * the buffer rather than from the keys typed, for two reasons: the
+           * keys do not say where the line started, and a command still has to
+           * be learned when it was recalled with the up arrow or completed by
+           * the shell. The mark finds the start, so any prompt style works —
+           * a `$`, a `#`, a coloured line, starship, p10k — and the output
+           * between the prompts is never mistaken for a command.
+           */
           let learned = hintRef.current
-          if (from !== null) {
-            for (let row = from + 1; row <= end; row++) {
-              const line = buffer.getLine(row)
-              // A wrapped row is one reading of a line that is already longer
-              // than the screen wants to show. Learning the first row alone
-              // would remember a command cut off at the margin, and offering
-              // that is worse than offering nothing.
-              if (!line || line.isWrapped || buffer.getLine(row + 1)?.isWrapped) continue
-              learned = hintLine(learned, line.translateToString(true))
+          // A resize rewraps the buffer and moves the row, so a mark taken at
+          // another width points at nothing.
+          if (
+            prevInput &&
+            prevInput.inputRow !== null &&
+            prevInput.inputCol !== null &&
+            (prevInput.cols === null || prevInput.cols === term.cols)
+          ) {
+            const buffer = term.buffer.active
+            const line = buffer.getLine(prevInput.inputRow)
+            // A wrapped row is one reading of a line that is already longer
+            // than the screen wants to show. Learning the first row alone
+            // would remember a command cut off at the margin, and offering
+            // that is worse than offering nothing.
+            if (line && !line.isWrapped && !buffer.getLine(prevInput.inputRow + 1)?.isWrapped) {
+              // A start COLUMN, not a string offset: a wide character in the
+              // prompt must not shift the cut.
+              learned = hintCommand(learned, line.translateToString(true, prevInput.inputCol).trim())
             }
           }
-          lastPromptRowRef.current = end
           commitHint(hintPrompt(learned))
         }
       }
@@ -885,9 +916,11 @@ export function useTerminalSession(
     const sessionId = `sess-${transport.key}-${crypto.randomUUID()}`
     sessionRef.current = sessionId
     setOnline(false)
-    // A reconnect is a different shell on the same buffer: rows learned from the
-    // old one would describe a screen that is no longer there.
-    lastPromptRowRef.current = null
+    // A reconnect is a different shell: whether its marks ever arrived, and
+    // whether this session already heard why none would, both start over.
+    sawInputMarkRef.current = false
+    hintPrereqSaidRef.current = false
+    hintPrereqCharsRef.current = 0
     commitHint(hintPrompt(hintRef.current))
 
     if (generation > 0) term.write(RESET_STALE_MODES + '\r\n')
@@ -1104,8 +1137,6 @@ export function useTerminalSession(
     recovery,
     cancelRecovery,
     pasteImage,
-    hint,
-    acceptHint,
-    dismissHint
+    hint
   }
 }

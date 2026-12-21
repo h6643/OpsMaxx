@@ -80,6 +80,13 @@ export function useServerMetrics(
   const net = useRef<{ rx: number; tx: number; t: number } | null>(null)
   // Previous cumulative disk counters, for the per-device rate diff.
   const diskPrev = useRef<{ io: Record<string, { read: number; write: number }>; t: number } | null>(null)
+  // Consecutive failed polls. A sample rides the connection the shell types
+  // over, so one busy `cat` or a momentary VPN blip produces a single 15s
+  // timeout and then the next poll lands — replacing good gauges with "metrics
+  // unavailable" for that one beat is what made the panel seem to flicker.
+  // The error is only shown once it has survived a few polls, or when there has
+  // never been a reading to keep.
+  const failures = useRef(0)
   const [, tick] = useState(0)
 
   useEffect(() => {
@@ -138,6 +145,7 @@ export function useServerMetrics(
         if (!alive) return
         const s = ref.current
         if (res?.ok && res.data) {
+          failures.current = 0
           const d = res.data
           let rx = 0
           let tx = 0
@@ -224,6 +232,12 @@ export function useServerMetrics(
           // sampling anything itself.
           useFleet.getState().report(server.id, d)
         } else {
+          failures.current += 1
+          // One slow sample is not a broken panel: keep the last gauges until
+          // the failure repeats, which is what distinguishes a busy connection
+          // from a host that is actually gone. With no reading yet there is
+          // nothing to keep, so the error goes straight through.
+          if (s.host !== null && failures.current < 3) return
           ref.current = { ...s, error: res?.error ?? 'unavailable', loading: false }
         }
         tick((n) => n + 1)

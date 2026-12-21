@@ -4,6 +4,7 @@ import { FLEET_INTERVAL_DEFAULT_MS } from '../../../shared/fleet'
 import { defaultModuleState, type ModuleState } from '../../../shared/modules'
 import type { DriftWatchProposal } from '../../../shared/driftWatch'
 import type { LanguagePref } from '../../../shared/i18n'
+import { t } from '../lib/i18n'
 import { forgetServer } from './serverCleanup'
 import {
   moveTab as moveTabIn,
@@ -998,6 +999,18 @@ function closeOneEditor(s: TabSlice, id: string): Partial<AppState> {
   return { editorTabs, activeEditorId }
 }
 
+/**
+ * Closing a buffer that has unsaved text asks first. Returns false only when
+ * the user declined, so a clean buffer (or a batch with nothing dirty) closes
+ * without a dialog.
+ */
+function confirmDiscard(editors: EditorTab[]): boolean {
+  const dirty = editors.filter((e) => e.content !== e.saved)
+  if (dirty.length === 0) return true
+  const names = dirty.map((e) => e.name).join(', ')
+  return window.confirm(t('panel.files.editor.discardConfirm', { name: names }))
+}
+
 // The pane every tab starts with: one, on the tab's own target.
 //
 // Minted here — inside the action that creates the tab — rather than
@@ -1788,7 +1801,13 @@ export const useApp = create<AppState>((set, get) => ({
    * takes the tab with it. That is the editor convention, and it is what makes
    * "close the shell, not my file" true for `×`, Ctrl+W and the strip alike.
    */
-  closeTab: (id) =>
+  closeTab: (id) => {
+    const before = get()
+    if (before.closedShells[id] === true) {
+      const docs = before.editorTabs.filter((e) => e.tabId === id)
+      const target = docs.find((e) => e.id === before.activeEditorId) ?? docs[docs.length - 1]
+      if (target && !confirmDiscard([target])) return
+    }
     set((s) => {
       const shellClosed = s.closedShells[id] === true
       if (!shellClosed) {
@@ -1801,25 +1820,51 @@ export const useApp = create<AppState>((set, get) => ({
       const closed = closeOneEditor(s, target.id)
       const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === id)
       return left ? closed : { ...closed, ...dropTabs({ ...s, ...closed } as TabSlice, new Set([id])) }
-    }),
+    })
+  },
 
   // The bulk closes only ever touch the workspace the tab belongs to — tabs in
   // other workspaces are not on screen and their sessions must survive.
-  closeOtherTabs: (id) =>
-    set((s) => {
-      const src = s.tabs.find((t) => t.id === id)
-      if (!src) return {}
-      const doomed = s.tabs.filter((t) => t.workspaceId === src.workspaceId && t.id !== id)
-      return { ...dropTabs(s, new Set(doomed.map((t) => t.id))), activeTabId: id }
-    }),
+  closeOtherTabs: (id) => {
+    const before = get()
+    const src = before.tabs.find((t) => t.id === id)
+    if (!src) return
+    const doomed = new Set(
+      before.tabs
+        .filter((t) => t.workspaceId === src.workspaceId && t.id !== id)
+        .map((t) => t.id)
+    )
+    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
+    set((s) => ({ ...dropTabs(s, doomed), activeTabId: id }))
+  },
 
-  closeTabsToLeft: (id) => set((s) => dropTabs(s, sideTabs(s.tabs, id, 'left'))),
-  closeTabsToRight: (id) => set((s) => dropTabs(s, sideTabs(s.tabs, id, 'right'))),
+  closeTabsToLeft: (id) => {
+    const before = get()
+    const doomed = sideTabs(before.tabs, id, 'left')
+    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
+    set((s) => dropTabs(s, sideTabs(s.tabs, id, 'left')))
+  },
 
-  closeAllTabs: () =>
+  closeTabsToRight: (id) => {
+    const before = get()
+    const doomed = sideTabs(before.tabs, id, 'right')
+    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
+    set((s) => dropTabs(s, sideTabs(s.tabs, id, 'right')))
+  },
+
+  closeAllTabs: () => {
+    const before = get()
+    const doomed = new Set(
+      before.tabs.filter((t) => t.workspaceId === before.activeWorkspaceId).map((t) => t.id)
+    )
+    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
     set((s) =>
-      dropTabs(s, new Set(s.tabs.filter((t) => t.workspaceId === s.activeWorkspaceId).map((t) => t.id)))
-    ),
+      dropTabs(
+        s,
+        new Set(s.tabs.filter((t) => t.workspaceId === s.activeWorkspaceId).map((t) => t.id))
+      )
+    )
+  },
 
   setActiveTab: (id) => set({ activeTabId: id }),
 
@@ -2089,7 +2134,9 @@ export const useApp = create<AppState>((set, get) => ({
       }
     }),
 
-  closeEditorTab: (id) =>
+  closeEditorTab: (id) => {
+    const closing = get().editorTabs.find((e) => e.id === id)
+    if (closing && !confirmDiscard([closing])) return
     set((s) => {
       const closing = s.editorTabs.find((e) => e.id === id)
       if (!closing) return {}
@@ -2102,7 +2149,8 @@ export const useApp = create<AppState>((set, get) => ({
         ...closed,
         ...dropTabs({ ...s, ...closed } as TabSlice, new Set([closing.tabId]))
       }
-    }),
+    })
+  },
 
   setActiveEditor: (id) => set({ activeEditorId: id }),
 

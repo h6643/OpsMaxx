@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { WorkspacePanel } from '../src/renderer/src/components/panel/WorkspacePanel'
 import { useApp } from '../src/renderer/src/store/app'
@@ -85,6 +85,9 @@ const editorTabs = (): HTMLButtonElement[] => [
   ...document.querySelectorAll<HTMLButtonElement>('.editor-tab')
 ]
 
+const editorArea = (): HTMLTextAreaElement =>
+  document.querySelector<HTMLTextAreaElement>('.editor-area') as HTMLTextAreaElement
+
 /** Settle the SftpView/MonitorView effects so their updates land in act. */
 const settle = async (): Promise<void> => {
   await new Promise((r) => setTimeout(r, 0))
@@ -109,7 +112,7 @@ describe('a file in front does not kill the terminal behind it', () => {
       useApp.getState().openEditorTab(t2.id, 'srv-a', '/home/ops/a.txt', 'a.txt', 'one\n')
     })
     await settle()
-    expect(screen.getByText('/home/ops/a.txt')).toBeTruthy()
+    expect(editorArea().value).toBe('one\n')
     // The shell the file opened over is still mounted: nothing closed it, so
     // nothing has to be re-dialled.
     expect(tabNode(t2.id)).toBe(node2)
@@ -155,7 +158,7 @@ describe('the session\'s files, not one terminal\'s', () => {
     expect(strip[0].title).toBe('/home/ops/a.txt')
     act(() => strip[0].click())
     await settle()
-    expect(screen.getByText('/home/ops/a.txt')).toBeTruthy()
+    expect(editorArea().value).toBe('one\n')
 
     // The same buffer must not follow the user to another server.
     act(() => useApp.getState().openServer('srv-b'))
@@ -183,7 +186,51 @@ describe('the session\'s files, not one terminal\'s', () => {
     // still in the body, where the documents-only tab is kept for it.
     expect(terminalTabs()).toHaveLength(1)
     expect(editorTabs()).toHaveLength(1)
-    expect(screen.getByText('/home/ops/a.txt')).toBeTruthy()
+    expect(editorArea().value).toBe('one\n')
+    unmount()
+  })
+})
+
+describe('the file editor', () => {
+  it('numbers every line in a gutter beside the text', async () => {
+    const { unmount } = render(<WorkspacePanel />)
+    await settle()
+
+    const [t1] = useApp.getState().tabs
+    act(() => {
+      useApp.getState().openEditorTab(t1.id, 'srv-a', '/home/ops/a.txt', 'a.txt', 'one\ntwo\n')
+    })
+    await settle()
+
+    const numbers = [...document.querySelectorAll('.editor-gutter div')].map((n) => n.textContent)
+    expect(numbers).toEqual(['1', '2', '3'])
+    unmount()
+  })
+
+  it('asks before closing a file with unsaved changes', async () => {
+    const { unmount } = render(<WorkspacePanel />)
+    await settle()
+
+    const [t1] = useApp.getState().tabs
+    act(() => {
+      useApp.getState().openEditorTab(t1.id, 'srv-a', '/home/ops/a.txt', 'a.txt', 'one\n')
+    })
+    await settle()
+
+    fireEvent.change(editorArea(), { target: { value: 'changed\n' } })
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await act(async () => {
+      ;(document.querySelector('.editor-tab .close') as HTMLElement).click()
+    })
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(editorTabs()).toHaveLength(1)
+
+    ask.mockReturnValue(true)
+    await act(async () => {
+      ;(document.querySelector('.editor-tab .close') as HTMLElement).click()
+    })
+    expect(editorTabs()).toHaveLength(0)
+    ask.mockRestore()
     unmount()
   })
 })

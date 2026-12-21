@@ -13,8 +13,8 @@ export function EditorView({ editor }: { editor: EditorTab }): React.JSX.Element
   const t = useT()
   const setEditorContent = useApp((s) => s.setEditorContent)
   const markEditorSaved = useApp((s) => s.markEditorSaved)
-  const closeEditorTab = useApp((s) => s.closeEditorTab)
   const area = useRef<HTMLTextAreaElement>(null)
+  const gutter = useRef<HTMLDivElement>(null)
 
   // Focus the buffer when the tab first mounts. Splitting/folding remounts the
   // view, and putting the cursor in the shell instead would be surprising.
@@ -23,6 +23,13 @@ export function EditorView({ editor }: { editor: EditorTab }): React.JSX.Element
   }, [editor.id])
 
   const dirty = editor.content !== editor.saved
+  const lineCount = editor.content.split('\n').length
+
+  // Wrap is off, so each logical line is one row and the gutter stays in step
+  // with the text by scrolling the same number of pixels.
+  const syncScroll = (): void => {
+    if (gutter.current && area.current) gutter.current.scrollTop = area.current.scrollTop
+  }
 
   const save = async (): Promise<void> => {
     const res = await window.opsmaxx?.sftp.write(editor.key, editor.path, editor.content)
@@ -53,30 +60,23 @@ export function EditorView({ editor }: { editor: EditorTab }): React.JSX.Element
 
   return (
     <div className="editor-view">
-      <div className="editor-view-bar">
-        <span className="editor-path mono" title={editor.path}>
-          {editor.path}
-        </span>
-        <span className="spacer" />
-        <span className="faint mono" style={{ fontSize: 11 }}>
-          {t('panel.files.editor.bytes', { count: editor.content.length })}
-          {dirty ? ` · ${t('panel.files.editor.modified')}` : ''}
-        </span>
-        <button className="btn small" onClick={() => closeEditorTab(editor.id)}>
-          {t('common.close')}
-        </button>
-        <button className="btn primary small" disabled={!dirty} onClick={() => void save()}>
-          {t('common.save')}
-        </button>
+      <div className="editor-body">
+        <div className="editor-gutter mono" ref={gutter} aria-hidden>
+          {Array.from({ length: lineCount }, (_, i) => (
+            <div key={i}>{i + 1}</div>
+          ))}
+        </div>
+        <textarea
+          ref={area}
+          className="editor-area mono"
+          value={editor.content}
+          spellCheck={false}
+          wrap="off"
+          onChange={(e) => setEditorContent(editor.id, e.target.value)}
+          onScroll={syncScroll}
+          onKeyDown={onKeyDown}
+        />
       </div>
-      <textarea
-        ref={area}
-        className="editor-area mono"
-        value={editor.content}
-        spellCheck={false}
-        onChange={(e) => setEditorContent(editor.id, e.target.value)}
-        onKeyDown={onKeyDown}
-      />
     </div>
   )
 }

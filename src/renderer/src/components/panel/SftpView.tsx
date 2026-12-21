@@ -15,7 +15,7 @@ import {
   Trash2,
   Link2,
   Loader2,
-  AlertTriangle, CornerLeftUp, SquareTerminal
+  AlertTriangle, CornerLeftUp, SquareTerminal, Copy
 } from 'lucide-react'
 import { ContextMenu, MenuEntry } from '../connections/ContextMenu'
 import { Modal } from '../common/Modal'
@@ -162,11 +162,6 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   const [path, setPath] = useState('/')
   const [entries, setEntries] = useState<SftpEntry[]>([])
   const [loading, setLoading] = useState(true)
-  // Whether a listing has taken long enough to be worth saying so. A fast
-  // `cd`/folder open otherwise swapped the whole list for a spinner and back,
-  // which reads as the pane refreshing under the pointer. Slow links still get
-  // the spinner; local and healthy servers get a seamless swap.
-  const [slowLoading, setSlowLoading] = useState(false)
   const [error, setError] = useState<SftpFailure | null>(null)
   const [query, setQuery] = useState('')
   const [ctx, setCtx] = useState<{ x: number; y: number; entry: SftpEntry } | null>(null)
@@ -183,6 +178,8 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     answer: (a: OverwriteAnswer) => void
   } | null>(null)
   const [dropping, setDropping] = useState(false)
+  /** Where the upload button is, when its Files…/Folder… menu is open. */
+  const [uploadMenu, setUploadMenu] = useState<DOMRect | null>(null)
   // Non-null while the breadcrumb is being typed into.
   const [editingPath, setEditingPath] = useState<string | null>(null)
   const editorCommand = useApp((s) => s.settings.externalEditorCommand)
@@ -352,6 +349,13 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
 
   const unlocked = useCallback(<T,>(run: () => Promise<T>): Promise<T> => run(), [])
 
+  /** Reopen the channel main dropped under us — idle timeout, VPN blip, reconnect. */
+  const reconnectSftp = useCallback(async (): Promise<boolean> => {
+    const res = await window.opsmaxx?.sftp.connect(key, cfg())
+    connectedRef.current = res?.ok === true
+    return res?.ok === true
+  }, [key, cfg])
+
   /** The directory whose listing is in flight, so one gesture lists once. */
   const listingRef = useRef<string | null>(null)
 
@@ -369,6 +373,17 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         res = await unlocked(async () => window.opsmaxx?.sftp.list(key, p))
       } catch (err) {
         res = { ok: false, error: errorText(err) }
+      }
+      // The cached channel is dropped when the SSH connection goes — an idle
+      // timeout, a VPN blip, the terminal reconnecting. A listing is the first
+      // thing asked for after that, and it used to answer with a bare
+      // "not connected" until the pane was remounted.
+      if (!res?.ok && /not connected/i.test(res?.error ?? '') && (await reconnectSftp())) {
+        try {
+          res = await unlocked(async () => window.opsmaxx?.sftp.list(key, p))
+        } catch (err) {
+          res = { ok: false, error: errorText(err) }
+        }
       }
       if (res?.ok && res.data) {
         if (listingRef.current === p) listingRef.current = null
@@ -398,26 +413,8 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       setLoading(false)
       return false
     },
-    [key, path, unlocked]
+    [key, path, unlocked, reconnectSftp]
   )
-
-  /**
-   * A spinner only once the wait is noticeable.
-   *
-   * Navigation used to blank the whole pane at once: the old rows vanished, the
-   * spinner appeared, the new rows snapped in. On anything fast that is three
-   * repaints for one folder, which is what "double-clicking a folder refreshes"
-   * described. Under 200 ms the rows on screen simply stay until the new ones
-   * arrive; a slow listing still says it is working.
-   */
-  useEffect(() => {
-    if (!loading) {
-      setSlowLoading(false)
-      return undefined
-    }
-    const timer = setTimeout(() => setSlowLoading(true), 200)
-    return () => clearTimeout(timer)
-  }, [loading])
 
   /**
    * Re-listing is deliberate, never a side effect of the pointer.
@@ -587,7 +584,22 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       return
     }
     const full = join(path, e.name)
-    const res = await window.opsmaxx?.sftp.read(key, full)
+    // Already open: focus its tab instead of reading the file again. Clicking a
+    // file that is already in the strip used to go back over SFTP for a buffer
+    // that was on screen, which reads as the editor refreshing for no reason.
+    const open = useApp
+      .getState()
+      .editorTabs.find((t) => t.tabId === (tabId ?? '') && t.key === key && t.path === full)
+    if (open) {
+      useApp.getState().setActiveEditor(open.id)
+      return
+    }
+    let res = await window.opsmaxx?.sftp.read(key, full)
+    // Same dropped channel as the listing: reopen once and read again, rather
+    // than showing "not connected" for a file whose name was already on screen.
+    if (!res?.ok && /not connected/i.test(res?.error ?? '') && (await reconnectSftp())) {
+      res = await window.opsmaxx?.sftp.read(key, full)
+    }
     // A tab in the terminal column, not a modal: the file opens beside the
     // shell so it can be read while the session keeps running. Re-reading an
     // already-open path just focuses its tab and keeps the edits in the buffer.
@@ -667,7 +679,13 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     // A listing that failed says nothing about what is there, and reading it
     // as "nothing clashes" is how a file gets replaced without a word. Every
     // name is treated as a possible clash instead, and the dialog says why.
-    const listing = await window.opsmaxx?.sftp.list(key, dir)
+    let listing = await window.opsmaxx?.sftp.list(key, dir)
+    // The connection may have gone since the pane last listed. Reopen before
+    // deciding there is nothing to clash with; a dropped channel is not the
+    // same answer as an unreadable folder.
+    if (!listing?.ok && /not connected/i.test(listing?.error ?? '') && (await reconnectSftp())) {
+      listing = await window.opsmaxx?.sftp.list(key, dir)
+    }
     const unchecked = !listing?.ok
     const there = new Set(unchecked ? paths.map(baseName) : (listing.data ?? []).map((x) => x.name))
     let chosen = paths
@@ -683,7 +701,10 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       setProgress({ key, name: baseName(files[0]), transferred: 0, total: 0, index: 1, count: files.length })
       return window.opsmaxx?.sftp.upload(key, files, dir, inPlace)
     }
-    const res = await send(chosen)
+    let res = await send(chosen)
+    if (!res?.ok && /not connected/i.test(res?.error ?? '') && (await reconnectSftp())) {
+      res = await send(chosen)
+    }
     const sum: SftpUploadSummary = {
       uploaded: [...(res?.data?.uploaded ?? [])],
       failed: [...(res?.data?.failed ?? [])],
@@ -799,7 +820,10 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     const name = (r: string): string => r.split('/').pop() ?? r
     const first = name(remotes[0])
     setProgress({ key, name: first, transferred: 0, total: 0, index: 1, count: remotes.length, direction: 'down' })
-    const res = await window.opsmaxx?.sftp.download(key, remotes, dir)
+    let res = await window.opsmaxx?.sftp.download(key, remotes, dir)
+    if (!res?.ok && /not connected/i.test(res?.error ?? '') && (await reconnectSftp())) {
+      res = await window.opsmaxx?.sftp.download(key, remotes, dir)
+    }
     const saved = res?.data?.saved ?? []
     const failed = res?.data?.failed ?? []
     if (saved.length)
@@ -866,6 +890,13 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     if (paths.length) upload(paths)
   }
 
+  /** The entry's absolute path, on this machine or the server, on the clipboard. */
+  const copyPath = (e: SftpEntry): void => {
+    const full = join(path, e.name)
+    window.opsmaxx?.clipboard.write(full)
+    toast(t('panel.files.copiedPath', { path: full }))
+  }
+
   const menu = (e: SftpEntry): MenuEntry[] => [
     ...(!e.dir
       ? [
@@ -883,6 +914,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       icon: <Download size={14} />,
       onClick: () => void download(e)
     },
+    { label: t('panel.files.menu.copyPath'), icon: <Copy size={14} />, onClick: () => copyPath(e) },
     { separator: true, label: '' },
     { label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onClick: () => void remove(e) }
   ]
@@ -1046,6 +1078,11 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         >
           <SquareTerminal size={15} />
         </button>
+        {/* A folder is being listed: the rows stay put and only this says so.
+            Replacing them with a spinner is the "it refreshes" flash. */}
+        {loading && entries.length > 0 && (
+          <Loader2 size={13} className="spin faint" aria-hidden />
+        )}
         <button className="icon-btn" title={t('common.refresh')} onClick={() => void list(path)}>
           <RefreshCw size={14} />
         </button>
@@ -1059,19 +1096,13 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         </button>
         <button
           className="icon-btn"
-          title={t('panel.files.uploadTitle')}
+          title={t('panel.files.uploadMenuTitle')}
           aria-label={t('panel.files.upload')}
-          onClick={() => void pickAndUpload()}
+          aria-haspopup="menu"
+          aria-expanded={uploadMenu !== null}
+          onClick={(e) => setUploadMenu(e.currentTarget.getBoundingClientRect())}
         >
           <Upload size={14} />
-        </button>
-        <button
-          className="icon-btn"
-          title={t('panel.files.uploadFolderTitle')}
-          aria-label={t('panel.files.uploadFolder')}
-          onClick={() => void pickAndUploadFolder()}
-        >
-          <FolderUp size={14} />
         </button>
       </div>
 
@@ -1122,7 +1153,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         </div>
       )}
 
-      {loading && (slowLoading || entries.length === 0) && (
+      {loading && entries.length === 0 && (
         <div className="empty" style={{ height: 200 }}>
           <Loader2 size={22} className="spin" />
           <p>{t('panel.files.loadingPath', { path })}</p>
@@ -1153,7 +1184,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         </div>
       )}
 
-      {!error && (!loading || (entries.length > 0 && !slowLoading)) && (
+      {!error && (entries.length > 0 || !loading) && (
         <div
           className="file-list"
           // Rows from the folder being left stay on screen for the round trip,
@@ -1183,7 +1214,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
           {upRow && (
             <div
               className="file-row"
-              onClick={() => void list(parent as string)}
+              onDoubleClick={() => void list(parent as string)}
               data-testid="parent-row"
             >
               <span className="file-icon"><CornerLeftUp size={14} /></span>
@@ -1206,6 +1237,10 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
                   autoFocus
                   style={{ height: 22, flex: 1, minWidth: 0 }}
                   defaultValue={e.name}
+                  // Selecting a word in the rename box is not a second click on
+                  // the row; without this the double-click opens the file under
+                  // the editor instead of renaming it.
+                  onDoubleClick={(ev) => ev.stopPropagation()}
                   onKeyDown={(ev) => {
                     if (ev.key === 'Enter') void doRename(e, (ev.target as HTMLInputElement).value)
                     if (ev.key === 'Escape') setRenaming(null)
@@ -1214,7 +1249,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
                 />
               ) : (
                 <>
-                  <span className="file-icon" onClick={() => open(e)}>
+                  <span className="file-icon">
                     {e.dir ? (
                       <Folder size={14} style={{ color: 'var(--warn)' }} />
                     ) : e.link ? (
@@ -1223,7 +1258,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
                       <File size={14} className="faint" />
                     )}
                   </span>
-                  <span className="file-name" onClick={() => open(e)}>{e.name}</span>
+                  <span className="file-name">{e.name}</span>
                   {!e.dir && <span className="file-size">{bytes(e.size)}</span>}
                   {/* The toolbar has Upload and Upload folder; this is the way
                       back, and the row is where the file is. Present for
@@ -1259,6 +1294,28 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       )}
 
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} entries={menu(ctx.entry)} onClose={() => setCtx(null)} />}
+
+      {uploadMenu && (
+        <ContextMenu
+          x={uploadMenu.left}
+          y={uploadMenu.bottom}
+          anchor={uploadMenu}
+          ariaLabel={t('panel.files.upload')}
+          onClose={() => setUploadMenu(null)}
+          entries={[
+            {
+              label: t('panel.files.uploadFiles'),
+              icon: <Upload size={14} />,
+              onClick: () => void pickAndUpload()
+            },
+            {
+              label: t('panel.files.uploadFolder'),
+              icon: <FolderUp size={14} />,
+              onClick: () => void pickAndUploadFolder()
+            }
+          ]}
+        />
+      )}
 
       {overwrite && (
         <Modal

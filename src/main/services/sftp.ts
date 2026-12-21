@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
 import { basename, join, posix } from 'node:path'
-import { readdirSync, statSync } from 'node:fs'
-import { lstat, mkdir, rename, rm } from 'node:fs/promises'
+import { statSync } from 'node:fs'
+import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import type { Client, SFTPWrapper, FileEntry, Stats } from 'ssh2'
 import { acquire, release, type PooledConnection } from './ssh'
 import { reserveLocalFile, safeLocalName, tempName } from './transferName'
@@ -151,19 +151,19 @@ interface UploadTree {
  * A subtree that cannot be walked fails as a whole rather than leaving half of
  * it to appear as an empty folder.
  */
-function readUploadTree(localPaths: string[]): UploadTree {
+async function readUploadTree(localPaths: string[]): Promise<UploadTree> {
   const files: UploadFile[] = []
   const dirs: string[] = []
   const failed: { name: string; error: string }[] = []
 
-  const collect = (abs: string, rel: string, into: UploadFile[], folders: string[]): void => {
-    for (const ent of readdirSync(abs, { withFileTypes: true })) {
+  const collect = async (abs: string, rel: string, into: UploadFile[], folders: string[]): Promise<void> => {
+    for (const ent of await readdir(abs, { withFileTypes: true })) {
       if (ent.isSymbolicLink()) continue
       const childAbs = join(abs, ent.name)
       const childRel = rel ? `${rel}/${ent.name}` : ent.name
       if (ent.isDirectory()) {
         folders.push(childRel)
-        collect(childAbs, childRel, into, folders)
+        await collect(childAbs, childRel, into, folders)
       } else if (ent.isFile()) {
         into.push({ local: childAbs, rel: childRel })
       }
@@ -173,11 +173,11 @@ function readUploadTree(localPaths: string[]): UploadTree {
   for (const local of localPaths) {
     const name = basename(local)
     try {
-      const st = statSync(local)
+      const st = await stat(local)
       if (st.isDirectory()) {
         const into: UploadFile[] = []
         const folders: string[] = [name]
-        collect(local, name, into, folders)
+        await collect(local, name, into, folders)
         files.push(...into)
         dirs.push(...folders)
       } else if (st.isFile()) {
@@ -587,7 +587,7 @@ export async function sftpUpload(
   const incomplete: string[] = []
   // A folder arrives as the files inside it; the walk happens before the
   // channel opens so a path that cannot be read fails without a session.
-  const tree = readUploadTree(localPaths)
+  const tree = await readUploadTree(localPaths)
   failed.push(...tree.failed)
 
   try {

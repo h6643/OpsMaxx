@@ -285,15 +285,26 @@ describe('Windows', () => {
       bootIso: '2026-09-04T05:27:05.0000000+00:00',
       hostname: 'DESKTOP-ABC',
       kernel: 'Microsoft Windows 11 Pro 10.0.26100',
+      cpuCores: [12, 80, 3],
       cores: 16
     })
     const m = parseWindowsMetrics(json, Date.parse('2026-09-04T06:27:05Z'))
     expect(m.cpu).toBe(17)
     expect(m.cores).toBe(16)
+    expect(m.cpuCores).toEqual([12, 80, 3])
     expect(m.memPct as number).toBeCloseTo(75, 5)
     expect(m.diskPct as number).toBeCloseTo(60, 0)
     expect(m.uptime).toBe(3600)
     expect(m.hostname).toBe('DESKTOP-ABC')
+  })
+
+  it('asks for the per-core counter, not only the per-socket one', () => {
+    expect(WINDOWS_PS_SCRIPT).toContain('Win32_PerfFormattedData_PerfOS_Processor')
+    expect(WINDOWS_PS_SCRIPT).toContain('$_.PercentProcessorTime')
+  })
+
+  it('collapses a one-core reply, which has no split to draw', () => {
+    expect(parseWindowsMetrics('{"cpuCores":[55]}').cpuCores).toBeNull()
   })
 
   it('reports null for what Windows does not have', () => {
