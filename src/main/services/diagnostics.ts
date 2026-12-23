@@ -3,7 +3,6 @@ import { release } from 'node:os'
 import { isPortable } from '../portable'
 import { getUpdatePrefs } from './updatePrefs'
 import { listCachedServers, listCachedVpns, listCachedWorkspaces } from './mcpDataCache'
-import { getMcpConfig } from './mcpAuth'
 import { isLocalTerminalEnabled } from './localGate'
 import { isAccessWriteEnabled } from './accessWriteGate'
 import { secretsAvailable, secretsBackend } from './secretsBackend'
@@ -52,9 +51,6 @@ import type { Diagnostics, DiagnosticsCrash } from '../../shared/diagnostics'
 export interface DiagnosticsProbes {
   /** `webhookStatus()` — already exactly the right shape: booleans, no URL. */
   webhook: { enabled: boolean; hasUrl: boolean; notifyOnResolved: boolean }
-  /** `mcpServerStatus().running`. Enabled-but-not-listening is the bug class
-   *  this whole config section exists for. */
-  aiBridgeRunning: boolean
 }
 
 /** A crash report is renderer-supplied text. It is never executed and never
@@ -148,8 +144,6 @@ export function collectDiagnostics(
       'webhook.enabled': probes.webhook.enabled,
       'webhook.hasUrl': probes.webhook.hasUrl,
       'webhook.notifyOnResolved': probes.webhook.notifyOnResolved,
-      'aiBridge.enabled': getMcpConfig().enabled,
-      'aiBridge.running': probes.aiBridgeRunning,
       'update.autoCheck': updates.autoCheck,
       'update.autoDownload': updates.autoDownload,
       'update.autoInstallOnQuit': updates.autoInstallOnQuit,

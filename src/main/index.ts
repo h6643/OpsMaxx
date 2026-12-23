@@ -105,7 +105,6 @@ import {
 } from './services/debugLog'
 import { buildDebugBundle, saveDebugBundle } from './services/debugBundle'
 import { mayOpenExternally } from '../shared/externalUrl'
-import { approvalTarget } from '../shared/approvalRisk'
 import type { DiagnosticsCrash } from '../shared/diagnostics'
 import { AUDIT_LOG_PATH, refreshAuditFloor } from './services/auditLog'
 import { LOCAL_SESSION_LOG_PATH } from './services/localSessionLog'
@@ -441,88 +440,18 @@ import { DEFAULT_CRED_PROXY_PORT } from '../shared/credproxy'
 import type { CredProxyCall, CredProxyStatus, CredProxyToken } from '../shared/credproxy'
 import {
   refreshMcpDataCache,
-  listCachedWorkspaces,
   listCachedServers,
   getCachedServer,
   serverToSshConfig
 } from './services/mcpDataCache'
-import {
-  listGroups,
-  createGroup,
-  saveGroup,
-  deleteGroup,
-  getGroup,
-  listAssignments,
-  setAssignment,
-  removeAssignment,
-  listServerMeta,
-  setServerAliases,
-  listProtected,
-  setProtected
-} from './services/policyStore'
-// The same resolution the MCP bridge uses for a server: the assignment on the
-// server wins over the one on its workspace. Imported for the firewall rule
-// gate below — see groupForServer.
+import { getGroup, listAssignments } from './services/policyStore'
+// The same resolution the firewall posture gate uses for a server: the assignment
+// on the server wins over the one on its workspace.
 import { resolveGroupId } from './services/policyEngine'
-import type { AccessGroup, ApprovalRequest, McpGlobalConfig, PolicyAssignment, PolicyScope, SessionMode } from '../shared/mcp'
-import {
-  getMcpConfig,
-  setMcpConfig,
-  createSession,
-  listSessions,
-  revokeSession,
-  deleteSession,
-  killAllSessions,
-  setSessionGroup,
-  setSessionMode,
-  setSessionWorkspaces,
-  getSession,
-  type CreateSessionInput
-} from './services/mcpAuth'
-import {
-  listPendingApprovals,
-  listRecentApprovals,
-  respondToApproval,
-  extendApproval,
-  onApprovalEvent,
-  denyAllPending,
-  denyPendingForSession,
-  armApproval,
-  armAllPendingApprovals
-} from './services/approvals'
-import { onCliPairingEvent, cancelCliPairing } from './services/cliPairing'
-import {
-  claudeCodeCommand,
-  claudeDesktopRunning,
-  writeClaudeCodeConfig,
-  writeClaudeDesktopConfig,
-  writeCodexConfig
-} from './services/clientConfig'
-import {
-  setAgentServerCreator,
-  setAgentConfigWriter,
-  type AgentServerRequest,
-  type AgentServerResult,
-  type AgentConfigRequest,
-  type AgentConfigResult
-} from './services/agentConfigWrite'
+import type { AccessGroup } from '../shared/mcp'
 import { keyMaterialFor, listDefaultKeys, readKeyMaterialAt, sshDir } from './services/sshKeys'
-import { listAudit, auditAppendFailure, verifyAuditLog } from './services/auditLog'
 import { recordJobApproval } from './services/approvalLog'
 import { planCronEditOnHost, writeCronEdit } from './services/cronEdit'
-import {
-  startMcpServer,
-  stopMcpServer,
-  mcpServerStatus,
-  explainSessionAccess,
-  setCapacityReader,
-  setFleetReader,
-  setBackupReader,
-  setAlertReader,
-  clearSessionElevations,
-  clearAllSessionElevations
-} from './services/mcpServer'
-import { forgetSession as forgetOAuthSession, listPendingConsents, approveConsent, denyConsent } from './services/mcpOAuth'
 
 // FIRST, before anything in this file registers a handler.
 //
@@ -858,10 +787,6 @@ function createWindow(): void {
   // by the time the user has looked at them.
   const active = (): void => {
     vpnSetCadence('active')
-    // Anything that was waiting unseen — created while the window was closed,
-    // hidden, or on a machine with no OS notifications — starts its fuse now
-    // that there is somewhere for it to be answered.
-    armAllPendingApprovals()
   }
   const idle = (): void => vpnSetCadence('idle')
   mainWindow.on('focus', active)
@@ -2041,7 +1966,7 @@ function startHistory(): void {
       } catch (err) {
         console.error('[history] retention pass failed:', err)
       }
-      // The four append-only logs, on the same cadence and deliberately not on
+      // The append-only logs, on the same cadence and deliberately not on
       // a second timer of their own. They are not in the store and so were not
       // covered by the horizon above -- they simply grew, for as long as the
       // app was used. Pruning here rather than on write keeps the append path
@@ -2061,10 +1986,6 @@ function startHistory(): void {
       ]) {
         const dropped = pruneJsonl(f)
         if (dropped !== null) console.log(`[retention] ${f}: dropped ${dropped} lines`)
-        // The audit log is hash-chained and its first surviving row is pinned,
-        // so retention has to say it was retention. A front-truncation that
-        // does not come through here is reported as entries missing from the
-        // start, which is exactly what this one is — only legitimate.
         if (dropped !== null && f === AUDIT_LOG_PATH) refreshAuditFloor()
       }
       // The HTTP client's history has its own horizon (30 days, 2,000 entries)
@@ -2171,7 +2092,6 @@ async function closeLiveSessions(): Promise<void> {
   void stopRdpRelay()
   await sshAgent.stop()
   await addySession.detach()
-  await stopMcpServer().catch(() => undefined)
 
   // The transports themselves.
   sshDisposeAll()
@@ -3880,10 +3800,10 @@ ipcMain.handle(
   'compose:write-env-value',
   async (
     _e,
-    cfg: unknown,
-    req: { path: string; name: string; serverId: string },
-    ref: { vaultEntryId: string; slot: 'password' | 'privateKey' | 'username' | 'field'; fieldKey?: string },
-    opts?: { sudo?: boolean }
+    _cfg: unknown,
+    _req: { path: string; name: string; serverId: string },
+    _ref: { vaultEntryId: string; slot: 'password' | 'privateKey' | 'username' | 'field'; fieldKey?: string },
+    _opts?: { sudo?: boolean }
   ): Promise<ComposeEnvWriteResult> => {
     return { ok: false, reason: 'Vault credentials are no longer available.' }
   }
@@ -4097,20 +4017,7 @@ ipcMain.handle('webhook:configure', (_e, cfg: { enabled: boolean; notifyOnResolv
   webhookConfigure(cfg)
 )
 ipcMain.handle('webhook:set-url', (_e, url: string) => {
-  // Refuse our own MCP port. Loopback http is allowed (a self-hosted receiver
-  // on the same machine is a real setup), but /pair/start is unauthenticated —
-  // so a webhook aimed there would raise an agent-pairing prompt in lockstep
-  // with every alert, which is a tidy way to get someone to approve one.
-  const port = getMcpConfig().port
-  try {
-    const u = new URL(String(url).trim())
-    const loopback = ['localhost', '127.0.0.1', '::1'].includes(u.hostname)
-    if (loopback && Number(u.port) === port) {
-      return { ok: false, error: `That is OpsMaxx's own MCP port (${port}). Pick another endpoint.` }
-    }
-  } catch {
-    // Not a URL — webhookSetUrl reports that properly.
-  }
+  return webhookSetUrl(url)
   return webhookSetUrl(url)
 })
 ipcMain.handle('webhook:test', () => webhookTest())
@@ -4587,63 +4494,6 @@ ipcMain.handle('capacity:trends', (_e, hostId: unknown, windowDays: unknown) =>
 )
 
 
-// The agent's half of the same answer. Wired the way the fleet sampler is,
-// rather than by mcpServer importing the history store: main owns the store's
-// lifetime, and a module that reached in would be holding a handle that is null
-// for the first second of every launch and forever on a machine with history
-// switched off.
-setCapacityReader(capacityReportFor)
-// Read-only view of what the sampler has already collected. The sampler's own
-// on-demand sweep is deliberately not passed: an agent that could trigger one
-// would be starting work on every server in the workspace from a single call.
-setFleetReader({
-  factsFor: (id) => fleetSampler.factsFor(id),
-  // One server at a time. There is no whole-fleet drift accessor on this
-  // interface, so no tool can be written against it that sorts the estate into
-  // the hosts that are behind and the hosts that are not.
-  driftFor: (id) => fleetSampler.driftFor(id)
-})
-// Health only. There is no run and no restore on the interface this satisfies,
-// so a later edit cannot reach one without widening the interface first.
-// Alerts already recorded. A read of history, filtered by the caller to the
-// servers a session can see — the store itself is machine-wide.
-setAlertReader((limit) => {
-  if (!historyStore) return []
-  const from = Date.now() - ALERT_HYDRATION_WINDOW_MS
-  const rows = historyStore.readEvents({ kind: ALERT_HISTORY_KIND, limit, from })
-  return rows.flatMap((row) => {
-    const p = row.payload as
-      | { serverId?: string; serverName?: string; event?: string; kind?: string; subject?: string }
-      | undefined
-    if (!p?.serverId || !p.serverName || !p.event || !p.kind) return []
-    return [
-      {
-        at: row.ts,
-        serverId: p.serverId,
-        serverName: p.serverName,
-        kind: String(p.kind),
-        event: String(p.event),
-        detail: p.subject ? String(p.subject) : undefined
-      }
-    ]
-  })
-})
-setBackupReader(() => {
-  try {
-    const f = readTargets()
-    return {
-      destinations: f.destinations.map((d) => ({ id: d.id, name: d.name, kind: d.kind })),
-      alarms: assessBackups(f.destinations, f.lastReport ?? {}, Date.now()).map((a) => ({
-        destinationId: a.destinationId,
-        level: a.level,
-        detail: a.detail
-      }))
-    }
-  } catch {
-    return { destinations: [], alarms: [] }
-  }
-})
-
 // ---- The change log — roadmap item 14 ----
 //
 // A READ of four records that already exist, merged into one timeline. It
@@ -4760,40 +4610,6 @@ ipcMain.handle('sshconfig:read', () => {
     }
   }
 })
-
-// An approval blocks an AI agent until the user answers it, and the dialog it
-// renders lives inside the window. If OpsMaxx is not in front, nothing tells
-// the user anything is waiting — the agent simply appears to hang for the
-// whole timeout, which is exactly how it was reported.
-/** True when this actually put the question in front of somebody — which is
- *  what decides whether its fuse may start. See armApproval. */
-function notifyApprovalPending(request: ApprovalRequest): boolean {
-  let surfaced = false
-  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-    // Bounces the dock icon on macOS, flashes the taskbar on Windows. Left as
-    // 'informational' rather than 'critical': the request expires on its own,
-    // so it does not warrant a bouncing icon that will not stop.
-    app.dock?.bounce('informational')
-    mainWindow.flashFrame(true)
-    // The dialog lives in the window, and the window is on screen.
-    surfaced = true
-  }
-  if (!Notification.isSupported()) return surfaced
-  const n = new Notification({
-    title: mt('main.approval.notifyTitle', { agent: request.agentName }),
-    body: mt('main.approval.notifyBody', { action: request.action, target: approvalTarget(request, mt) }),
-    icon: appIcon()
-  })
-  n.on('click', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
-    }
-  })
-  n.show()
-  return true
-}
 
 // ---- Notifications ----
 // Native OS notifications: they render outside the window, so they can never
@@ -5725,7 +5541,7 @@ ipcMain.handle('secrets:machineGrants', () => listMachineGrants())
 // or mcpServer.ts. tests/diagnosticsImports.test.ts walks that closure.
 ipcMain.handle('diagnostics:text', (_e, crash?: DiagnosticsCrash | null) =>
   diagnosticsText(
-    { webhook: webhookStatus(), aiBridgeRunning: mcpServerStatus().running },
+    { webhook: webhookStatus() },
     crash ?? null
   )
 )
@@ -5743,7 +5559,7 @@ ipcMain.handle('diagnostics:text', (_e, crash?: DiagnosticsCrash | null) =>
 // data:save like every other one, and `syncDebugLog` owns the transition.
 ipcMain.handle('debug:status', () => debugStatus())
 ipcMain.handle('debug:build', () =>
-  buildDebugBundle({ webhook: webhookStatus(), aiBridgeRunning: mcpServerStatus().running })
+  buildDebugBundle({ webhook: webhookStatus() })
 )
 ipcMain.handle('debug:save', (_e, text: unknown) =>
   typeof text === 'string'
@@ -5830,251 +5646,6 @@ ipcMain.handle('data:save', (_e, incoming: unknown) => {
   // with no poll targets -- never read, no error, empty panel until a restart.
   cicd.reloadAndReschedule(data)
 })
-
-// ---- AI & MCP: access groups ----
-ipcMain.handle('aiPolicy:listGroups', () => listGroups())
-ipcMain.handle('aiPolicy:createGroup', (_e, name: string) => createGroup(name))
-ipcMain.handle('aiPolicy:saveGroup', (_e, group: AccessGroup) => saveGroup(group))
-ipcMain.handle('aiPolicy:deleteGroup', (_e, id: string) => deleteGroup(id))
-ipcMain.handle('aiPolicy:listAssignments', () => listAssignments())
-ipcMain.handle('aiPolicy:setAssignment', (_e, scope: PolicyAssignment['scope'], groupId: string | null) =>
-  setAssignment(scope, groupId)
-)
-ipcMain.handle('aiPolicy:removeAssignment', (_e, id: string) => removeAssignment(id))
-ipcMain.handle('aiPolicy:listServerMeta', () => listServerMeta())
-ipcMain.handle('aiPolicy:setServerAliases', (_e, serverId: string, aliases: string[]) =>
-  setServerAliases(serverId, aliases)
-)
-// Protected targets cap every session at Ask. Written here and nowhere else:
-// the MCP bridge can read the flag but has no path to set it.
-ipcMain.handle('aiPolicy:listProtected', () => listProtected())
-ipcMain.handle('aiPolicy:setProtected', (_e, scope: PolicyScope, on: boolean) => {
-  const valid =
-    (scope?.level === 'workspace' && typeof scope.workspaceId === 'string' && scope.workspaceId !== '') ||
-    (scope?.level === 'server' && typeof scope.serverId === 'string' && scope.serverId !== '')
-  if (!valid) throw new Error('Invalid scope')
-  return setProtected(scope, on === true)
-})
-
-// ---- AI & MCP: server/workspace directory (read-only view for the UI) ----
-ipcMain.handle('aiPolicy:listWorkspaces', () => listCachedWorkspaces())
-ipcMain.handle('aiPolicy:listServers', (_e, workspaceId?: string) => listCachedServers(workspaceId))
-
-// ---- AI & MCP: global config + server lifecycle ----
-ipcMain.handle('aiMcp:getConfig', () => getMcpConfig())
-ipcMain.handle('aiMcp:setConfig', async (_e, patch: Partial<McpGlobalConfig>) => {
-  const next = setMcpConfig(patch)
-  if (next.enabled && mcpServerStatus().running === false) {
-    const result = await startMcpServer()
-    if (!result.ok) return { config: next, error: result.error }
-  } else if (!next.enabled) {
-    await stopMcpServer()
-  }
-  return { config: next }
-})
-ipcMain.handle('aiMcp:status', () => mcpServerStatus())
-
-// ---- AI & MCP: agent sessions ----
-ipcMain.handle('aiMcp:createSession', (_e, input: CreateSessionInput) => createSession(input))
-ipcMain.handle('aiMcp:listSessions', () => listSessions())
-// Approvals carried within a session die with it. A revoked session cannot
-// authenticate, so a stale entry could never be consulted -- this is hygiene
-// rather than a guard, and it keeps the set from growing for the life of the
-// process.
-ipcMain.handle('aiMcp:revokeSession', (_e, id: string) => {
-  clearSessionElevations(id)
-  // A refresh token outlives its access token by design, so revoking without
-  // this would leave a client able to mint a fresh one straight afterwards --
-  // a revoke that does not revoke.
-  forgetOAuthSession(id)
-  return revokeSession(id)
-})
-ipcMain.handle('aiMcp:deleteSession', (_e, id: string) => {
-  clearSessionElevations(id)
-  forgetOAuthSession(id)
-  return deleteSession(id)
-})
-ipcMain.handle('aiMcp:setSessionGroup', (_e, id: string, groupId: string | null, groupName: string) =>
-  setSessionGroup(id, groupId, groupName)
-)
-// The human's switch, and the only one: no MCP tool reaches setSessionMode.
-// Read only takes effect on what is already queued too, not only on later
-// calls: every pending request is a change, and Read only refuses changes.
-ipcMain.handle('aiMcp:setSessionMode', (_e, id: string, mode: SessionMode) => {
-  const session = setSessionMode(id, mode)
-  if (session && mode === 'readOnly') denyPendingForSession(id)
-  return session
-})
-// The human's switch too, and likewise the only one: no MCP tool reaches
-// setSessionWorkspaces. Ids are checked against the saved workspace list, not
-// trusted from the window, and a protected workspace nobody has unlocked since
-// launch cannot be added.
-//
-// Not written to the AI audit log: that file is the bridge's record and every
-// row in it is an agent's (see approvalLog.ts). This is the person's change.
-ipcMain.handle('aiMcp:setSessionWorkspaces', (_e, id: string, workspaceIds: string[]) => {
-  const before = getSession(id)?.workspaces.map((w) => w.id) ?? []
-  const locked = wsLockIds().filter((w) => !wsUnlockedThisRun.has(w))
-  const session = setSessionWorkspaces(id, workspaceIds, listCachedWorkspaces(), locked)
-  // "Approve for this session" answers are keyed on the session, not on the
-  // workspace. Left in place, unticking a workspace and ticking it again later
-  // would quietly bring back every approval given while it was granted before.
-  if (session && before.some((w) => !session.workspaces.some((x) => x.id === w))) clearSessionElevations(id)
-  return session
-})
-ipcMain.handle('aiMcp:explainAccess', (_e, sessionId: string, serverId: string | null) =>
-  explainSessionAccess(sessionId, serverId)
-)
-ipcMain.handle('aiMcp:killAllSessions', () => {
-  const count = killAllSessions()
-  clearAllSessionElevations()
-  for (const session of listSessions()) forgetOAuthSession(session.id)
-  // An authorization still waiting on a human is an access grant in flight.
-  // "Stop all AI access" has to mean that one never lands either.
-  for (const consent of listPendingConsents()) denyConsent(consent.id)
-  const denied = denyAllPending()
-  return { revoked: count, denied }
-})
-
-// ---- AI & MCP: OAuth consent ----
-ipcMain.handle('aiMcp:listAuthorizations', () => listPendingConsents())
-ipcMain.handle(
-  'aiMcp:approveAuthorization',
-  (_e, consentId: string, grant: { groupId: string | null; groupName: string; workspaces: { id: string; name: string }[]; mode?: SessionMode }) =>
-    approveConsent(consentId, grant)
-)
-ipcMain.handle('aiMcp:denyAuthorization', (_e, consentId: string) => {
-  denyConsent(consentId)
-  return { ok: true }
-})
-
-// ---- AI & MCP: approvals ----
-ipcMain.handle('aiMcp:listApprovals', () => listPendingApprovals())
-ipcMain.handle('aiMcp:recentApprovals', () => listRecentApprovals())
-// `scope` is passed through as `unknown` on purpose: respondToApproval is the
-// one place that decides what it means, and it reads anything but exactly
-// 'session' as 'once'.
-ipcMain.handle('aiMcp:respondApproval', (_e, id: string, decision: 'approved' | 'denied', scope?: unknown) =>
-  respondToApproval(id, decision, scope)
-)
-// "Give me more time". Reaches the ONE timer, in approvals.ts, rather than
-// letting the renderer keep a clock of its own: a countdown the renderer could
-// reset locally would go on ticking against a deadline main had never heard of.
-// False here means the fuse did not move -- already answered, already timed
-// out, or the extension ceiling is spent -- and the renderer must not pretend
-// otherwise; the new deadline arrives as an `extended` event, not as a guess.
-ipcMain.handle('aiMcp:extendApproval', (_e, id: string, seconds: number) => extendApproval(id, seconds))
-onApprovalEvent((e) => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ai:approval-event', e)
-  // THE FUSE STARTS HERE, NOT AT CREATION, and only if this reached somebody:
-  // a window that is closed or was never shown, with OS notifications
-  // unavailable, used to auto-deny an agent 120 seconds after a question no
-  // human was ever shown. Anything left unarmed is armed the moment the window
-  // appears, below.
-  if (e.type === 'created' && notifyApprovalPending(e.request)) armApproval(e.request.id)
-  // Stop the taskbar flashing once the thing it was flashing about is answered.
-  if (e.type === 'resolved' && mainWindow && !mainWindow.isDestroyed()) mainWindow.flashFrame(false)
-})
-
-// ---- AI & MCP: agent-initiated server creation (the add_server tool) ----
-// Same request/reply shape as ssh:prompt above: the renderer owns the
-// connection list, so main hands it the work and waits for the answer.
-let createSeq = 0
-const pendingServerCreates = new Map<string, (result: AgentServerResult) => void>()
-
-ipcMain.on('aiMcp:create-server-reply', (_e, id: string, result: AgentServerResult) => {
-  const resolve = pendingServerCreates.get(id)
-  if (!resolve) return
-  pendingServerCreates.delete(id)
-  resolve(result)
-})
-
-setAgentServerCreator((req: AgentServerRequest) => {
-  const target = mainWindow
-  if (!target || target.isDestroyed()) {
-    return Promise.resolve({ ok: false, error: 'The OpsMaxx window is closed.' })
-  }
-  const id = `mkserver-${createSeq++}`
-  return new Promise<AgentServerResult>((resolve) => {
-    pendingServerCreates.set(id, resolve)
-    target.webContents.send('aiMcp:create-server', { id, request: req })
-    // The agent is blocked on this call; never leave it hanging on a renderer
-    // that failed to answer.
-    setTimeout(() => {
-      if (pendingServerCreates.delete(id)) resolve({ ok: false, error: 'Timed out adding the server.' })
-    }, 30000)
-  })
-})
-
-// ---- AI & MCP: agent-initiated config edits (update/remove server, tunnels) ----
-// The same round trip as above and for the same reason. A second channel rather
-// than a second meaning for the first: the add path carries a credential and the
-// renderer does real work for it (vault vs keychain, and a rollback when the
-// keychain refuses), while everything here is one store call and an answer.
-let configWriteSeq = 0
-const pendingConfigWrites = new Map<string, (result: AgentConfigResult) => void>()
-
-ipcMain.on('aiMcp:config-write-reply', (_e, id: string, result: AgentConfigResult) => {
-  const resolve = pendingConfigWrites.get(id)
-  if (!resolve) return
-  pendingConfigWrites.delete(id)
-  resolve(result)
-})
-
-setAgentConfigWriter((req: AgentConfigRequest) => {
-  const target = mainWindow
-  if (!target || target.isDestroyed()) {
-    return Promise.resolve({ ok: false, error: 'The OpsMaxx window is closed.' })
-  }
-  const id = `cfgwrite-${configWriteSeq++}`
-  return new Promise<AgentConfigResult>((resolve) => {
-    pendingConfigWrites.set(id, resolve)
-    target.webContents.send('aiMcp:config-write', { id, request: req })
-    setTimeout(() => {
-      if (pendingConfigWrites.delete(id))
-        resolve({ ok: false, error: 'Timed out changing the OpsMaxx configuration.' })
-    }, 30000)
-  })
-})
-
-// ---- AI & MCP: one-click client wiring (AI & MCP -> Overview -> Connect) ----
-ipcMain.handle('aiMcp:claudeCodeCommand', (_e, token: string, port: number) => claudeCodeCommand(token, port))
-ipcMain.handle('aiMcp:writeClaudeDesktopConfig', (_e, token: string, port: number) =>
-  writeClaudeDesktopConfig(token, port)
-)
-ipcMain.handle('aiMcp:writeClaudeCodeConfig', (_e, token: string, port: number) =>
-  writeClaudeCodeConfig(token, port)
-)
-// Asked before a session is minted, so a refusal leaves no orphan behind.
-ipcMain.handle('aiMcp:claudeDesktopRunning', () => claudeDesktopRunning())
-ipcMain.handle('aiMcp:writeCodexConfig', (_e, token: string, port: number) => writeCodexConfig(token, port))
-
-// ---- AI & MCP: CLI pairing (the `opsmaxx claude|codex|run` launcher) ----
-ipcMain.handle('aiMcp:cancelPairing', (_e, id: string) => cancelCliPairing(id))
-onCliPairingEvent((e) => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ai:pairing-event', e)
-})
-
-// ---- AI & MCP: audit log ----
-ipcMain.handle('aiMcp:listAudit', (_e, limit?: number) => listAudit(limit))
-/**
- * Why audit appends are failing, if they are.
- *
- * `appendLogLine` refuses a symlink at the audit path, and a file owned by
- * another uid. Both refusals are right and both are silent: an install in
- * either state writes zero rows from then on while `listAudit` keeps returning
- * the rows from before, so the audit view does not look broken, it looks quiet.
- * That is the wrong failure mode for the one file SECURITY.md offers as the
- * record of what an AI agent did on somebody's servers.
- *
- * Its own channel rather than a second field on `aiMcp:listAudit`, because the
- * other caller of that one is ApprovalDialog, which counts rows inside a window
- * and has no use for this. The audit view asks for both in the same poll, so a
- * reason that clears between the two calls is gone from the screen five seconds
- * later either way.
- */
-ipcMain.handle('aiMcp:auditFailure', () => auditAppendFailure())
-ipcMain.handle('aiMcp:auditIntegrity', () => verifyAuditLog())
 
 // Teardown became asynchronous when VPN engines arrived: they are separate
 // processes and killing them is not instantaneous. The order below is the
@@ -6165,7 +5736,6 @@ function quitTeardown(): void {
   // Nothing addyd holds is on disk, so stopping it IS the remediation.
   void addySession.detach()
   externalEditDisposeAll()
-  void stopMcpServer()
 
   // Dependents are down; now the transports. Hard-capped, because a wedged
   // child must never be able to hold the app open — an orphan is reaped on the
@@ -6529,14 +6099,7 @@ app.whenReady().then(() => {
     })
       .catch((e) => console.error('[addy] resume failed:', e))
 
-  void vpnInit()
-    .catch((e) => console.error('[vpn] init failed:', e))
-    .finally(() => {
-      if (!getMcpConfig().enabled) return
-      void startMcpServer().then((r) => {
-        if (!r.ok) console.error('[mcp] failed to start on launch:', r.error)
-      })
-    })
+  void vpnInit().catch((e) => console.error('[vpn] init failed:', e))
   // Quiet by design: this only ever pushes a status event the renderer can
   // choose to surface (or not) — it never interrupts anything on its own.
   // The launch check and the recurring one are the same decision, made from

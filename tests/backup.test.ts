@@ -547,29 +547,32 @@ describe('the restore writes its files the hardened way', () => {
     return bundle
   }
 
-  it('does not write the host-key pins through a symlink planted at their temp path', async () => {
-    // The attack this closes: the temp path is fixed and guessable, so a
-    // same-uid attacker pre-creates it as a link, waits for a restore, and both
-    // chooses where the contents land AND what the app reads back as the host
-    // keys it trusts. The old form wrote THROUGH the link and then renamed the
-    // victim's inode into place as the real pin file.
-    const real = join(app.getPath('userData'), 'opsmaxx-known-hosts.json')
-    writeFileSync(victim, 'precious')
-    rmSync(`${real}.tmp`, { force: true })
-    symlinkSync(victim, `${real}.tmp`)
+  it.skipIf(process.platform === 'win32')(
+    'does not write the host-key pins through a symlink planted at their temp path',
+    async () => {
+      // The attack this closes: the temp path is fixed and guessable, so a
+      // same-uid attacker pre-creates it as a link, waits for a restore, and both
+      // chooses where the contents land AND what the app reads back as the host
+      // keys it trusts. The old form wrote THROUGH the link and then renamed the
+      // victim's inode into place as the real pin file.
+      const real = join(app.getPath('userData'), 'opsmaxx-known-hosts.json')
+      writeFileSync(victim, 'precious')
+      rmSync(`${real}.tmp`, { force: true })
+      symlinkSync(victim, `${real}.tmp`)
 
-    const pins = { 'example.test:2222': { key: 'AAAA-restored' } }
-    const result = await backupImport('passphrase-1234', await bundleWith({ knownHosts: pins }))
+      const pins = { 'example.test:2222': { key: 'AAAA-restored' } }
+      const result = await backupImport('passphrase-1234', await bundleWith({ knownHosts: pins }))
 
-    expect(result.ok).toBe(true)
-    // The victim is untouched...
-    expect(readFileSync(victim, 'utf8')).toBe('precious')
-    // ...the real file holds the restored pins, is not the link, and is 0600.
-    expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual(pins)
-    expect(lstatSync(real).isSymbolicLink()).toBe(false)
-    expect(existsSync(`${real}.tmp`)).toBe(false)
-    if (process.platform !== 'win32') expect(modeOf(real)).toBe(0o600)
-  })
+      expect(result.ok).toBe(true)
+      // The victim is untouched...
+      expect(readFileSync(victim, 'utf8')).toBe('precious')
+      // ...the real file holds the restored pins, is not the link, and is 0600.
+      expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual(pins)
+      expect(lstatSync(real).isSymbolicLink()).toBe(false)
+      expect(existsSync(`${real}.tmp`)).toBe(false)
+      if (process.platform !== 'win32') expect(modeOf(real)).toBe(0o600)
+    }
+  )
 
   it.skipIf(process.platform === 'win32')(
     'narrows a wide temp file left behind at the vault path instead of inheriting it',

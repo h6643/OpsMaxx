@@ -125,8 +125,7 @@ const NEEDLES = [
 const PROBES: DiagnosticsProbes = {
   // The shape that matters: a switch left ON after the URL was removed. This is
   // the bug the config section exists to make visible.
-  webhook: { enabled: true, hasUrl: false, notifyOnResolved: true },
-  aiBridgeRunning: false
+  webhook: { enabled: true, hasUrl: false, notifyOnResolved: true }
 }
 
 const CRASH = {
@@ -208,8 +207,6 @@ describe('the diagnostics payload', () => {
       'workspaces'
     ])
     expect(Object.keys(d.config).sort()).toEqual([
-      'aiBridge.enabled',
-      'aiBridge.running',
       'alerts',
       'backgroundChecks',
       'dataFile.sealed',

@@ -66,7 +66,9 @@ describe('interactive shell suitability', () => {
     }
   })
 
-  it('rejects a shell whose name is fine but which resolves to dash', () => {
+  it.skipIf(process.platform === 'win32')(
+    'rejects a shell whose name is fine but which resolves to dash',
+    () => {
     // The real Debian/Ubuntu shape: /bin/sh is a SYMLINK to dash, so the
     // basename never says "dash" and a name-only check waves it through. The
     // link is named something other than `sh` on purpose — a check that only
@@ -77,7 +79,9 @@ describe('interactive shell suitability', () => {
     expect(isInteractiveShell(join(scratch, 'localsh'))).toBe(false)
   })
 
-  it('accepts a /bin/sh-shaped link when it resolves to bash', () => {
+  it.skipIf(process.platform === 'win32')(
+    'accepts a /bin/sh-shaped link when it resolves to bash',
+    () => {
     // Not every /bin/sh is dash: on RHEL and on macOS it is bash. Rejecting
     // the name outright would drop a perfectly good shell, which is why the
     // check resolves the link instead of denying the basename.
@@ -86,7 +90,9 @@ describe('interactive shell suitability', () => {
     expect(isInteractiveShell(join(scratch, 'sh'))).toBe(true)
   })
 
-  it('does not throw on a broken symlink', () => {
+  it.skipIf(process.platform === 'win32')(
+    'does not throw on a broken symlink',
+    () => {
     symlinkSync(join(scratch, 'does-not-exist'), join(scratch, 'dangling'))
     expect(() => isInteractiveShell(join(scratch, 'dangling'))).not.toThrow()
     expect(isInteractiveShell(join(scratch, 'dangling'))).toBe(true)

@@ -417,7 +417,7 @@ describe('pairing says what is at stake', () => {
     expect(text).not.toMatch(/both sides agree/)
   })
 
-  it('tells a machine with its own servers and vault what joining does with them', async () => {
+  it('tells a machine with its own servers what joining does with them', async () => {
     useApp.setState({ servers: [{ id: 'a' }, { id: 'b' }] as never })
     stubBridge({
       addy: { cancelPairing: vi.fn() },
@@ -425,11 +425,10 @@ describe('pairing says what is at stake', () => {
     })
     render(<PairingPanel baseURL="https://relay.example" canShow={false} />)
     fireEvent.click(screen.getByRole('button', { name: /Type a code/ }))
-    const note = await screen.findByText(/This machine already has 2 servers and a vault\. Joining keeps them\./)
+    const note = await screen.findByText(/This machine already has 2 servers\. Joining keeps them\./)
     const text = note.closest('[role="note"]')?.textContent ?? ''
     expect(text).toMatch(/added to the account's/)
-    expect(text).toMatch(/set aside, not deleted/)
-    expect(text).toMatch(/this machine's master password/)
+    expect(text).toMatch(/is kept both ways, for you to choose between/)
     useApp.setState({ servers: [] })
   })
 

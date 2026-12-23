@@ -75,6 +75,125 @@ export function suggest(state: CommandHintState): string | null {
   return null
 }
 
+/** Every history command that completes what is typed, newest first. */
+export function hintMatches(state: CommandHintState): string[] {
+  const typed = state.typed
+  if (typed.length < HINT_MIN_PREFIX) return []
+  const lower = typed.toLowerCase()
+  const matches: string[] = []
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const c = state.history[i]
+    if (c !== typed && !state.suppressed.includes(c) && c.toLowerCase().startsWith(lower)) {
+      matches.push(c)
+    }
+  }
+  return matches
+}
+
+export interface HintItem {
+  /** The whole command line after accepting this item. */
+  value: string
+  /** What the row shows. */
+  label: string
+  kind: 'command' | 'dir' | 'file'
+}
+
+export interface PathContext {
+  /** Everything up to and including the whitespace before the token. */
+  before: string
+  /** The directory part of the token, including its trailing slash. */
+  dirPart: string
+  /** The partial entry name being typed. */
+  prefix: string
+  /** `cd` only completes directories. */
+  dirOnly: boolean
+}
+
+const PATH_COMMANDS = new Set([
+  'cd', 'pushd', 'ls', 'll', 'la', 'tree', 'cat', 'less', 'more', 'head', 'tail',
+  'vim', 'vi', 'nano', 'emacs', 'code', 'open', 'mkdir', 'rmdir', 'rm', 'cp', 'mv',
+  'touch', 'chmod', 'chown', 'chgrp', 'ln', 'find', 'tar', 'zip', 'unzip', 'gzip',
+  'gunzip', 'stat', 'file', 'du', 'scp', 'rsync', 'source', '.'
+])
+
+/**
+ * The path token being completed, or null when the line is not asking for a
+ * path completion (a command name, an option, or an ordinary argument).
+ */
+export function pathContext(typed: string): PathContext | null {
+  const m = /^(.*\s)([^\s]*)$/.exec(typed)
+  if (!m) return null
+  const before = m[1]
+  const token = m[2]
+  if (token.startsWith('-')) return null
+  const cmd = before.trim().split(/\s+/)[0] ?? ''
+  const cmdName = cmd.split(/[\\/]/).pop() ?? cmd
+  const dirOnly = cmdName === 'cd' || cmdName === 'pushd'
+  const pathLike = token.includes('/') || token.startsWith('.') || token.startsWith('~')
+  if (!pathLike && !PATH_COMMANDS.has(cmdName)) return null
+  const slash = token.lastIndexOf('/')
+  return {
+    before,
+    dirPart: slash >= 0 ? token.slice(0, slash + 1) : '',
+    prefix: slash >= 0 ? token.slice(slash + 1) : token,
+    dirOnly
+  }
+}
+
+/** Join a directory and a relative piece without doubling the separator. */
+export function joinHintPath(dir: string, name: string): string {
+  if (!name) return dir
+  if (dir === '/' || /^[A-Za-z]:[\\/]$/.test(dir)) return dir + name
+  return `${dir.replace(/[\\/]+$/, '')}/${name}`
+}
+
+/** Drop redundant trailing slashes, preserving the filesystem root. */
+function cleanHintDir(path: string): string {
+  if (path === '/' || /^[A-Za-z]:[\\/]$/.test(path)) return path
+  return path.replace(/\/+$/, '') || '/'
+}
+
+/** Turn the token's directory part into an absolute directory to list. */
+export function resolveHintDir(
+  ctx: PathContext,
+  cwd: string | null,
+  home: string | null
+): string | null {
+  if (ctx.dirPart.startsWith('~/')) {
+    if (!home) return null
+    return cleanHintDir(joinHintPath(home, ctx.dirPart.slice(2)))
+  }
+  if (ctx.dirPart.startsWith('/')) {
+    return cleanHintDir(ctx.dirPart)
+  }
+  const base = cwd ?? home
+  if (!base) return null
+  if (!ctx.dirPart) return cleanHintDir(base)
+  return cleanHintDir(joinHintPath(base, ctx.dirPart))
+}
+
+/** Build the rows offered for a directory listing and the token being typed. */
+export function pathCandidates(
+  ctx: PathContext,
+  entries: { name: string; dir: boolean }[]
+): HintItem[] {
+  const items: HintItem[] = []
+  const add = (token: string, dir: boolean): void => {
+    items.push({ value: `${ctx.before}${token}`, label: token, kind: dir ? 'dir' : 'file' })
+  }
+  if (ctx.dirPart === '') {
+    for (const name of ['./', '../']) {
+      if (name.startsWith(ctx.prefix)) add(name, true)
+    }
+  }
+  const lower = ctx.prefix.toLowerCase()
+  const visible = entries
+    .filter((e) => (!ctx.dirOnly || e.dir) && e.name.toLowerCase().startsWith(lower))
+    .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
+  for (const e of visible) add(`${ctx.dirPart}${e.name}${e.dir ? '/' : ''}`, e.dir)
+  return items
+}
+
 /**
  * What to offer after a keystroke, keeping an offer that is still true.
  *

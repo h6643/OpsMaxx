@@ -1312,47 +1312,6 @@ describe("the approval model is broadcast's, not a second dialect of it", () => 
 const read = (p: string): string => readFileSync(join(__dirname, '..', p), 'utf8')
 
 describe('what must NOT be able to reach this', () => {
-  it('is not exposed to the MCP bridge', () => {
-    // This list is shorter than it was, and the removal was deliberate.
-    //
-    // The rule it encodes has not changed: an agent gets execute_command gated
-    // per server, and restarting a container or reading a host's disk usage is
-    // a different risk with a different consent story — so growing the bridge
-    // because the UI grew would be an accident rather than a decision.
-    //
-    // `DockerReader` is now reachable because that decision was taken and the
-    // consent story was written: reading containers is its own `containers`
-    // capability with its own honest label, gated through `gate()`, audited
-    // like every other tool, and DENIED on the Read Only tier because
-    // container logs are whatever the application wrote to stdout.
-    //
-    // `buildDockerActionCommand` went the same way, in its own commit and with
-    // its own consent story: `container_action` is behind the separate
-    // `containerControl` capability, denied on every read-only tier, graded
-    // `high` at the approval prompt, and takes ONE container per call — the
-    // builder accepts a list and the tool refuses to pass one, so no single
-    // approval can act on a host's worth of containers.
-    //
-    // Everything below is still forbidden, and that is the point of keeping
-    // the list. Disk usage and `docker inspect` are inventory of a different
-    // kind, and `planDockerAction` is the panel's confirmation grading, which
-    // an agent must not be able to consult in order to route around.
-    const mcp = read('src/main/services/mcpServer.ts')
-    for (const forbidden of [
-      'buildDockerDiskCommand',
-      'buildDockerDiskDetailCommand',
-      'buildDockerInspectCommand',
-      'buildDockerStatsCommand',
-      'planDockerAction',
-      'docker system df',
-      'system df -v',
-      'docker inspect',
-      'docker restart'
-    ]) {
-      expect(mcp, forbidden).not.toContain(forbidden)
-    }
-  })
-
   it('cannot act without going through a plan', () => {
     // The single call site is what makes the model enforceable by reading.
     // A second `act(` anywhere in the panel would be a path around the dialog.

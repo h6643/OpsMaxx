@@ -13,7 +13,6 @@ directories:
 
 files:
   - out/**
-  - bin/**
   - resources/**
   # The tunnel engines are shipped through extraResources instead, so a build
   # carries only the binaries for the platform it targets. Bundling all six
@@ -80,11 +79,6 @@ extraResources:
   - from: resources/bin/manifest.json
     to: bin/manifest.json
 
-# ssh2 pulls in an optional native crypto binding; keep it unpacked so it can
-# be dlopen'd from outside the asar archive. bin/ (opsmaxx.cmd|.sh) and
-# out/cli (what they invoke) are the `opsmaxx` CLI launcher — cmd.exe/a
-# shell can't execute a script or load a module from inside an asar archive
-# at all, so both must stay unpacked, real files on disk.
 asarUnpack:
   - '**/node_modules/cpu-features/**'
   - '**/node_modules/ssh2/**'
@@ -112,8 +106,6 @@ asarUnpack:
   # electron-builder's own {dot: true} options.
   - '**/node_modules/@lydell/node-pty/**'
   - '**/node_modules/@lydell/node-pty-*/**'
-  - 'out/cli/**'
-  - 'bin/**'
 
 # `opsmaxx://` links, which is how a relay address and an invite reach a second
 # machine without anybody retyping either. Declared per platform because each
@@ -149,9 +141,6 @@ nsis:
   createDesktopShortcut: always
   createStartMenuShortcut: true
   shortcutName: OpsMaxx
-  # Adds the CLI launcher's folder to the user's PATH on install — see the
-  # script itself for why it deliberately does not undo that on uninstall.
-  include: build/installer.nsh
 
 portable:
   artifactName: ${productName}-${version}-portable.${ext}

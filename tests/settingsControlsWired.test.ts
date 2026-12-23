@@ -72,7 +72,15 @@ describe('every settings control writes somewhere', () => {
       'Copy on select',
       'Scroll to bottom on output',
       'Show status bar',
-      'Animated transitions'
+      'Animated transitions',
+      'Check servers in the background',
+      'How often',
+      'Show monitor under the terminal',
+      'Record how large each database is',
+      'Store credentials in OS keychain',
+      'Auto-lock workspaces',
+      'Confirm destructive commands',
+      'Allow adding and revoking keys on servers'
     ]) {
       expect(indexed).not.toContain(title)
     }

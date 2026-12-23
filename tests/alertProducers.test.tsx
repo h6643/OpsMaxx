@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, waitFor } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { FleetWatcher } from '../src/renderer/src/components/monitor/FleetWatcher'
 import { useApp } from '../src/renderer/src/store/app'

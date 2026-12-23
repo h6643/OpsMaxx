@@ -1,24 +1,17 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { stubBridge } from './setup/renderer'
 import { CapacityPanel } from '../src/renderer/src/components/monitor/CapacityPanel'
 import { CronPanel } from '../src/renderer/src/components/monitor/CronPanel'
 import { sshTargetFor } from '../src/renderer/src/lib/ssh'
-import { useFleet } from '../src/renderer/src/store/fleet'
 import {
   CAPACITY_THRESHOLDS,
   buildCapacityReport,
   type CapacityReport,
   type TrendPoint
 } from '../src/shared/capacity'
-import {
-  FACT_SOURCE_IDS,
-  FACT_SOURCE_LABEL,
-  type FactSourceReport,
-  type HostFacts
-} from '../src/shared/hostFacts'
 import type { Server } from '../src/renderer/src/types'
 import type { OnDemandTarget } from '../src/shared/ssh'
 
@@ -178,29 +171,6 @@ describe('Read filesystems (fleet:storage)', () => {
     await waitFor(() => expect(storage).toHaveBeenCalled())
     expectCarriesChain(storage.mock.calls[0][0])
   })
-})
-
-// --------------------------------------------- fleet:kernel, fleet:security-list
-
-const sources = (): FactSourceReport[] =>
-  FACT_SOURCE_IDS.map((id) => ({ id, label: FACT_SOURCE_LABEL[id], status: 'ok' as const }))
-
-const facts = (over: Partial<HostFacts> = {}): HostFacts => ({
-  distroId: 'ubuntu',
-  distroVersion: '24.04',
-  prettyName: 'Ubuntu 24.04.1 LTS',
-  arch: 'x86_64',
-  cpuModel: 'AMD EPYC',
-  packageManager: 'apt',
-  pendingUpdates: 3,
-  securityUpdates: 2,
-  rebootRequired: false,
-  rebootReason: null,
-  virtualisation: 'kvm',
-  metadataAt: T0,
-  collectedAt: T0,
-  sources: sources(),
-  ...over
 })
 
 // -------------------------------------------------------------- fleet:timer

@@ -527,7 +527,7 @@ describe('OpenVpnManagement signals', () => {
 
 // ------------------------------------------------------------ wire hygiene
 
-describe('OpenVpnManagement transport', () => {
+describe.skipIf(process.platform === 'win32')('OpenVpnManagement transport', () => {
   it('rejects a line longer than 64 KiB instead of buffering it', async () => {
     const h = makeManagement({})
     const endpoint = await h.mgmt.listen()

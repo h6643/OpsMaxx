@@ -98,7 +98,7 @@ describe('path traversal (E37)', () => {
     expect(parse('hostile-path-nested-traversal.ovpn').errorCode).toBe('config-rejected')
   })
 
-  it('refuses a symlink that leaves the import folder', () => {
+  it.skipIf(process.platform === 'win32')('refuses a symlink that leaves the import folder', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'opsmaxx-ovpn-'))
     try {
       const base = join(tmp, 'profile')

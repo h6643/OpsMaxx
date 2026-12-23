@@ -12,6 +12,10 @@ import type { Server } from '../src/renderer/src/types'
  * IPv4/IPv6 interfaces, resolvers, filesystems and listening sockets are all
  * gone. The only network monitor left is the upload/download throughput tile,
  * and nothing here should reach for the on-demand host reads those cards used.
+ *
+ * Everything the panel shows comes from the one `metrics.sample` stub below:
+ * the fixture's own `kernel` is what the System information card prints, so a
+ * kernel string in an assertion is the fixture talking, not this machine.
  */
 
 /** The transient stand-in WorkspacePanel builds. Never persisted. */
@@ -71,7 +75,7 @@ function bridge({
             memAvailable: 10e9, memFree: 4e9, memCache: null,
             diskPct: 40, diskUsed: 18e9, diskTotal: 45e9, inodePct: 0.1, mounts,
             load1: 1.2, netRx: 1e9, netTx: 5e8, uptime: 3600,
-            hostname: 'this-mac', kernel: 'Darwin 24.6.0', cores: 12,
+            hostname: 'this-mac', kernel: '5.15.0-generic', cores: 12,
             services: null, listeners: null, listenerSource: null
           }
         }
@@ -114,7 +118,12 @@ describe('the Monitor tab network read', () => {
     expect(memory.closest('.metric-card')?.textContent).toContain('Memory')
 
     const system = screen.getByText('System information').closest('.card')
-    expect(system?.textContent).toContain('Disk')
+    // The fixture's own kernel, so a reader can see the card is showing the
+    // stubbed sample rather than anything about the machine running the test.
+    expect(system?.textContent).toContain('5.15.0-generic')
+    // Disk left this card for the Disks panel below: one sample cannot say
+    // which filesystem a total belongs to, and the per-mount cards can.
+    expect(system?.textContent).not.toContain('Disk')
     expect(system?.textContent).not.toContain('CPU cores')
     expect(system?.textContent).not.toContain('Used memory')
   })
@@ -126,13 +135,18 @@ describe('the Monitor tab network read', () => {
     render(<MonitorView server={localHost} visible={true} />)
     expect(await screen.findByText('Download')).toBeTruthy()
     expect(screen.queryByText('Filesystems')).toBeNull()
-    expect(screen.queryByText('/data')).toBeNull()
+    // The mount still renders, but inside the Disks panel that replaced the
+    // Filesystems card: once as a card head and once as a row of the table.
+    expect(screen.getAllByText('/data')).toHaveLength(2)
   })
 
   it('does not claim this machine is polled over SSH', async () => {
     bridge()
     render(<MonitorView server={localHost} visible={true} />)
-    expect(await screen.findByText(/polling every 2s on this machine/)).toBeTruthy()
+    expect(await screen.findByText('Download')).toBeTruthy()
+    // The `live · polling every 2s …` footnote went with the `live` chip, so the
+    // panel says nothing about how it reached this machine at all.
+    expect(screen.queryByText(/polling every 2s/)).toBeNull()
     expect(screen.queryByText(/over SSH/)).toBeNull()
   })
 
@@ -143,9 +157,13 @@ describe('the Monitor tab network read', () => {
     expect(screen.queryByText('Listening ports')).toBeNull()
   })
 
-  it('still says over SSH for a server', async () => {
+  it('makes no polling claim for a server either', async () => {
+    // The footnote is gone on both sides, so a remote host is described as
+    // polled over SSH no more than a local one is described as polled at all.
     bridge()
     render(<MonitorView server={server} visible={true} />)
-    expect(await screen.findByText(/polling every 2s over SSH/)).toBeTruthy()
+    expect(await screen.findByText('Download')).toBeTruthy()
+    expect(screen.queryByText(/over SSH/)).toBeNull()
+    expect(screen.queryByText(/polling every 2s/)).toBeNull()
   })
 })

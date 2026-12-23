@@ -316,7 +316,7 @@ describe('rule 2 — nothing is committed without a second, independent session'
         if (e.isDirectory()) await walk(p)
         else if (/\.tsx?$/.test(e.name)) {
           const text = await readFile(p, 'utf8')
-          if (text.includes('accessDisarmCommand')) hits.push(p.slice(root.length + 1))
+          if (text.includes('accessDisarmCommand')) hits.push(p.slice(root.length + 1).replace(/\\/g, '/'))
         }
       }
     }
@@ -1278,7 +1278,7 @@ describe('the precondition the probe used to miss, measured on a real RHEL 9', (
 // This is also where item 36a's open question is answered: whether a host that
 // fell through to `nohup` may be written to at all. It may, and only where the
 // host positively said it will not kill the process.
-describe('what the staged write does when logind will not answer', () => {
+describe.skipIf(process.platform === 'win32')('what the staged write does when logind will not answer', () => {
   const LINGER_OFF = 'echo "Linger=no"'
 
   it('refuses when logind is present and cannot be asked, rather than assuming the safe answer', () => {

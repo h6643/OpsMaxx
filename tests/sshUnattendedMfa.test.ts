@@ -171,7 +171,12 @@ describe('the interactive path is untouched', () => {
 
   // A password-auth server asking one hidden question is asking for the
   // password, and that shortcut must keep working for both kinds of caller.
+  // `typeof ... === 'string'`, not truthiness: a stored empty password is
+  // answered with `''`, the way `ssh` answers an empty line, rather than being
+  // mistaken for "no password to offer".
   it('still answers a password server from the stored password', () => {
-    expect(HANDLER).toContain("hop.auth === 'password' && hop.password && single")
+    expect(HANDLER).toContain(
+      "hop.auth === 'password' && typeof hop.password === 'string' && single"
+    )
   })
 })

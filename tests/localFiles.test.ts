@@ -36,7 +36,9 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('listing', () => {
-  it('reports directories, files and symlinks apart', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'reports directories, files and symlinks apart',
+    async () => {
     mkdirSync(join(dir, 'folder'))
     writeFileSync(join(dir, 'file.txt'), 'x')
     symlinkSync(join(dir, 'file.txt'), join(dir, 'link.txt'))
@@ -55,7 +57,9 @@ describe('listing', () => {
   // The SSH side takes this from SFTP's longname, which is the remote `ls`
   // output. An octal string beside an rwx string in the same column would read
   // as a different kind of value.
-  it('spells permissions the way ls does', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'spells permissions the way ls does',
+    async () => {
     writeFileSync(join(dir, 'file.txt'), 'x', { mode: 0o644 })
     mkdirSync(join(dir, 'folder'), { mode: 0o755 })
 
@@ -247,7 +251,9 @@ describe('copying files in', () => {
   // What the old in-place write kept of the file it replaced, and the temporary
   // file plus rename must keep as well.
   describe('keeping what the replaced file had', () => {
-    it('keeps its permissions', async () => {
+    it.skipIf(process.platform === 'win32')(
+      'keeps its permissions',
+      async () => {
       mkdirSync(join(dir, 'dest'))
       const dest = join(dir, 'dest', 'deploy.sh')
       writeFileSync(dest, 'old', { mode: 0o755 })
@@ -260,7 +266,9 @@ describe('copying files in', () => {
       expect(readFileSync(dest, 'utf8')).toBe('new')
     })
 
-    it('writes through a symlink instead of replacing it', async () => {
+    it.skipIf(process.platform === 'win32')(
+      'writes through a symlink instead of replacing it',
+      async () => {
       mkdirSync(join(dir, 'real'))
       mkdirSync(join(dir, 'dest'))
       writeFileSync(join(dir, 'real', 'site.conf'), 'old')
@@ -273,7 +281,9 @@ describe('copying files in', () => {
       expect(readFileSync(join(dir, 'real', 'site.conf'), 'utf8')).toBe('new')
     })
 
-    it('asks, then overwrites in place, when only the file is writable', async () => {
+    it.skipIf(process.platform === 'win32')(
+      'asks, then overwrites in place, when only the file is writable',
+      async () => {
       mkdirSync(join(dir, 'dest'))
       const dest = join(dir, 'dest', 'app.conf')
       writeFileSync(dest, 'old')

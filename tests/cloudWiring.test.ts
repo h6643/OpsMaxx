@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createHmac } from 'node:crypto'
-
-import { isValidCloudTarget, type CloudTarget } from '../src/shared/cloud'
 
 // Regressions found in review of the cloud feature. Each of these shipped
 // green: the unit tests covered the pieces and none of them covered the way the
@@ -14,7 +11,6 @@ const read = (rel: string): string =>
 
 const SSH = read('src/main/services/ssh.ts')
 const TRANSPORT = read('src/main/services/vpn/transport.ts')
-const MCP = read('src/main/services/mcpServer.ts')
 const MODAL = read('src/renderer/src/components/connections/AddServerModal.tsx')
 
 describe('a pooled cloud connection is not brokered again', () => {
@@ -57,10 +53,6 @@ describe('a cloud target and a jump chain are refused, not silently merged', () 
     expect(cloudDial).not.toMatch(/cfg\.hops\?\.\[0\]/)
   })
 
-  it('refuses at the agent boundary too, where it can be explained', () => {
-    expect(MCP).toMatch(/cannot also be reached through jump hosts/)
-  })
-
   it('does not offer a jump chain in the form for a cloud server', () => {
     // A control that is ignored is a lie about what the app will do.
     const route = MODAL.indexOf('<RouteHops')
@@ -84,60 +76,15 @@ describe('the saved record decides where a saved server goes', () => {
 })
 
 describe('a database tunnelled through a cloud server gets its target', () => {
-  // shared/db.ts says a cloud-hosted database works. Nothing on the database
-  // path put a cloudTarget on the ssh hop, so openChain took the direct route
-  // and dialled the empty host every cloud record carries.
-  it('annotates the ssh hop, and does it from the shared db entry point', () => {
-    expect(TRANSPORT).toMatch(/export function withCloudTransportDb/)
-    const vpnDb = TRANSPORT.slice(TRANSPORT.indexOf('export function withVpnTransportDb'))
-    expect(vpnDb, 'withVpnTransportDb does not compose the cloud annotation').toMatch(
-      /withCloudTransportDb\(cfg\)/
+  // shared/db.ts says a cloud-hosted database works. Every SSH target goes
+  // through preparedSshTarget, which layers the cloud annotation on top of the
+  // VPN one, so the database path dials the brokered instance rather than the
+  // empty host every cloud record carries.
+  it('the shared helper composes the cloud annotation for every ssh hop', () => {
+    const fn = TRANSPORT.slice(TRANSPORT.indexOf('export function preparedSshTarget'))
+    expect(fn, 'preparedSshTarget does not compose the cloud annotation').toMatch(
+      /withCloudTransport\(withVpnTransport\(/
     )
-  })
-})
-
-describe('two cloud servers are not reported as the same machine', () => {
-  // dedupToken hashed host + port + username. Every cloud record has an empty
-  // host, so all of them collapsed to one identity -- and list_servers tells
-  // an agent that a shared token means "already registered", so it would
-  // decline to add a new GCE instance because an unrelated Azure VM existed.
-  const GCP: CloudTarget = {
-    type: 'gcp',
-    project: 'example-prod',
-    zone: 'me-central2-c',
-    instance: 'web-01',
-    transport: 'auto'
-  }
-  const AZURE: CloudTarget = {
-    type: 'azure',
-    subscription: '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
-    resourceGroup: 'production-rg',
-    vm: 'prod-server-01',
-    authentication: 'entra'
-  }
-
-  it('hashes the cloud target rather than the absent host', () => {
-    expect(MCP).toMatch(/function cloudIdentityParts/)
-    const fn = MCP.slice(MCP.indexOf('function dedupToken'))
-    expect(fn.slice(0, 1400)).toMatch(/server\.cloud/)
-  })
-
-  it('gives different targets different identities', () => {
-    // Mirrors what dedupToken now does, so the property is asserted and not
-    // merely the presence of a branch.
-    const parts = (t: CloudTarget): string[] =>
-      t.type === 'gcp'
-        ? ['gcp', t.project, t.zone, t.instance]
-        : t.type === 'aws'
-          ? ['aws', t.region, t.instanceId, t.osUser]
-          : ['azure', t.subscription, t.resourceGroup, t.vm]
-    const token = (t: CloudTarget): string =>
-      createHmac('sha256', 'k').update(`cloud\u0000${JSON.stringify(parts(t))}`).digest('hex')
-
-    expect(isValidCloudTarget(GCP) && isValidCloudTarget(AZURE)).toBe(true)
-    expect(token(GCP)).not.toBe(token(AZURE))
-    // The same instance reached two ways is still one machine.
-    expect(token({ ...GCP, transport: 'iap' })).toBe(token({ ...GCP, transport: 'direct' }))
   })
 })
 

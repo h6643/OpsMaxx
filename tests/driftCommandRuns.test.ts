@@ -60,7 +60,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
 })
 
-describe('the generated collector is a script sh will run', () => {
+describe.skipIf(process.platform === 'win32')('the generated collector is a script sh will run', () => {
   it('parses, with escalation off', () => {
     expect(() =>
       execFileSync('sh', ['-n'], { input: buildDriftCommand(), encoding: 'utf8' })
@@ -76,7 +76,7 @@ describe('the generated collector is a script sh will run', () => {
   })
 })
 
-describe('what it says about a file it cannot read', () => {
+describe.skipIf(process.platform === 'win32')('what it says about a file it cannot read', () => {
   it('reads one it can', () => {
     expect(run(join(dir, 'ok', 'f'))).toMatch(/F w ok /)
   })
@@ -99,7 +99,7 @@ describe('what it says about a file it cannot read', () => {
   })
 })
 
-describe('the escalated read, with a sudo that behaves like the real one', () => {
+describe.skipIf(process.platform === 'win32')('the escalated read, with a sudo that behaves like the real one', () => {
   /**
    * A stub, not the machine's own sudo.
    *

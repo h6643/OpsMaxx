@@ -18,15 +18,21 @@ import { NO_PROMPT, applyMark, movementFor, isClickNotDrag, type PromptState } f
 import {
   HINT_MIN_PREFIX,
   createHintState,
-  hintAccept,
   hintCommand,
   hintDismiss,
   hintKey,
+  hintMatches,
   hintPrompt,
-  type CommandHintState
+  pathCandidates,
+  pathContext,
+  resolveHintDir,
+  type CommandHintState,
+  type HintItem
 } from '../lib/commandHint'
+import { sshHopsFor } from '../lib/ssh'
+import { LOCAL_TARGET } from '../../../shared/execTarget'
 import type { TerminalTransport } from '../lib/transport'
-import type { ClipboardImage } from '../../../shared/ssh'
+import type { ClipboardImage, SftpEntry, SshAuth } from '../../../shared/ssh'
 import { toast } from '../store/toast'
 import { t } from '../lib/i18n'
 // `dead` is read by classifyConnectionError, which matches English, and sits beside main's
@@ -183,6 +189,24 @@ export function observeSize(
   }
 }
 
+/**
+ * One step of tearing a terminal down, which must never stop the steps after it.
+ *
+ * React treats an error thrown from an effect cleanup as an unhandled one, so a
+ * throw anywhere in the sequence silently abandons the rest of it. That is a bad
+ * trade: the later steps are the ones that free memory, so an early failure is
+ * precisely the moment a terminal should still be disposed rather than the one
+ * at which it is abandoned. Logged rather than rethrown, because there is
+ * nowhere better to put it — the pane is going away.
+ */
+export function teardownStep(what: string, step: () => void): void {
+  try {
+    step()
+  } catch (err) {
+    console.warn(`[terminal] teardown ${what} failed:`, err)
+  }
+}
+
 /** The app's own monospace stack, which an empty `terminalFontFamily` means. */
 export function appFontStack(): string {
   return getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
@@ -275,7 +299,12 @@ export function setupTerminalUX(
    * makes this invisible to anyone who does not use it. `active` reads a ref,
    * so the handler built once per pane always answers for the line as it is now.
    */
-  hints?: { active: () => boolean; complete: () => void; dismiss: () => void }
+  hints?: {
+    active: () => boolean
+    complete: () => void
+    dismiss: () => void
+    move: (delta: number) => void
+  }
 ): () => void {
   const copySel = (): void => {
     const sel = term.getSelection()
@@ -381,9 +410,14 @@ export function setupTerminalUX(
         hints.dismiss()
         return false
       }
-      if (plain && (e.key === 'ArrowRight' || e.key === 'End')) {
+      if (plain && (e.key === 'Tab' || e.key === 'ArrowRight' || e.key === 'End')) {
         e.preventDefault()
         hints.complete()
+        return false
+      }
+      if (plain && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault()
+        hints.move(e.key === 'ArrowDown' ? 1 : -1)
         return false
       }
       if (['Shift', 'Control', 'Alt', 'Meta', 'Backspace'].includes(e.key)) return true
@@ -391,7 +425,7 @@ export function setupTerminalUX(
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||
-        ['ArrowLeft', 'Home', 'ArrowUp', 'ArrowDown', 'Tab', 'PageUp', 'PageDown', 'Delete'].includes(e.key)
+        ['ArrowLeft', 'Home', 'PageUp', 'PageDown', 'Delete'].includes(e.key)
       ) {
         hints.dismiss()
       }
@@ -433,16 +467,17 @@ export function setupTerminalUX(
  * reading.
  */
 /**
- * The inline suggestion: the rest of the command, and where the caret is so the
- * ghost can be drawn there.
+ * The completion menu: the suggestions for the current token and where the
+ * caret is, so the panel can be drawn under it.
  *
- * Coordinates are CSS pixels relative to the terminal wrapper (the offset
- * parent of the absolutely-positioned ghost), measured at commit time. The
- * offer is recomputed on every keystroke, and any key that moves the caret
- * retracts it, so those coordinates describe the line as it is now.
+ * Coordinates are CSS pixels relative to the terminal wrapper, measured at
+ * commit time. The offer is recomputed on every keystroke, and any key that
+ * moves the caret elsewhere retracts it, so those coordinates describe the
+ * line as it is now.
  */
 export interface HintOffer {
-  remainder: string
+  items: HintItem[]
+  selected: number
   left: number
   top: number
   cellH: number
@@ -478,8 +513,10 @@ export function useTerminalSession(
   cancelRecovery: () => void
   /** Copy a confirmed image to the server and paste its path. */
   pasteImage: (png: Uint8Array) => Promise<void>
-  /** The command hint on offer at this prompt, and where its ghost sits. */
+  /** The completion menu at this prompt, and where it sits. */
   hint: HintOffer | null
+  /** Accept the menu row at `index` (defaults to the highlighted one). */
+  acceptHint: (index?: number) => void
 } {
   const setTabSession = useApp((s) => s.setTabSession)
   const setTabCwd = useApp((s) => s.setTabCwd)
@@ -511,16 +548,19 @@ export function useTerminalSession(
   const clickToMove = useApp((s) => s.settings.terminalClickToMove === true)
   const clickToMoveRef = useRef(clickToMove)
   clickToMoveRef.current = clickToMove
-  /**
-   * Command hints, the same way: read through a ref so the setting reaches the
-   * live listener without rebuilding the terminal and dropping the session.
-   */
-  const commandHints = useApp((s) => s.settings.commandHints === true)
-  const remoteShellIntegration = useApp((s) => s.settings.remoteShellIntegration === true)
-  const commandHintsRef = useRef(commandHints)
-  commandHintsRef.current = commandHints
   /** Everything the hint logic knows, kept off React's render path. */
   const hintRef = useRef<CommandHintState>(createHintState())
+  /** Rows in the open completion menu, and which one is highlighted. */
+  const hintItemsRef = useRef<HintItem[]>([])
+  const hintSelectedRef = useRef(0)
+  /** Invalidates in-flight directory listings when the line or menu changes. */
+  const hintSeqRef = useRef(0)
+  const hintCwdRef = useRef<string | null>(tabId ? useApp.getState().tabCwd[tabId] ?? null : null)
+  const hintHomeRef = useRef<string | null>(null)
+  const hintSftpKeyRef = useRef<string | null>(null)
+  const hintSftpOpeningRef = useRef<Promise<string | null> | null>(null)
+  const hintSftpBlockedRef = useRef(false)
+  const pathCacheRef = useRef(new Map<string, SftpEntry[]>())
   /** This session ever printed an input mark; false means no hint can work here. */
   const sawInputMarkRef = useRef(false)
   /** The no-integration notice has been said; once per session. */
@@ -549,7 +589,7 @@ export function useTerminalSession(
    * per row, and a suggestion that long is rare enough that the bar's old
    * ambiguity was worse than simply not drawing it.
    */
-  const hintAnchor = (typed: number, tail: number): Omit<HintOffer, 'remainder'> | null => {
+  const hintAnchor = (typed: number): Omit<HintOffer, 'items' | 'selected'> | null => {
     const term = termRef.current
     const host = hostRef.current
     const wrap = host?.parentElement
@@ -559,8 +599,6 @@ export function useTerminalSession(
     const buf = term.buffer.active
     const cols = term.cols
     const start = prompt.inputCol + typed
-    const end = start + tail
-    if (Math.floor(end / cols) !== Math.floor(start / cols)) return null
     const row = prompt.inputRow + Math.floor(start / cols) - buf.viewportY
     if (row < 0 || row >= term.rows) return null
     const wr = wrap.getBoundingClientRect()
@@ -576,23 +614,127 @@ export function useTerminalSession(
     }
   }
 
-  /**
-   * Keep the ref and the rendered ghost in step.
-   *
-   * The state itself lives in the ref, because it changes on every keystroke
-   * and re-rendering for that would be a pointless cost — the same reason the
-   * prompt state is a ref. React is told only when the OFFER changes, and the
-   * offer carries the caret position measured now.
-   */
-  const commitHint = (next: CommandHintState): void => {
-    hintRef.current = next
-    if (!next.active) {
+  const publishHint = (): void => {
+    const items = hintItemsRef.current
+    if (!items.length) {
       setHint(null)
       return
     }
-    const remainder = next.active.slice(next.typed.length)
-    const anchor = hintAnchor(next.typed.length, remainder.length)
-    setHint(anchor && remainder ? { remainder, ...anchor } : null)
+    const anchor = hintAnchor(hintRef.current.typed.length)
+    if (!anchor) {
+      setHint(null)
+      return
+    }
+    const selected = Math.min(hintSelectedRef.current, items.length - 1)
+    hintSelectedRef.current = selected
+    setHint({ ...anchor, items, selected })
+  }
+
+  const hideHint = (): void => {
+    hintSeqRef.current++
+    hintItemsRef.current = []
+    hintSelectedRef.current = 0
+    setHint(null)
+  }
+
+  const ensureHintSftp = async (): Promise<string | null> => {
+    if (hintSftpKeyRef.current) return hintSftpKeyRef.current
+    if (hintSftpBlockedRef.current) return null
+    if (hintSftpOpeningRef.current) return hintSftpOpeningRef.current
+    const api = window.opsmaxx?.sftp
+    const sid = sessionRef.current
+    if (!api || !sid) return null
+    const opening = (async (): Promise<string | null> => {
+      const key = `hint-${sid}`
+      const server = transport.serverId
+        ? useApp.getState().servers.find((s) => s.id === transport.serverId)
+        : undefined
+      const cfg = server
+        ? {
+            sessionId: key,
+            serverId: server.id,
+            host: server.host,
+            port: server.port,
+            username: server.username,
+            auth: (server.auth === 'password' || server.auth === 'agent'
+              ? server.auth
+              : 'key') as SshAuth,
+            cols: 80,
+            rows: 24,
+            hops: sshHopsFor(server)
+          }
+        : LOCAL_TARGET
+      const res = await api.connect(key, cfg)
+      if (!res?.ok) {
+        hintSftpBlockedRef.current = true
+        return null
+      }
+      if (sid !== sessionRef.current) {
+        void api.disconnect(key)
+        return null
+      }
+      hintSftpKeyRef.current = key
+      hintHomeRef.current = res.data?.home ?? null
+      return key
+    })()
+    hintSftpOpeningRef.current = opening
+    try {
+      return await opening
+    } finally {
+      if (hintSftpOpeningRef.current === opening) hintSftpOpeningRef.current = null
+    }
+  }
+
+  const fetchHintDir = async (dir: string, seq: number): Promise<void> => {
+    let key = await ensureHintSftp()
+    if (!key || seq !== hintSeqRef.current) return
+    let res = await window.opsmaxx?.sftp.list(key, dir)
+    if (!res?.ok && /not connected/i.test(res?.error ?? '')) {
+      hintSftpKeyRef.current = null
+      key = await ensureHintSftp()
+      if (key) res = await window.opsmaxx?.sftp.list(key, dir)
+    }
+    if (seq !== hintSeqRef.current || !res?.ok || !res.data) return
+    pathCacheRef.current.set(dir, res.data)
+    const live = pathContext(hintRef.current.typed)
+    if (!live) return
+    const cwdNow = hintCwdRef.current ?? (tabId ? useApp.getState().tabCwd[tabId] ?? null : null)
+    if (resolveHintDir(live, cwdNow, hintHomeRef.current) !== dir) return
+    hintItemsRef.current = pathCandidates(live, res.data)
+    publishHint()
+  }
+
+  const refreshHint = (next: CommandHintState): void => {
+    const seq = ++hintSeqRef.current
+    const ctx = pathContext(next.typed)
+    if (!ctx) {
+      hintItemsRef.current = hintMatches(next)
+        .slice(0, 12)
+        .map((value) => ({ value, label: value, kind: 'command' as const }))
+      publishHint()
+      return
+    }
+    const cwdNow = hintCwdRef.current ?? (tabId ? useApp.getState().tabCwd[tabId] ?? null : null)
+    const dir = resolveHintDir(ctx, cwdNow, hintHomeRef.current)
+    if (!dir) {
+      hintItemsRef.current = []
+      publishHint()
+      if (!hintSftpKeyRef.current && !hintSftpOpeningRef.current) {
+        void ensureHintSftp().then(() => {
+          if (seq === hintSeqRef.current) refreshHint(hintRef.current)
+        })
+      }
+      return
+    }
+    const cached = pathCacheRef.current.get(dir)
+    if (cached) {
+      hintItemsRef.current = pathCandidates(ctx, cached)
+      publishHint()
+      return
+    }
+    hintItemsRef.current = []
+    publishHint()
+    void fetchHintDir(dir, seq)
   }
 
   /**
@@ -610,7 +752,6 @@ export function useTerminalSession(
    * nothing ever happens", with nothing to say where to look.
    */
   const foldHint = (data: string): void => {
-    if (!commandHintsRef.current) return
     const prompt = promptRef.current
     if (prompt.running) return
     if (prompt.inputRow === null) {
@@ -619,13 +760,11 @@ export function useTerminalSession(
         hintPrereqCharsRef.current += data.length
         if (hintPrereqCharsRef.current >= HINT_MIN_PREFIX) {
           hintPrereqSaidRef.current = true
-          const s = useApp.getState().settings
           const remote = !!transport.serverId
-          const on = remote ? s.remoteShellIntegration === true : s.shellIntegration === true
           toast(
             remote
-              ? t(on ? 'hooks.terminalSession.hintsRemoteShell' : 'hooks.terminalSession.hintsNeedsRemote')
-              : t(on ? 'hooks.terminalSession.hintsLocalShell' : 'hooks.terminalSession.hintsNeedsLocal'),
+              ? t('hooks.terminalSession.hintsRemoteShell')
+              : t('hooks.terminalSession.hintsLocalShell'),
             'info'
           )
         }
@@ -634,37 +773,59 @@ export function useTerminalSession(
     }
     const state = hintRef.current
     if (data === '\r' || data === '\n' || data === '\x03' || data === '\x15') {
-      commitHint({ ...state, typed: '', active: null })
+      hintRef.current = { ...state, typed: '', active: null }
+      hideHint()
       return
     }
-    commitHint(hintKey(state, data))
+    const next = hintKey(state, data)
+    hintRef.current = next
+    hintSelectedRef.current = 0
+    refreshHint(next)
   }
 
   /**
-   * Put the whole suggestion on the line, without running it. Enter stays the
-   * shell's, so completing is the only thing this ever does to the line.
+   * Put the highlighted suggestion on the line, without running it. Enter
+   * stays the shell's, so completing is the only thing this ever does.
    */
-  const completeHint = (): void => {
+  const completeHint = (index = hintSelectedRef.current): void => {
     const term = termRef.current
     const id = sessionRef.current
-    if (!term || !id) return
+    const item = hintItemsRef.current[index] ?? hintItemsRef.current[0]
+    if (!term || !id || !item) return
     const current = hintRef.current
-    const { state, send } = hintAccept(current)
-    if (!send) return
-    // Backspace the typed prefix away, then type the history's own spelling:
-    // matching is case-insensitive, so appending only the tail to `GIT STA`
-    // would leave `GIT STATUS`, which is a different command on a shell that
-    // cares about case. Written through the transport rather than term.input,
-    // because these bytes are a correction, not keystrokes to fold into what
-    // is being typed.
-    transport.write(id, '\x7f'.repeat(current.typed.length) + send)
-    // The whole command is on the line now, so later keystrokes continue from it.
-    commitHint({ ...state, typed: send })
+    transport.write(id, '\x7f'.repeat(current.typed.length) + item.value)
+    const next: CommandHintState = {
+      ...current,
+      typed: item.value,
+      active: item.kind === 'command' ? item.value : null
+    }
+    hintRef.current = next
+    hintItemsRef.current = []
+    hintSelectedRef.current = 0
+    setHint(null)
     term.focus()
+    if (item.kind === 'dir' && pathContext(item.value)) refreshHint(next)
   }
 
-  /** Esc on an offer: take it back. */
-  const dismissHint = (): void => commitHint(hintDismiss(hintRef.current))
+  /** Keep the menu in step with the highlighted row for the history state. */
+  const moveHint = (delta: number): void => {
+    const items = hintItemsRef.current
+    if (items.length < 2) return
+    const next = (hintSelectedRef.current + delta + items.length) % items.length
+    hintSelectedRef.current = next
+    const item = items[next]
+    if (item.kind === 'command') hintRef.current = { ...hintRef.current, active: item.value }
+    publishHint()
+  }
+
+  /** Esc on the menu: take the highlighted history suggestion back and close. */
+  const dismissHint = (): void => {
+    const item = hintItemsRef.current[hintSelectedRef.current]
+    if (item?.kind === 'command') {
+      hintRef.current = hintDismiss({ ...hintRef.current, active: item.value })
+    }
+    hideHint()
+  }
 
   /**
    * What the terminal's key handler is allowed to do about hints.
@@ -674,13 +835,15 @@ export function useTerminalSession(
    * render that created it.
    */
   const hintApiRef = useRef({
-    active: (): boolean => hintRef.current.active !== null,
+    active: (): boolean => hintItemsRef.current.length > 0,
     complete: (): void => completeHint(),
-    dismiss: (): void => dismissHint()
+    dismiss: (): void => dismissHint(),
+    move: (delta: number): void => moveHint(delta)
   })
-  hintApiRef.current.active = (): boolean => hintRef.current.active !== null
+  hintApiRef.current.active = (): boolean => hintItemsRef.current.length > 0
   hintApiRef.current.complete = (): void => completeHint()
   hintApiRef.current.dismiss = (): void => dismissHint()
+  hintApiRef.current.move = (delta: number): void => moveHint(delta)
 
   // Why the session ended, or null while it is alive. A closed session used to
   // leave a terminal that could not be typed into and could not be brought
@@ -743,7 +906,10 @@ export function useTerminalSession(
     // tabs with no extra wiring.
     const oscDisp = term.parser.registerOscHandler(7, (data) => {
       const p = parseOsc7(data)
-      if (p && tabId) setTabCwd(tabId, p)
+      if (p) {
+        hintCwdRef.current = p
+        if (tabId) setTabCwd(tabId, p)
+      }
       return true
     })
 
@@ -809,7 +975,8 @@ export function useTerminalSession(
               learned = hintCommand(learned, line.translateToString(true, prevInput.inputCol).trim())
             }
           }
-          commitHint(hintPrompt(learned))
+          hintRef.current = hintPrompt(learned)
+          hideHint()
         }
       }
       // False, not true: this is an observation, and other handlers (or xterm's
@@ -885,16 +1052,24 @@ export function useTerminalSession(
     })
 
     return () => {
-      disposeSize()
-      disposeUX()
-      oscDisp.dispose()
-      promptDisp.dispose()
+      // `term.dispose()` is the step that hands the memory back: the terminal's
+      // DOM, its canvas, its WebGL context and up to 10,000 lines of scrollback.
+      // Every step before it is a subscription tear-down that can itself throw —
+      // the `dimensions` read seen in the field is one of xterm's own render
+      // services reaching a service dispose has already let go — and a throw
+      // there used to skip `term.dispose()` entirely, leaking the terminal for as
+      // long as the pane stayed open. Each step is isolated, and the dispose runs
+      // last and always runs.
+      teardownStep('observeSize', disposeSize)
+      teardownStep('terminalUX', disposeUX)
+      teardownStep('osc7', () => oscDisp.dispose())
+      teardownStep('osc133', () => promptDisp.dispose())
       host.removeEventListener('mousedown', onDown)
       host.removeEventListener('mouseup', onUp)
       termRef.current = null
       fitRef.current = null
       searchRef.current = null
-      term.dispose()
+      teardownStep('terminal', () => term.dispose())
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneKey])
@@ -904,6 +1079,7 @@ export function useTerminalSession(
   useEffect(() => {
     const term = termRef.current
     if (!term) return
+    const hintCache = pathCacheRef.current
     // A restored tab waits. `generation` is what lifts it: pressing Reconnect
     // bumps it, which is the same code path as a first connect.
     if (dormant && generation === 0) return
@@ -921,7 +1097,12 @@ export function useTerminalSession(
     sawInputMarkRef.current = false
     hintPrereqSaidRef.current = false
     hintPrereqCharsRef.current = 0
-    commitHint(hintPrompt(hintRef.current))
+    hintRef.current = hintPrompt(hintRef.current)
+    hintCwdRef.current = tabId ? useApp.getState().tabCwd[tabId] ?? null : null
+    hintHomeRef.current = null
+    hintSftpBlockedRef.current = false
+    pathCacheRef.current.clear()
+    hideHint()
 
     if (generation > 0) term.write(RESET_STALE_MODES + '\r\n')
     term.writeln(brandBanner())
@@ -941,6 +1122,28 @@ export function useTerminalSession(
      * running" this transport reports.
      */
     let askedForMarks = false
+    /**
+     * The integration line is typed into the shell, so the pty echoes it back.
+     * Withhold that echo until the first mark the line itself prints, then
+     * clear the prompt line and show the marks onward. Otherwise every SSH
+     * connection opens with a wall of shell code above the prompt.
+     */
+    // eslint-disable-next-line no-control-regex
+    const FIRST_MARK = /\x1b\]133;|\x1b\]7;/
+    let echoPending: string | null = null
+    let echoTimer: ReturnType<typeof setTimeout> | null = null
+    const releaseEcho = (): void => {
+      if (echoTimer) {
+        clearTimeout(echoTimer)
+        echoTimer = null
+      }
+      const pending = echoPending
+      echoPending = null
+      if (pending === null) return
+      const i = FIRST_MARK.exec(pending)?.index ?? -1
+      const visible = i >= 0 ? `\r\x1b[2K${pending.slice(i)}` : pending
+      term.write(visible, () => transport.ack?.(sessionId, pending.length))
+    }
     const offData = transport.onData(sessionId, (d) => {
       // xterm calls back once the chunk has been parsed into the buffer. Main
       // stops reading the pty when too many code units are outstanding, so
@@ -950,6 +1153,12 @@ export function useTerminalSession(
       // `d.length` is UTF-16 code units, which is what main counts on the way
       // out. Never a byte count: the two disagree on every non-ASCII character
       // and the difference is an unrepayable deficit that wedges the session.
+      if (echoPending !== null) {
+        echoPending += d
+        if (!FIRST_MARK.test(echoPending)) return
+        releaseEcho()
+        return
+      }
       term.write(d, () => transport.ack?.(sessionId, d.length))
     })
     const offStatus = transport.onStatus(sessionId, (s) => {
@@ -959,11 +1168,14 @@ export function useTerminalSession(
         transport.onLifecycle?.('online')
         setOnline(true)
         if (tabId) setTabSession(tabId, sessionId)
-        if (!askedForMarks && remoteShellIntegration && transport.serverId) {
+        if (!askedForMarks && transport.serverId) {
           askedForMarks = true
+          echoPending = ''
+          echoTimer = setTimeout(releaseEcho, 2000)
           transport.write(sessionId, REMOTE_INTEGRATION_BOOTSTRAP)
         }
       } else {
+        releaseEcho()
         term.writeln(
           `\r\n\x1b[31m${t('hooks.terminalSession.connectionFailedWith', { error: s.message ?? 'unknown error' })}\x1b[0m`
         )
@@ -973,6 +1185,7 @@ export function useTerminalSession(
       }
     })
     const offClose = transport.onClose(sessionId, (why) => {
+      releaseEcho()
       // Reset here too, or the notice lands on a dead TUI's alternate screen
       // and the reconnect's reset switches it out of sight.
       term.write(RESET_STALE_MODES)
@@ -1008,11 +1221,22 @@ export function useTerminalSession(
     })
 
     return () => {
+      if (echoTimer) clearTimeout(echoTimer)
+      echoTimer = null
+      echoPending = null
       onInput.dispose()
       offData()
       offStatus()
       offClose()
       if (tabId) setTabSession(tabId, null)
+      const hintKey = hintSftpKeyRef.current
+      hintSftpKeyRef.current = null
+      hintSftpOpeningRef.current = null
+      hintSftpBlockedRef.current = false
+      hintHomeRef.current = null
+      if (hintKey) void window.opsmaxx?.sftp.disconnect(hintKey)
+      hideHint()
+      hintCache.clear()
       sessionRef.current = null
       transport.close(sessionId)
     }
@@ -1053,14 +1277,6 @@ export function useTerminalSession(
     if (!term) return
     term.options.cursorBlink = cursorBlink
   }, [cursorBlink])
-
-  // Turning the setting off takes back an offer that is already showing, rather
-  // than leaving the last one to sit there until the next keystroke. The typed
-  // text goes with it: what was being typed before the setting changed is not
-  // known to be on this prompt any more.
-  useEffect(() => {
-    if (!commandHints) commitHint(hintPrompt(hintRef.current))
-  }, [commandHints])
 
   // The palette is read from CSS at creation, so a terminal opened before the
   // theme changed kept the old background and foreground for as long as it
@@ -1137,6 +1353,7 @@ export function useTerminalSession(
     recovery,
     cancelRecovery,
     pasteImage,
-    hint
+    hint,
+    acceptHint: (index?: number) => completeHint(index)
   }
 }

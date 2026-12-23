@@ -161,7 +161,9 @@ describe('bundled binary integrity', () => {
 })
 
 describe('system binary resolution', () => {
-  it('accepts a confirmed absolute path and reports its hash and version', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'accepts a confirmed absolute path and reports its hash and version',
+    async () => {
     const dir = join(root, 'sbin')
     mkdirSync(dir, { mode: 0o755 })
     const file = writeShim(dir, 'openvpn')
@@ -194,7 +196,9 @@ describe('system binary resolution', () => {
     expect(err.detail).toContain('relative path')
   })
 
-  it('refuses a binary sitting in a world-writable directory', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses a binary sitting in a world-writable directory',
+    async () => {
     const dir = join(root, 'open')
     mkdirSync(dir)
     chmodSync(dir, 0o777)
@@ -205,7 +209,9 @@ describe('system binary resolution', () => {
     expect(err.detail).toContain('world-writable')
   })
 
-  it('refuses a symlink that leaves the directory it was found in', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses a symlink that leaves the directory it was found in',
+    async () => {
     const visible = join(root, 'visible')
     const elsewhere = join(root, 'elsewhere')
     mkdirSync(visible, { mode: 0o755 })
@@ -236,9 +242,10 @@ describe('system binary resolution', () => {
   })
 
   it.skipIf(
-    ['/usr/sbin/openvpn', '/usr/local/sbin/openvpn', '/opt/homebrew/sbin/openvpn', '/usr/bin/openvpn'].some(
-      (p) => existsSync(p)
-    )
+    process.platform === 'win32' ||
+      ['/usr/sbin/openvpn', '/usr/local/sbin/openvpn', '/opt/homebrew/sbin/openvpn', '/usr/bin/openvpn'].some(
+        (p) => existsSync(p)
+      )
   )('falls back to PATH on POSIX once the fixed locations come up empty', async () => {
     const dir = join(root, 'pathdir')
     mkdirSync(dir, { mode: 0o755 })
@@ -269,7 +276,7 @@ describe('bundled first, system second', () => {
     return file
   }
 
-  it('prefers the copy OpsMaxx ships', async () => {
+  it.skipIf(process.platform === 'win32')('prefers the copy OpsMaxx ships', async () => {
     const file = bundleOpenVpn('#!/bin/sh\necho "OpenVPN 2.6.22 bundled"\n')
 
     const info = await resolveEngineBinary('openvpn', {})
@@ -278,7 +285,9 @@ describe('bundled first, system second', () => {
     expect(info.kind).toBe('openvpn')
   })
 
-  it('falls back to a system install when nothing is bundled', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'falls back to a system install when nothing is bundled',
+    async () => {
     // No manifest and no file: the ordinary state of a Windows build, and of a
     // dev checkout before `npm run build:engines`.
     const dir = join(root, 'pathdir')
@@ -296,7 +305,9 @@ describe('bundled first, system second', () => {
     }
   })
 
-  it('refuses outright when the bundled copy has been tampered with', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses outright when the bundled copy has been tampered with',
+    async () => {
     // The distinction that matters: a bundled binary that is *absent* is a
     // reason to look elsewhere, and one whose bytes are wrong is not. Falling
     // through to a system copy here would turn the only tamper signal we have
@@ -337,7 +348,9 @@ describe('bundled first, system second', () => {
     expect(isVpnError(err) && err.code).toBe('config-invalid')
   })
 
-  it('reports both halves when a platform that should have one has neither', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'reports both halves when a platform that should have one has neither',
+    async () => {
     // "Install openvpn" on its own would be wrong on a build that was supposed
     // to ship one: the reader would go and install something while the missing
     // bundled binary — the actual fault — stayed unexplained.
@@ -457,7 +470,9 @@ describe('frpc, which OpsMaxx never ships', () => {
     expect(err.detail).not.toContain(dir)
   })
 
-  it('runs a confirmed path wherever the user keeps it', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'runs a confirmed path wherever the user keeps it',
+    async () => {
     const file = frpcShim(join(root, 'tools'), '0.72.0')
     const info = await resolveEngineBinary('frpc', { binaryPath: file, confirmed: true })
     expect(info.path).toBe(realpathSync(file))
@@ -470,7 +485,9 @@ describe('frpc, which OpsMaxx never ships', () => {
     expect(isVpnError(err) && err.code).toBe('config-invalid')
   })
 
-  it('refuses a confirmed frpc that is too old, leading with both versions', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses a confirmed frpc that is too old, leading with both versions',
+    async () => {
     const file = frpcShim(join(root, 'tools'), '0.51.3')
     const err = await resolveEngineBinary('frpc', { binaryPath: file, confirmed: true }).catch(
       (e) => e
@@ -481,7 +498,9 @@ describe('frpc, which OpsMaxx never ships', () => {
     expect(err.detail).toContain('github.com/fatedier/frp/releases')
   })
 
-  it('says why a binary that will not run reported no version', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'says why a binary that will not run reported no version',
+    async () => {
     // What Gatekeeper does to an unsigned download, and what a broken binary
     // does anywhere: killed before it prints a thing. "Did not report a
     // version" sent people to check the version of a program that never ran.
@@ -514,7 +533,7 @@ describe('frpc, which OpsMaxx never ships', () => {
     }
   )
 
-  it('carries none of the OpenVPN coexistence talk', async () => {
+  it.skipIf(process.platform === 'win32')('carries none of the OpenVPN coexistence talk', async () => {
     // frpc creates no tun device and claims no route; "utun6 already carries
     // traffic" or "Tunnelblick is installed" under an frp row is about
     // somebody else's problem.

@@ -84,13 +84,3 @@ describe('the screens', () => {
     expect(lift('src/renderer/src/components/monitor/ServerMonitorCard.tsx')).toBe(false)
   })
 })
-
-describe('the agent bridge', () => {
-  // An agent asked for this, so there is nobody whose click a dialog would be
-  // the answer to. Same rule as `sshTest`, which `probeServer` reaches.
-  it('never prompts for an MCP metrics read', () => {
-    expect(read('src/main/services/mcpServer.ts')).toContain(
-      'metricsSample(`mcp:${s.id}`, cfg, false)'
-    )
-  })
-})

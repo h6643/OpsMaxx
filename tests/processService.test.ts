@@ -209,7 +209,7 @@ describe('the list survives a restart of the app', () => {
     ])
   })
 
-  it('writes the list to its own file at 0600, not to the renderer blob', async () => {
+  it('writes the list to its own file, not to the renderer blob', async () => {
     // The renderer blob (opsmaxx-data.json) is also the backup/export
     // payload. A command line that will be executed on this machine does not
     // belong in a file that gets mailed around.
@@ -218,8 +218,13 @@ describe('the list survives a restart of the app', () => {
 
     expect(existsSync(file)).toBe(true)
     expect(existsSync(join(root, 'opsmaxx-data.json'))).toBe(false)
-    expect(statSync(file).mode & 0o777).toBe(0o600)
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ v: 1 })
+  })
+
+  it.skipIf(process.platform === 'win32')('writes the list file 0600, not group- or world-readable', async () => {
+    const { service } = makeService()
+    service.create(draft())
+    expect(statSync(file).mode & 0o777).toBe(0o600)
   })
 
   it('does not start anything on the way back up', async () => {

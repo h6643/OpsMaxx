@@ -41,12 +41,11 @@ describe('the applied-collections handler', () => {
     expect(onAppliedBody()).toMatch(/vpnProfilesExternalChange\(\)/)
   })
 
-  it('still tells the vault and the env registry', () => {
+  it('still tells the env registry', () => {
     // The precedent this follows, and a guard against the new line arriving by
     // way of deleting one of them.
     const body = onAppliedBody()
     expect(body).toMatch(/collections\.includes\('env'\)[\s\S]*envSecretsExternalChange\(\)/)
-    expect(body).toMatch(/collections\.includes\('vault'\)[\s\S]*vaultExternalChange\(\)/)
   })
 
   it('imports the reconcile from the manager rather than redeclaring it', () => {

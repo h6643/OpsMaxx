@@ -1,12 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 
-// What is workspace-scoped and what is not, pinned so the claim and the code
-// cannot drift apart again. The onboarding text said every vault entry belonged
-// to a workspace; it never has.
+// What is workspace-scoped, pinned so the claim and the code cannot drift
+// apart again.
 
 const types = readFileSync('src/renderer/src/types.ts', 'utf8')
-const vaultShared = readFileSync('src/shared/vault.ts', 'utf8')
 
 const hasWorkspaceId = (src: string, iface: string): boolean => {
   const start = src.indexOf(`interface ${iface}`)
@@ -17,12 +15,6 @@ const hasWorkspaceId = (src: string, iface: string): boolean => {
 describe('what a workspace actually isolates', () => {
   it.each(['Server'])('%s is workspace-scoped', (iface) => {
     expect(hasWorkspaceId(types, iface)).toBe(true)
-  })
-
-  it('a vault entry can belong to one, optionally', () => {
-    // Optional, because "shared" is a real state: one credential used from
-    // several workspaces should exist once.
-    expect(vaultShared).toMatch(/workspaceId\?: string/)
   })
 })
 

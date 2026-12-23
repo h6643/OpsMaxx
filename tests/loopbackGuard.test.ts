@@ -136,7 +136,6 @@ describe('every loopback server runs the check', () => {
     const { resolve } = await import('node:path')
     for (const [file, needle] of [
       ['src/main/services/credProxy.ts', 'refuseNonLoopback(req, res)'],
-      ['src/main/services/mcpServer.ts', 'refuseNonLoopback(req, res)'],
       // With its renderer's origins, not bare: the relay is the one of the
       // three that a browser dials, so a bare call refuses our own window.
       ['src/main/services/rdpRelay.ts', 'loopbackUpgradeAllowed(req, rendererOrigins())']

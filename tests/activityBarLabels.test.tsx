@@ -6,10 +6,10 @@ import { act, render, screen } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { useApp } from '../src/renderer/src/store/app'
 import { useNav } from '../src/renderer/src/store/nav'
-import { applyLanguage, t } from '../src/renderer/src/lib/i18n'
+import { applyLanguage } from '../src/renderer/src/lib/i18n'
 import { LOCALES } from '../src/shared/i18n'
 import { defaultModuleState } from '../src/shared/modules'
-import { ActivityBar, ACTIVITY_ITEMS } from '../src/renderer/src/components/layout/ActivityBar'
+import { ActivityBar } from '../src/renderer/src/components/layout/ActivityBar'
 
 /**
  * The rail says what its buttons are, without being hovered.
@@ -86,12 +86,6 @@ describe('the label does not replace the sentence', () => {
     const { container } = render(<ActivityBar />)
     for (const el of container.querySelectorAll('.activity-label'))
       expect(el.getAttribute('aria-hidden')).not.toBeNull()
-  })
-
-  // The palette lists the same destinations in a full-width row, where the
-  // honest name fits. `rail` is the rail's shorter form and must not leak.
-  it('leaves the palette’s own labels alone', () => {
-    const label = (id: string): string => t(ACTIVITY_ITEMS.find((i) => i.id === id)!.labelKey)
   })
 })
 

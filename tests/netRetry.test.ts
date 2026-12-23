@@ -32,7 +32,7 @@ const sh = (script: string, env: Record<string, string> = {}, instant = false): 
  * string-matched can be asserted about at length and still not run.
  */
 
-describe('curl flags for a revocation server that is down', () => {
+describe.skipIf(process.platform === 'win32')('curl flags for a revocation server that is down', () => {
   it('adds nothing on this platform', () => {
     // The flag exists only in schannel builds and is REJECTED by a curl built
     // against OpenSSL, so a stray one breaks macOS and Linux outright.
@@ -51,7 +51,7 @@ describe('curl flags for a revocation server that is down', () => {
   })
 })
 
-describe('how long a retry waits', () => {
+describe.skipIf(process.platform === 'win32')('how long a retry waits', () => {
   it('makes four attempts, not three', () => {
     const out = sh('retry_network "probe" false 2>&1 || true', {}, true)
     expect(out).toContain('attempt 1 of 4')

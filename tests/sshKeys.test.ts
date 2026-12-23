@@ -7,6 +7,7 @@ import { listDefaultKeys, isEncryptedPrivateKey } from '../src/main/services/ssh
 let home: string
 let ssh: string
 let originalHome: string | undefined
+let originalUserProfile: string | undefined
 
 // Real OpenSSH keys base64-encode the cipher name, so these fixtures are built
 // the same way: the literal word "none" never appears in the armoured text,
@@ -17,15 +18,21 @@ const RSA_ENCRYPTED = '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n
 
 beforeEach(() => {
   originalHome = process.env.HOME
+  originalUserProfile = process.env.USERPROFILE
   home = mkdtempSync(join(tmpdir(), 'opsmaxx-sshkeys-'))
   ssh = join(home, '.ssh')
   mkdirSync(ssh)
+  // os.homedir() reads $HOME on POSIX but %USERPROFILE% on Windows, so both
+  // have to point at the temp home or the developer's real ~/.ssh leaks in.
   process.env.HOME = home
+  process.env.USERPROFILE = home
 })
 
 afterEach(() => {
   if (originalHome === undefined) delete process.env.HOME
   else process.env.HOME = originalHome
+  if (originalUserProfile === undefined) delete process.env.USERPROFILE
+  else process.env.USERPROFILE = originalUserProfile
   rmSync(home, { recursive: true, force: true })
 })
 
@@ -79,7 +86,7 @@ describe('default ssh key detection', () => {
     ])
   })
 
-  it('survives an unreadable entry rather than failing the whole scan', () => {
+  it.skipIf(process.platform === 'win32')('survives an unreadable entry rather than failing the whole scan', () => {
     writeFileSync(join(ssh, 'id_ed25519'), OPENSSH_PLAIN)
     // A dangling symlink cannot be stat'd or read.
     symlinkSync(join(ssh, 'gone'), join(ssh, 'broken_link'))

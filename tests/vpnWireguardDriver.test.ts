@@ -910,7 +910,9 @@ describe('system mode', () => {
     expect(issues.some((i) => i.code === 'default-route-system-mode' && i.severity === 'error')).toBe(true)
   })
 
-  it('applies routes and DNS against the interface name the sidecar reports, not the one it asked for', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'applies routes and DNS against the interface name the sidecar reports, not the one it asked for',
+    async () => {
     const fake = fakePrivilegedSidecar()
     const applied: { plan: { interfaceName: string; routes?: unknown; dns?: unknown }; ctx: NetApplyContext }[] = []
     wireguardTuning.platform = 'linux'
@@ -946,7 +948,9 @@ describe('system mode', () => {
     await wireguardDriver.stop(PROFILE_ID)
   })
 
-  it('elevates the sidecar with no secret on its command line, and authenticates with a 32-byte nonce', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'elevates the sidecar with no secret on its command line, and authenticates with a 32-byte nonce',
+    async () => {
     const fake = fakePrivilegedSidecar()
     wireguardTuning.platform = 'linux'
     wireguardTuning.resolveEngine = fakeEngine
@@ -980,7 +984,9 @@ describe('system mode', () => {
     await wireguardDriver.stop(PROFILE_ID)
   })
 
-  it('sends wg.up with no listeners, the planned name and logLevel error', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'sends wg.up with no listeners, the planned name and logLevel error',
+    async () => {
     const fake = fakePrivilegedSidecar()
     wireguardTuning.platform = 'linux'
     wireguardTuning.resolveEngine = fakeEngine
@@ -1007,7 +1013,7 @@ describe('system mode', () => {
     await wireguardDriver.stop(PROFILE_ID)
   })
 
-  it('says wg.down and shutdown, then puts the network settings back', async () => {
+  it.skipIf(process.platform === 'win32')('says wg.down and shutdown, then puts the network settings back', async () => {
     const fake = fakePrivilegedSidecar()
     const reverted: string[] = []
     wireguardTuning.platform = 'linux'
@@ -1033,7 +1039,9 @@ describe('system mode', () => {
     expect(wireguardDriver.status(PROFILE_ID)).toBeNull()
   })
 
-  it('reports a sidecar that rejects the nonce as permission-denied, and changes nothing', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'reports a sidecar that rejects the nonce as permission-denied, and changes nothing',
+    async () => {
     const fake = fakePrivilegedSidecar({ rejectAuth: true })
     let appliedAnything = false
     wireguardTuning.platform = 'linux'

@@ -79,14 +79,18 @@ describe('a store from before the rename', () => {
    * The whole bug in one assertion. Before the migration this returned null,
    * which is how "history disabled" and "jobs refuse" both happened at once.
    */
-  it('opens instead of disabling history', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'opens instead of disabling history',
+    async () => {
     writePreRenameStore(dir)
     const store = await loadHistory(dir)
     expect(store, 'a pre-rename store must not disable history').not.toBeNull()
     store?.close()
   })
 
-  it('renames the column on every table that carried it', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'renames the column on every table that carried it',
+    async () => {
     writePreRenameStore(dir)
     const store = await loadHistory(dir)
     store?.close()
@@ -104,7 +108,9 @@ describe('a store from before the rename', () => {
 
   // A rename that dropped the rows would be a worse bug than the one it fixed:
   // the whole point of migrating rather than starting fresh is the history.
-  it('keeps the rows it already had', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'keeps the rows it already had',
+    async () => {
     writePreRenameStore(dir)
     const store = await loadHistory(dir)
     store?.close()
@@ -130,7 +136,9 @@ describe('a store from before the rename', () => {
    * never seen and a year of samples is orphaned. An empty database rather
    * than a broken one, which is harder to notice and harder to diagnose.
    */
-  it('moves the host rows into servers, keeping their ids', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'moves the host rows into servers, keeping their ids',
+    async () => {
     writePreRenameStore(dir)
     const store = await loadHistory(dir)
     store?.close()
@@ -158,7 +166,9 @@ describe('a store from before the rename', () => {
     db.close()
   })
 
-  it('records a version a later change can start from', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'records a version a later change can start from',
+    async () => {
     writePreRenameStore(dir)
     const store = await loadHistory(dir)
     store?.close()
@@ -170,7 +180,9 @@ describe('a store from before the rename', () => {
 })
 
 describe('stores that must not be touched', () => {
-  it('opens a fresh store, which never had the old column', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'opens a fresh store, which never had the old column',
+    async () => {
     const store = await loadHistory(dir)
     expect(store).not.toBeNull()
     store?.close()
@@ -182,7 +194,9 @@ describe('stores that must not be touched', () => {
    * error that would take the whole store down, which is the failure mode
    * migrateJobTarget's own comment warns about.
    */
-  it('is safe to run again on an already-migrated store', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'is safe to run again on an already-migrated store',
+    async () => {
     writePreRenameStore(dir)
     const first = await loadHistory(dir)
     first?.close()
@@ -203,7 +217,9 @@ describe('stores that must not be touched', () => {
  * rename, an unreadable file, a runtime without node:sqlite.
  */
 describe('the reason history is disabled', () => {
-  it('is null once a store has opened', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'is null once a store has opened',
+    async () => {
     const m = await import('../src/main/services/history')
     const store = await m.loadHistory(dir)
     expect(store).not.toBeNull()
@@ -227,7 +243,9 @@ describe('the reason history is disabled', () => {
 
   // The pre-rename store opens, so it must NOT leave a stale reason behind
   // from an earlier failure in the same process.
-  it('is cleared by a later successful open', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'is cleared by a later successful open',
+    async () => {
     const m = await import('../src/main/services/history')
     const { mkdirSync, rmSync: rm } = await import('node:fs')
     mkdirSync(join(dir, HISTORY_FILE), { recursive: true })

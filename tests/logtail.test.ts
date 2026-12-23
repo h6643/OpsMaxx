@@ -485,7 +485,7 @@ describe('grepping inside the tail', () => {
   })
 })
 
-describe('the commands we build are valid shell', () => {
+describe.skipIf(process.platform === 'win32')('the commands we build are valid shell', () => {
   // The File picker shipped broken because its command ended `...$'; | sort -u`
   // — a syntax error — and nothing anywhere executed it to find out. Asking the
   // shell itself is the only check that could not agree with the same mistake.

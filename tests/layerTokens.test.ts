@@ -67,7 +67,7 @@ describe('layer tokens', () => {
 
   it('paints the approval scrim above everything that could cover it', () => {
     const approval = zOf('.scrim.approval-scrim')
-    for (const sel of ['.palette-scrim', '.tour-card', '.tip-card', '.setup-scrim', '.menu', '.conflict-scrim']) {
+    for (const sel of ['.palette-scrim', '.menu', '.conflict-scrim']) {
       expect(approval, sel).toBeGreaterThan(zOf(sel))
     }
     // ...and above the fiftieth stacked Modal, which is as high as `.scrim` goes
@@ -86,23 +86,13 @@ describe('layer tokens', () => {
   it('keeps the revocation screen above everything and the conflict chooser under approvals', () => {
     expect(zOf('.revoked-screen')).toBe(Math.max(...Object.values(layers)))
     expect(zOf('.revoked-screen')).toBeGreaterThan(zOf('.toasts'))
-    expect(zOf('.conflict-scrim')).toBeGreaterThan(zOf('.tour-card'))
     expect(zOf('.conflict-scrim')).toBeLessThan(zOf('.scrim.approval-scrim'))
   })
 
   it('keeps the order the rules had before they were tokens', () => {
     expect(zOf('.scrim')).toBeLessThan(zOf('.menu'))
     expect(zOf('.menu')).toBeLessThan(zOf('.palette-scrim'))
-    expect(zOf('.palette-scrim')).toBeLessThan(zOf('.tour-card'))
     expect(zOf('.tab-overflow-scrim')).toBeLessThan(zOf('.tab-overflow-menu'))
-  })
-
-  // The one layer moved DOWN. A feature tip is a note beside a view; at 880 it
-  // drew over the command palette's scrim and over every dialog.
-  it('keeps a feature tip under the palette and every dialog', () => {
-    expect(zOf('.tip-card')).toBeLessThan(zOf('.scrim'))
-    expect(zOf('.tip-card')).toBeLessThan(zOf('.palette-scrim'))
-    expect(zOf('.tip-card')).toBeGreaterThan(zOf('.panel-info-pop'))
   })
 
   // A CSS declaration, a style object, an assignment, or `setProperty`.

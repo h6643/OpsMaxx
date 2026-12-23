@@ -21,7 +21,6 @@ import { app, dialog } from 'electron'
 import { atomicWriteFileSync } from '../src/main/services/atomicWrite'
 import { knownHostList, verifyHostKey } from '../src/main/services/knownhosts'
 import { writeCredProxyFile } from '../src/main/services/credProxy'
-import { writeClaudeDesktopConfigTo } from '../src/main/services/clientConfig'
 
 // The two gaps `writeFileSync(tmp, data, { mode: 0o600 })` + `renameSync` left,
 // and the one place the app's thirteen temp-then-rename writers now close them.
@@ -139,7 +138,9 @@ describe('GAP ONE — the mode the real file ends up with', () => {
 })
 
 describe('GAP TWO — a symlink planted at the predictable temp path', () => {
-  it('writes the real file and does not touch the symlink target', () => {
+  it.skipIf(process.platform === 'win32')(
+    'writes the real file and does not touch the symlink target',
+    () => {
     writeFileSync(VICTIM, 'precious')
     symlinkSync(VICTIM, TMP)
 
@@ -152,7 +153,7 @@ describe('GAP TWO — a symlink planted at the predictable temp path', () => {
     expect(existsSync(TMP)).toBe(false)
   })
 
-  it('creates nothing at the far end of a DANGLING symlink', () => {
+  it.skipIf(process.platform === 'win32')('creates nothing at the far end of a DANGLING symlink', () => {
     const nowhere = join(dir, 'does-not-exist-yet')
     symlinkSync(nowhere, TMP)
 
@@ -275,7 +276,9 @@ describe('a crash between the write and the rename', () => {
 describe('the SSH host-key store refuses a symlink at its temp path', () => {
   const file = join(app.getPath('userData'), 'opsmaxx-known-hosts.json')
 
-  it('pins the host without writing through the link', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'pins the host without writing through the link',
+    async () => {
     const victim = join(dir, 'knownhosts-victim')
     writeFileSync(victim, 'precious')
     rmSync(`${file}.tmp`, { force: true })
@@ -299,7 +302,7 @@ describe('the SSH host-key store refuses a symlink at its temp path', () => {
 })
 
 describe('the credential proxy rule file refuses a symlink at its temp path', () => {
-  it('writes the rules where it was told to', () => {
+  it.skipIf(process.platform === 'win32')('writes the rules where it was told to', () => {
     const victim = join(dir, 'credproxy-victim')
     const real = join(dir, 'credproxy-rules.json')
     writeFileSync(victim, 'precious')
@@ -309,21 +312,5 @@ describe('the credential proxy rule file refuses a symlink at its temp path', ()
 
     expect(readFileSync(victim, 'utf8')).toBe('precious')
     expect(JSON.parse(readFileSync(real, 'utf8')).port).toBe(5199)
-  })
-})
-
-describe('the MCP client config refuses a symlink at its temp path', () => {
-  it('writes the token into its own file, at 0600', () => {
-    const victim = join(dir, 'clientconfig-victim')
-    const real = join(dir, 'claude_desktop_config.json')
-    writeFileSync(victim, 'precious')
-    symlinkSync(victim, `${real}.opsmaxx-tmp`)
-
-    const result = writeClaudeDesktopConfigTo(real, 'tok-abc', 5177)
-
-    expect(result.ok).toBe(true)
-    expect(readFileSync(victim, 'utf8')).toBe('precious')
-    expect(readFileSync(real, 'utf8')).toContain('tok-abc')
-    if (process.platform !== 'win32') expect(modeOf(real)).toBe(0o600)
   })
 })

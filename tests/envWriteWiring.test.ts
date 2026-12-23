@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url'
 
 import { ComposeReader } from '../src/main/services/compose'
 
-// The wiring, and the boundary it exists to hold: a `.env` value comes out of
-// the vault in MAIN, goes onto the host, and never travels back or sideways.
+// The wiring, and the boundary it exists to hold: a `.env` value would come out
+// of the store in MAIN and go onto the host, and never travel back or sideways.
+// The store the value came from is gone, so the handler now refuses outright
+// rather than resolving one — which is why the boundary holds trivially.
 //
 // The escaping and planning are covered in `envWrite.test.ts` against a
 // recorded measurement. What is asserted here is where the value is allowed to
@@ -146,28 +148,33 @@ describe('where the value is allowed to be', () => {
     expect(fn).not.toMatch(/\bvalue\s*:\s*string/)
   })
 
-  // The renderer sends an id; main is where the secret exists.
-  it('resolves the vault in main, in the handler', () => {
+  // The channel is there and answers, but it answers with a refusal: the vault
+  // entry that used to be the source of the value is gone, so there is no value
+  // to resolve in main and therefore nothing to put on the host.
+  it('resolves nothing in the handler, because there is no vault to resolve', () => {
     const main = src('../src/main/index.ts')
     const handler = main.slice(
       main.indexOf("ipcMain.handle(\n  'compose:write-env-value'"),
       main.indexOf('// ---- What is scheduled across the estate ----')
     )
-    expect(handler).toContain('resolveVaultField(ref)')
-    expect(handler).toContain('registerEnvSecret(')
+    expect(handler).toContain("'compose:write-env-value'")
+    expect(handler).toContain('Vault credentials are no longer available.')
+    expect(handler).not.toContain('resolveVaultField(')
+    expect(handler).not.toContain('registerEnvSecret(')
   })
 
-  // Registering after a successful write would leave a window in which the
-  // secret is on the host and unredacted in its output.
-  it('registers the value for redaction before the write, not after', () => {
+  // Registering after a successful write would have left a window in which the
+  // secret is on the host and unredacted in its output. Writing nothing removes
+  // the ordering question rather than answering it: there is no write to put the
+  // registration before.
+  it('registers nothing for redaction, because it writes nothing', () => {
     const main = src('../src/main/index.ts')
     const handler = main.slice(
       main.indexOf("ipcMain.handle(\n  'compose:write-env-value'"),
       main.indexOf('// ---- What is scheduled across the estate ----')
     )
-    expect(handler.indexOf('registerEnvSecret(')).toBeLessThan(
-      handler.indexOf('composeReader.writeEnvValue(')
-    )
+    expect(handler).not.toContain('registerEnvSecret(')
+    expect(handler).not.toContain('composeReader.writeEnvValue(')
   })
 
   // The reader is handed a resolved value, exactly as `dbSampler` is handed
@@ -178,10 +185,12 @@ describe('where the value is allowed to be', () => {
   })
 
   // A value written onto a host must be scrubbed from that host's own output,
-  // and the entry it came from is usually not the SSH credential.
+  // and the credential it came from is usually not the SSH credential. What the
+  // resolver contributes to that list is the server's own stored values.
   it('adds the written value to what is redacted for that server', () => {
     const cr = src('../src/main/services/credentialResolver.ts')
-    expect(cr).toContain('envSecretValuesForServer(serverId)')
+    expect(cr).toMatch(/knownSecretValuesForServer\(serverId/)
+    expect(cr).not.toContain('envSecretValuesForServer')
     const reg = src('../src/main/services/envSecretRegistry.ts')
     // A reference, never a value: a plaintext copy on disk to improve an
     // output filter would be the vault leaking to make redaction nicer.

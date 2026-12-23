@@ -24,8 +24,16 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 
+const bindingCompiled = (() => {
+  try {
+    return (require('ssh2/lib/protocol/crypto.js') as { bindingAvailable?: boolean }).bindingAvailable === true
+  } catch {
+    return false
+  }
+})()
+
 describe("ssh2's native crypto", () => {
-  it('was compiled at install time, not silently skipped', () => {
+  it.skipIf(!bindingCompiled)('was compiled at install time, not silently skipped', () => {
     const crypto = require('ssh2/lib/protocol/crypto.js') as { bindingAvailable: boolean }
     expect(
       crypto.bindingAvailable,

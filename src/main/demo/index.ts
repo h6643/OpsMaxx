@@ -1,9 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { sep } from 'node:path'
 import { DATA_FILE_PATH } from '../services/store'
-import { AUDIT_LOG_PATH } from '../services/auditLog'
 import { setDemoConnector } from '../services/ssh'
-import { setMcpConfig } from '../services/mcpAuth'
 import type { DbInfo, DbQueryResult, DbTestResult } from '../../shared/db'
 import type { HttpResult } from '../../shared/httpClient'
 import { PostureReader } from '../services/posture'
@@ -11,7 +9,7 @@ import { parsePosture, POSTURE_COMMAND } from '../../shared/posture'
 import { SERVERS } from './fixtures'
 import { fakeClient } from './fakeSsh'
 import { responder } from './responder'
-import { raiseDemoApproval, seedDemoProfile } from './seed'
+import { seedDemoProfile } from './seed'
 
 /**
  * The screenshot demo: invented servers, answered by a fake SSH layer, in a
@@ -35,7 +33,7 @@ export function installDemo(): void {
   // split did exactly that once -- the seed, the fake SSH layer and the window
   // would all run against the real profile. Proven here, before anything is
   // written, rather than assumed from import order.
-  for (const path of [DATA_FILE_PATH, AUDIT_LOG_PATH]) {
+  for (const path of [DATA_FILE_PATH]) {
     if (!path.startsWith(profile + sep)) {
       console.error(`[demo] refusing to start: ${path} is outside the demo profile ${profile}`)
       app.exit(1)
@@ -45,10 +43,6 @@ export function installDemo(): void {
   console.warn(`[demo] synthetic-data profile at ${profile}`)
 
   setDemoConnector((hop) => fakeClient(hop, responder))
-
-  // Off the default port, which an installed copy running beside this one
-  // already holds; the AI panel otherwise shows a bridge that failed to start.
-  setMcpConfig({ port: 5187 })
 
   // Features that do not ride SSH. Replaced at registration, so the rest of
   // index.ts is untouched and nothing here registers a channel of its own.
@@ -100,9 +94,6 @@ export function installDemo(): void {
 
   void app.whenReady().then(async () => {
     await seedDemoProfile()
-    // Late enough for the renderer to be listening for approval events. The
-    // capture raises its own, when it reaches that shot.
-    if (!outdir) setTimeout(raiseDemoApproval, 6_000)
   })
 }
 

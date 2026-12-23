@@ -434,7 +434,9 @@ describe('linux DNS', () => {
     ).toEqual({ servers: ['192.168.1.1', '1.1.1.1'], searchDomains: ['lan', 'corp.example'] })
   })
 
-  it('detects systemd-resolved by the symlink into /run/systemd/ (E11)', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'detects systemd-resolved by the symlink into /run/systemd/ (E11)',
+    async () => {
     writeFileSync(at('stub'), 'nameserver 127.0.0.53\n')
     symlinkSync('/run/systemd/resolve/stub-resolv.conf', at())
     expect(await new LinuxDnsManager({ resolvConfPath: at() }).detectBackend()).toBe('resolv.conf')

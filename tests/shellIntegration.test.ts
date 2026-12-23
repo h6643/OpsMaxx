@@ -379,7 +379,7 @@ describe('cdLine', () => {
     expect(cdLine('/srv')).toBe(" cd '/srv'")
   })
 
-  it('reaches a directory whose name holds quotes and spaces, in a real shell', () => {
+  it.skipIf(process.platform === 'win32')('reaches a directory whose name holds quotes and spaces, in a real shell', () => {
     const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'om-cd-'))), `it's a "dir" $HOME`)
     mkdirSync(dir)
     const line = cdLine(dir)!

@@ -169,7 +169,7 @@ describe('applying', () => {
     expect(result.failed).toContain('not approved')
   })
 
-  it('runs an approved hook and hands back what it said', async () => {
+  it.skipIf(process.platform === 'win32')('runs an approved hook and hands back what it said', async () => {
     const { apply } = await import('../src/main/services/provision')
     const result = await apply({
       manifest: {
@@ -185,7 +185,7 @@ describe('applying', () => {
     expect(result.hookOutput).toContain('provisioned-ok')
   })
 
-  it('reports a failing hook with its output', async () => {
+  it.skipIf(process.platform === 'win32')('reports a failing hook with its output', async () => {
     const { apply } = await import('../src/main/services/provision')
     const result = await apply({
       manifest: {
@@ -199,7 +199,7 @@ describe('applying', () => {
     expect(result.hookOutput).toContain('about-to-fail')
   })
 
-  it('does not inherit the app’s environment', async () => {
+  it.skipIf(process.platform === 'win32')('does not inherit the app’s environment', async () => {
     const { apply } = await import('../src/main/services/provision')
     process.env.OPSMAXX_PROVISION_PROBE = 'must-not-leak'
     try {

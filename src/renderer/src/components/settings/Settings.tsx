@@ -3,19 +3,17 @@ import type { AutoStartSettings, AutoStartState } from '../../../../shared/autos
 import {
   Palette,
   TerminalSquare,
-  Server,
   KeyRound,
   Shield,
   Activity,
   Keyboard,
-  Bell,
-  DatabaseBackup, Blocks } from 'lucide-react'
+  DatabaseBackup } from 'lucide-react'
 import { useApp } from '../../store/app'
 import type { ThemeMode } from '../../store/app'
 import { useNav, SETTINGS_SECTIONS, SETTINGS_SECTION_LABEL_KEYS } from '../../store/nav'
 import { isLoopbackHostKeyId } from '../../../../shared/ssh'
 import type { SettingsSection } from '../../store/nav'
-import { clsx, duration } from '../../lib/format'
+import { clsx } from '../../lib/format'
 import { ShortcutManager } from './ShortcutManager'
 import { BackupPanel } from './BackupPanel'
 import { AgentPanel } from '../sshAgent/AgentPanel'
@@ -24,54 +22,8 @@ import { SshSessions } from './SshSessions'
 import { WebhookAlertSettings } from './WebhookAlertSettings'
 import { CredProxyPanel } from './CredProxyPanel'
 import { MachineGrants } from './MachineGrants'
-import { alertCoverageText } from './alertCoverage'
-import { MODULES, isPromotedModule, moduleEnabled, type ModuleDef } from '../../../../shared/modules'
-
-/**
- * How the Modules page is divided.
- *
- * Three groups, and every module lands in exactly one -- asserted in
- * tests/settingsModuleGroups.test.ts, because a module that matched no group would
- * simply not render and would look like it had been removed from the product.
- *
- * The division is `surface` plus promotion, both of which already exist and are
- * already tested. Nothing new is invented here on purpose: a grouping this page
- * made up for itself would be a second opinion about what a module is, and the
- * first-run card would then be free to have a third.
- */
-const MODULE_GROUPS: {
-  id: string
-  labelKey: MessageKey
-  detailKey: MessageKey
-  match: (m: ModuleDef) => boolean
-}[] =
-  [
-    {
-      id: 'promoted',
-      labelKey: 'settingsPage.modules.groups.promoted.label',
-      detailKey: 'settingsPage.modules.groups.promoted.detail',
-      match: (m) => isPromotedModule(m.id)
-    },
-    {
-      id: 'read',
-      labelKey: 'settingsPage.modules.groups.read.label',
-      // NOT "none of these can change a server", which is what this said first
-      // and which is false. That sentence is the registry's CONTRACT for the
-      // `read` surface, and repeating it here turned a design invariant into a
-      // security claim shown to the user at the moment they decide �?directly
-      // above the Rules switch, which is the one member that does not satisfy
-      // it. A rule runs a job on hosts, unattended (see the `rules` entry in
-      // shared/modules.ts, and tests/monitorSurfaces.test.ts for why it is
-      // nonetheless filed here). Naming the exception is the whole fix: a group
-      // label may describe the group, but it may not make a promise on behalf of
-      // a member that breaks it.
-      detailKey: 'settingsPage.modules.groups.read.detail',
-      match: (m) => m.surface === 'read' && !isPromotedModule(m.id)
-    }
-  ]
 import { parseTerminalScheme } from '../../../../shared/terminalTheme'
 import { SchemePicker } from './SchemePicker'
-import { useFleetStatus } from '../../store/fleetStatus'
 import { toast } from '../../store/toast'
 import { Switch } from '../common/Switch'
 import { useT, t as currentT } from '../../lib/i18n'
@@ -102,14 +54,11 @@ const THEME_OPTIONS: [ThemeMode, MessageKey][] = [
 const SECTION_ICONS: Record<SettingsSection, React.JSX.Element> = {
   appearance: <Palette size={16} />,
   terminal: <TerminalSquare size={16} />,
-  connections: <Server size={16} />,
   ssh: <KeyRound size={16} />,
   security: <Shield size={16} />,
   monitoring: <Activity size={16} />,
-  modules: <Blocks size={16} />,
   shortcuts: <Keyboard size={16} />,
-  backup: <DatabaseBackup size={16} />,
-  notifications: <Bell size={16} />
+  backup: <DatabaseBackup size={16} />
 }
 
 // The label comes from nav.ts, which is where the palette reads it too.
@@ -123,33 +72,19 @@ const SECTIONS: SettingsSection[] = [
   // could bring you back to it after visiting another section.
   'appearance',
   'terminal',
-  'connections',
   'ssh',
   'security',
   'monitoring',
-  'modules',
   'shortcuts',
-  'backup',
-  'notifications'
+  'backup'
 ]
 
 /**
  * Every setting, by the words a person would type looking for it.
  *
- * Reported from the running app: "there is no background checking settings and
- * no way to search it in the monitoring settings panel". Half of that is a
- * search box that did not exist — fourteen sections, each of them long, and the
- * only way in was to guess which one owned what you wanted. The other half is
- * subtler and is why a search box alone would not have fixed it: the setting IS
- * there, and it is called "Check servers in the background". Somebody who calls
- * it "background checking" — which is what the rest of this app's own copy
- * calls it, see the auto-start description above — never types a string the
- * visible row contains.
- *
- * So `aliases` carries the words the copy does not: the phrases people actually
- * type, kept out of sight rather than pushed into a label somebody wrote
- * carefully. Rewording the row to satisfy a search box would be the tail
- * wagging the dog.
+ * `aliases` carries the words the visible copy does not: technical terms and
+ * synonyms people actually type, kept out of sight rather than pushed into a
+ * carefully written label.
  *
  * `titleKey` is the key the row's `.s-title` renders, because that text is also
  * how a result finds its row again after jumping to the section — see the jump
@@ -190,12 +125,6 @@ const SETTING_INDEX: SettingEntry[] = [
   },
   {
     section: 'appearance',
-    titleKey: 'settingsPage.security.accessWrite.title',
-    descKey: 'settingsPage.index.accessWrite.desc',
-    aliases: 'access write authorized keys revoke'
-  },
-  {
-    section: 'appearance',
     titleKey: 'settings.language.title',
     descKey: 'settingsPage.index.language.desc',
     aliases: 'language locale translation chinese french spanish german 中文 français español deutsch'
@@ -210,27 +139,9 @@ const SETTING_INDEX: SettingEntry[] = [
   },
   {
     section: 'terminal',
-    titleKey: 'settingsPage.terminal.shellIntegration.title',
-    descKey: 'settingsPage.index.shellIntegration.desc',
-    aliases: 'osc 133 prompt marks shell integration zsh bash fish exit status'
-  },
-  {
-    section: 'terminal',
-    titleKey: 'settingsPage.terminal.remoteShellIntegration.title',
-    descKey: 'settingsPage.index.remoteShellIntegration.desc',
-    aliases: 'ssh remote osc 133 prompt marks hints zsh bash'
-  },
-  {
-    section: 'terminal',
     titleKey: 'settingsPage.terminal.clickToMove.title',
     descKey: 'settingsPage.index.clickToMove.desc',
     aliases: 'mouse click cursor position move caret cmux'
-  },
-  {
-    section: 'terminal',
-    titleKey: 'settingsPage.terminal.commandHints.title',
-    descKey: 'settingsPage.index.commandHints.desc',
-    aliases: 'autocomplete autosuggest suggestion history hint ghost text inline prediction'
   },
   { section: 'terminal', titleKey: 'settingsPage.terminal.fontFamily.title', descKey: 'settingsPage.terminal.fontFamily.desc', aliases: 'typeface monospace' },
   { section: 'terminal', titleKey: 'settingsPage.terminal.fontSize.title', descKey: 'settingsPage.index.fontSize.desc', aliases: 'zoom bigger smaller text size' },
@@ -250,7 +161,7 @@ const SETTING_INDEX: SettingEntry[] = [
     descKey: 'settingsPage.index.hiddenWorkspaces.desc',
     aliases: 'keyboard shortcut workspace switch'
   },
-  // Monitoring — the reported one, and its neighbours.
+  // Monitoring
   {
     section: 'monitoring',
     titleKey: 'settingsPage.monitoring.alerts.title',
@@ -263,26 +174,10 @@ const SETTING_INDEX: SettingEntry[] = [
     descKey: 'settingsPage.index.threshold.desc',
     aliases: 'percent percentage cpu memory limit'
   },
-  {
-    section: 'monitoring',
-    titleKey: 'settingsPage.monitoring.background.title',
-    descKey: 'settingsPage.index.background.desc',
-    // The reported miss. "Background checking" is this app's own name for it
-    // everywhere except the row itself.
-    aliases:
-      'background checking background checks background check checking servers polling poll sampler sampling fleet monitor while closed'
-  },
-  {
-    section: 'monitoring',
-    titleKey: 'settingsPage.monitoring.howOften.title',
-    descKey: 'settingsPage.index.howOften.desc',
-    aliases: 'interval frequency cadence background checking schedule poll'
-  },
   { section: 'monitoring', titleKey: 'settings.webhooks.title', descKey: 'settingsPage.index.webhook.desc', aliases: 'slack discord http post integration' },
   { section: 'monitoring', titleKey: 'settings.webhooks.url.title', descKey: 'settingsPage.index.webhookUrl.desc', aliases: 'slack discord endpoint url' },
   { section: 'monitoring', titleKey: 'settings.webhooks.test.title', descKey: 'settingsPage.index.webhookTest.desc', aliases: 'webhook test try' },
   { section: 'monitoring', titleKey: 'settings.webhooks.resolved.title', descKey: 'settingsPage.index.webhookRecover.desc', aliases: 'webhook recovery resolved clear' },
-  { section: 'monitoring', titleKey: 'settingsPage.monitoring.strip.title', descKey: 'settingsPage.index.strip.desc', aliases: 'strip docked graphs charts' },
   // SSH
   {
     section: 'ssh',
@@ -298,29 +193,20 @@ const SETTING_INDEX: SettingEntry[] = [
     aliases: 'detached nohup background jobs apt dpkg'
   },
   // Security
-  // `titleKey` must be the key the rendered `.s-title` uses — the contract at
-  // the top of this list. `lock` stays in the aliases: it is what people will
-  // search for, and it is still what the control eventually leads to.
-  { section: 'monitoring', titleKey: 'settingsPage.monitoring.dbSize.title', descKey: 'settingsPage.index.dbSize.desc', aliases: 'database size sampler growth disk history' },
   { section: 'security', titleKey: 'settingsPage.knownHosts.title', descKey: 'settingsPage.index.knownHosts.desc', aliases: 'known hosts fingerprint host key mismatch' },
-  { section: 'security', titleKey: 'settingsPage.index.keychain.title', descKey: 'settingsPage.index.keychain.desc', aliases: 'keychain secrets password storage' },
-  { section: 'security', titleKey: 'settingsPage.index.autoLockWorkspaces.title', descKey: 'settingsPage.index.autoLockWorkspaces.desc', aliases: 'workspace lock idle' },
-  { section: 'security', titleKey: 'settingsPage.index.confirmDestructive.title', descKey: 'settingsPage.index.confirmDestructive.desc', aliases: 'confirmation dangerous guard' },
   { section: 'security', titleKey: 'settingsPage.credProxy.heading', descKey: 'settingsPage.index.credProxy.desc', aliases: 'proxy token api key injection' },
   // Backup
-  { section: 'backup', titleKey: 'settingsPage.backup.heading', descKey: 'settingsPage.backup.sub', aliases: 'export import archive restore snapshot' },
-  // Modules
-  { section: 'modules', titleKey: 'settingsPage.modules.heading', descKey: 'settingsPage.index.modules.desc', aliases: 'features enable disable subsystem' }
+  { section: 'backup', titleKey: 'settingsPage.backup.heading', descKey: 'settingsPage.backup.sub', aliases: 'export import archive restore snapshot' }
 ]
 
 /**
  * Every word of the query has to appear somewhere in the entry.
  *
  * Deliberately not fuzzy. A typo-tolerant matcher is a pile of scoring nobody
- * can predict, and the failure it prevents ("bakcground") is rarer than the one
- * it causes: a query that quietly matches something else. Token containment
- * means "background checks" finds the row whose aliases say "background
- * checks", and "check servers" finds the row whose title says both words.
+ * can predict, and the failure it prevents ("threshold" typed with a typo) is
+ * rarer than the one it causes: a query that quietly matches something else.
+ * Token containment means "webhook recovers" finds the row whose aliases say
+ * "webhook" and whose title says "recovers".
  *
  * The English title is in the haystack in every language, beside the
  * translated one, for the same reason the aliases are English.
@@ -384,11 +270,6 @@ function SettingSwitch({
 /**
  * Starting with the machine.
  *
- * This pairs with background checking rather than being a cosmetic preference:
- * the fleet poll runs from the app root, so an OpsMaxx that starts at login
- * is a fleet watched from login. Without it, "background checking" only means
- * background of whenever somebody last opened the app.
- *
  * Reads its own state from the OS rather than from our settings file, because
  * the login item is the OS's record and a user can remove it from System
  * Settings without telling us. A stored boolean would then be a claim that
@@ -439,57 +320,6 @@ function AutoStartSetting(): React.JSX.Element | null {
       )}
     </>
   )
-}
-
-// What the background sampler is actually doing.
-//
-// The switch above reports intent, and intent is not the interesting part: a
-// locked vault, a workspace with nothing to sample, and a loop that has stopped
-// all present as a switch in the "on" position and a screen that looks exactly
-// like a healthy one. fleet.status() is the only thing that can tell them
-// apart, and until this it was wired through IPC and read by nobody.
-function FleetSamplerLine(): React.JSX.Element | null {
-  const t = useT()
-  const status = useFleetStatus((s) => s.status)
-
-  // 'disabled' is the one idle reason the switch already explains.
-  if (!status || status.idleReason === 'disabled') return null
-
-  if (status.idleReason === 'no-targets') {
-    return (
-      <div className="s-desc warn">{t('settingsPage.sampler.noTargets')}</div>
-    )
-  }
-  // Enabled, targets — and still not looping. Said plainly, because the
-  // alternative is a settings screen that affirms everything is fine while
-  // nothing has been sampled for hours.
-  if (!status.running) {
-    return (
-      <div className="s-desc danger">
-        {status.lastSweepAt
-          ? t('settingsPage.sampler.stalledSince', { duration: duration(status.lastSweepAt) })
-          : t('settingsPage.sampler.stalledNever')}
-      </div>
-    )
-  }
-
-  const count = status.targetCount
-  return (
-    <div className="s-desc ok">
-      {status.lastSweepAt
-        ? t('settingsPage.sampler.running', {
-            count,
-            ago: duration(status.lastSweepAt),
-            took: sweepDuration(status.lastSweepMs)
-          })
-        : t('settingsPage.sampler.runningFirst', { count })}
-    </div>
-  )
-}
-
-function sweepDuration(ms: number | undefined): string {
-  if (ms === undefined) return '—'
-  return ms < 1000 ? `${ms} ms` : `${Math.round(ms / 1000)}s`
 }
 
 // Real data: the SSH host keys trusted on first use. Forgetting one is how a
@@ -578,11 +408,6 @@ export function Settings(): React.JSX.Element {
   // too-old build to Advanced -- rather than to Settings in general.
   const section = useNav((s) => s.settingsSection)
   const setSection = useNav((s) => s.setSettingsSection)
-  // Same source the sampler line below and the status-bar chip read, so none
-  // of the three can disagree about whether background checking is happening.
-  // The poll itself lives in FleetWatcher at the app root: it has to run
-  // whether or not this pane is open, since the chip is the whole point.
-  const fleetStatus = useFleetStatus((s) => s.status)
   const theme = useApp((s) => s.theme)
   const setTheme = useApp((s) => s.setTheme)
   const settings = useApp((s) => s.settings)
@@ -591,23 +416,15 @@ export function Settings(): React.JSX.Element {
   const t = useT()
 
   // The search box, and the row a result asked for.
-  //
-  // Reported from the running app: "there is no background checking settings
-  // and no way to search it in the monitoring settings panel". See
-  // SETTING_INDEX for why both halves of that are true.
   const [query, setQuery] = useState('')
   const [jumpTo, setJumpTo] = useState<MessageKey | null>(null)
   const results = searchSettings(query)
 
-  // Landing on the section is most of the answer; landing on the ROW is the
-  // rest of it, and Monitoring is long enough that the difference matters —
-  // this is the page whose bottom half was unreachable at all until the scroll
-  // fix, and the reported setting sits below the fold on a short window.
-  //
-  // Found by title text rather than by threading a ref through forty rows in
-  // six components, only one of which this change is allowed to touch. The
-  // trade is that a renamed label silently stops jumping — which is why
-  // SETTING_INDEX says, at its `titleKey` field, that the two are the same key.
+  // Landing on the section is most of the answer; landing on the row is the
+  // rest of it. Found by title text rather than by threading refs through the
+  // rows. The trade is that a renamed label silently stops jumping — which is
+  // why SETTING_INDEX says, at its `titleKey` field, that the two are the same
+  // key.
   useEffect(() => {
     if (!jumpTo) return undefined
     const wanted = t(jumpTo)
@@ -842,28 +659,10 @@ export function Settings(): React.JSX.Element {
                 onChange={(v) => setSettings({ terminalOsc52: v })}
               />
               <SettingSwitch
-                label={t('settingsPage.terminal.shellIntegration.title')}
-                desc={t('settingsPage.terminal.shellIntegration.desc')}
-                checked={settings.shellIntegration === true}
-                onChange={(v) => setSettings({ shellIntegration: v })}
-              />
-              <SettingSwitch
-                label={t('settingsPage.terminal.remoteShellIntegration.title')}
-                desc={t('settingsPage.terminal.remoteShellIntegration.desc')}
-                checked={settings.remoteShellIntegration === true}
-                onChange={(v) => setSettings({ remoteShellIntegration: v })}
-              />
-              <SettingSwitch
                 label={t('settingsPage.terminal.clickToMove.title')}
                 desc={t('settingsPage.terminal.clickToMove.desc')}
                 checked={settings.terminalClickToMove === true}
                 onChange={(v) => setSettings({ terminalClickToMove: v })}
-              />
-              <SettingSwitch
-                label={t('settingsPage.terminal.commandHints.title')}
-                desc={t('settingsPage.terminal.commandHints.desc')}
-                checked={settings.commandHints === true}
-                onChange={(v) => setSettings({ commandHints: v })}
               />
               {/* The switch main already enforced and nothing could reach.
                   services/localGate.ts kept its own copy of this flag and
@@ -898,53 +697,6 @@ export function Settings(): React.JSX.Element {
             </div>
           )}
 
-          {section === 'modules' && (
-            <>
-              <h2>{t('settingsPage.modules.heading')}</h2>
-              <p className="muted">{t('settingsPage.modules.intro')}</p>
-              {/* A module added by an update is off until you switch it on,
-                  even though a new install would have it on. An upgrade is not
-                  consent — see backfillModules. */}
-              <p className="muted">{t('settingsPage.modules.addedByUpdate')}</p>
-              {/* Grouped by what a module DOES to a server, which is the one
-                  division this registry already commits to: `surface` is
-                  load-bearing, and "nothing on a read surface may write to a
-                  server" is the contract it exists to hold. Twenty-one switches in
-                  one undifferentiated list made the two halves look like the same
-                  kind of decision, and they are not — one adds a panel, the other
-                  adds a way to change somebody's infrastructure.
-                  A third group is broken out first: the four modules that have
-                  their own icon in the activity bar, because switching one off here
-                  makes a rail icon disappear, which is a bigger visible change than
-                  any other row on this page and should not be buried among them. */}
-              {MODULE_GROUPS.map((g) => {
-                const rows = MODULES.filter(g.match)
-                if (rows.length === 0) return null
-                return (
-                  <div key={g.id} className="settings-group">
-                    <h3 className="settings-group-title">{t(g.labelKey)}</h3>
-                    <p className="muted settings-group-detail">{t(g.detailKey)}</p>
-                    {rows.map((m) => (
-                      <div className="setting-row" key={m.id}>
-                        <div className="s-info">
-                          <div className="s-title">{t(m.labelKey)}</div>
-                          <div className="s-desc">{t(m.detailKey)}</div>
-                        </div>
-                        <Switch
-                          checked={moduleEnabled(settings.modules, m.id)}
-                          label={t(m.labelKey)}
-                          onChange={(v) =>
-                            setSettings({ modules: { ...settings.modules, [m.id]: v } })
-                          }
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )
-              })}
-            </>
-          )}
-
           {section === 'monitoring' && (
             <div className="settings-section">
               <h2>{t('settingsPage.monitoring.heading')}</h2>
@@ -966,8 +718,7 @@ export function Settings(): React.JSX.Element {
                     <Trans
                       i18nKey="settingsPage.monitoring.threshold.desc"
                       components={{ strong: <strong /> }}
-                    />{' '}
-                    {alertCoverageText(fleetStatus?.running, settings.fleetSamplingEnabled)}
+                    />
                   </div>
                 </div>
                 <div className="segment">
@@ -983,60 +734,7 @@ export function Settings(): React.JSX.Element {
                   ))}
                 </div>
               </div>
-              {/* Not SettingSwitch: this row needs the sampler's real state
-                  under the description, and the switch component owns its own
-                  desc. Same markup, so it stays visually identical. */}
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.monitoring.background.title')}</div>
-                  <div className="s-desc">{t('settingsPage.monitoring.background.desc')}</div>
-                  {/* Stated before the switch is touched rather than after,
-                      because this is the cost of turning it on and the whole
-                      point is that it used to happen invisibly. */}
-                  <div className="s-desc">
-                    <Trans
-                      i18nKey="settingsPage.monitoring.background.keepAlive"
-                      components={{ strong: <strong /> }}
-                    />
-                  </div>
-                  <FleetSamplerLine />
-                </div>
-                <Switch
-                  checked={settings.fleetSamplingEnabled}
-                  label={t('settingsPage.monitoring.background.title')}
-                  onChange={(v) => setSettings({ fleetSamplingEnabled: v })}
-                />
-              </div>
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.monitoring.howOften.title')}</div>
-                  <div className="s-desc">{t('settingsPage.monitoring.howOften.desc')}</div>
-                </div>
-                <div className="segment">
-                  {[
-                    { ms: 60_000, min: 1 },
-                    { ms: 120_000, min: 2 },
-                    { ms: 300_000, min: 5 },
-                    { ms: 900_000, min: 15 }
-                  ].map((o) => (
-                    <button
-                      key={o.ms}
-                      className={clsx('seg-btn', settings.fleetSamplingIntervalMs === o.ms && 'active')}
-                      disabled={!settings.fleetSamplingEnabled}
-                      onClick={() => setSettings({ fleetSamplingIntervalMs: o.ms })}
-                    >
-                      {t('settingsPage.monitoring.howOften.minutes', { n: o.min })}
-                    </button>
-                  ))}
-                </div>
-              </div>
               <WebhookAlertSettings />
-              <SettingSwitch
-                label={t('settingsPage.monitoring.strip.title')}
-                desc={t('settingsPage.monitoring.strip.desc')}
-                checked={settings.showMonitorStrip}
-                onChange={(v) => setSettings({ showMonitorStrip: v })}
-              />
             </div>
           )}
 
@@ -1084,17 +782,6 @@ export function Settings(): React.JSX.Element {
             <div className="settings-section">
               <h2>{t('settingsPage.security.heading')}</h2>
               <div className="sub">{t('settingsPage.security.sub')}</div>
-              {/* Filed here rather than under Appearance, where it was. This
-                  grants permission to rewrite authorized_keys on servers, and
-                  a reader looking for it went to Security, found nothing, and
-                  concluded the feature did not exist — which is exactly what
-                  the screen that refuses without naming it also told them. */}
-              <SettingSwitch
-                label={t('settingsPage.security.accessWrite.title')}
-                desc={t('shared.access.write.optInNote')}
-                checked={settings.accessWriteEnabled}
-                onChange={(v) => setSettings({ accessWriteEnabled: v })}
-              />
               <KnownHosts />
               {/* Credential storage is not a choice, so it is not a switch.
                   A switch here read as a guarantee the user could withdraw --
@@ -1138,43 +825,6 @@ export function Settings(): React.JSX.Element {
             </div>
           )}
 
-          {/* The pages that render real content, and therefore must not also get
-              the "Reset <section>" placeholder below.
-
-              `modules` was missing from this list while rendering a full panel
-              above, so that page showed its modules AND a stray Reset row whose
-              button toasts "nothing to reset".
-              `advanced` and `editor` had content only while they existed; both
-              pages are gone, so neither is listed here any more. */}
-          {![
-            'appearance',
-            'terminal',
-            'shortcuts',
-            'security',
-            'backup',
-            'ssh',
-            'monitoring',
-            'modules'
-          ].includes(section) && (
-            <div className="settings-section">
-              <h2>{t(SECTION_META[section].labelKey)}</h2>
-              <div className="sub">{t('settingsPage.placeholder.sub', { section })}</div>
-              <div className="setting-row">
-                <div className="s-info">
-                  <div className="s-title">{t('settingsPage.placeholder.resetTitle', { section })}</div>
-                  <div className="s-desc">{t('settingsPage.placeholder.resetDesc')}</div>
-                </div>
-                <button
-                  className="btn sm"
-                  onClick={() =>
-                    toast(t('settingsPage.placeholder.nothingToReset', { section: t(SECTION_META[section].labelKey) }))
-                  }
-                >
-                  {t('common.reset')}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

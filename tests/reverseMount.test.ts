@@ -62,6 +62,7 @@ async function openWrite(c: SFTPWrapper, p: string, flags: number, data?: string
 let ro: SFTPWrapper
 
 beforeAll(async () => {
+  if (process.platform === 'win32') return
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revmount-'))
   share = path.join(tmp, 'share')
   fs.mkdirSync(share)
@@ -81,11 +82,12 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  if (process.platform === 'win32') return
   ro.end()
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
-describe('reverse mount: read-only share', () => {
+describe.skipIf(process.platform === 'win32')('reverse mount: read-only share', () => {
   it('serves reads inside the share', async () => {
     const data = await new Promise<string>((resolve, reject) =>
       ro.readFile('/hello.txt', (err, buf) => (err ? reject(err) : resolve(buf.toString())))
@@ -166,7 +168,7 @@ describe('reverse mount: read-only share', () => {
   })
 })
 
-describe('reverse mount: link targets', () => {
+describe.skipIf(process.platform === 'win32')('reverse mount: link targets', () => {
   const readlink = (p: string): Promise<{ code: number; target?: string }> =>
     new Promise((resolve) =>
       ro.readlink(p, (err, target) =>
@@ -197,7 +199,7 @@ describe('reverse mount: link targets', () => {
   })
 })
 
-describe('reverse mount: read-write share', () => {
+describe.skipIf(process.platform === 'win32')('reverse mount: read-write share', () => {
   let rwDir: string
   let rw: SFTPWrapper
   const local = (n: string): string => fs.readFileSync(path.join(rwDir, n), 'utf8')
@@ -235,7 +237,7 @@ describe('reverse mount: read-write share', () => {
   })
 })
 
-describe('reverse mount: what a hostile server cannot make it do', () => {
+describe.skipIf(process.platform === 'win32')('reverse mount: what a hostile server cannot make it do', () => {
   it(`returns at most ${MAX_READ / 1024} KiB for one READ, however much is asked for`, async () => {
     // Driven with raw requests: ssh2's own client splits a large read itself
     // and loops on a short one, so it can never ask for too much in one go.
@@ -305,7 +307,7 @@ describe('reverse mount: what a hostile server cannot make it do', () => {
   })
 })
 
-describe('confine and inside', () => {
+describe.skipIf(process.platform === 'win32')('confine and inside', () => {
   it('maps remote paths to segments under the root, or refuses them', () => {
     expect(confine('/')).toEqual([])
     expect(confine('.')).toEqual([])

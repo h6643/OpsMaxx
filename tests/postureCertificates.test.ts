@@ -389,7 +389,9 @@ describe('the Kubernetes roots reach a real control-plane layout', () => {
   // Built on disk and searched with the probe's own depth and name list, rather
   // than asserted against the command string. A root that is spelled right and
   // a depth that stops one directory short would both pass a text assertion.
-  it('finds every certificate kubeadm writes, including the ones under etcd/', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'finds every certificate kubeadm writes, including the ones under etcd/',
+    async () => {
     const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { join, relative } = await import('node:path')

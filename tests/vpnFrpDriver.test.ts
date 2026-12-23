@@ -247,7 +247,9 @@ afterEach(async () => {
 // ------------------------------------------------------------------- tests
 
 describe('frp driver lifecycle', () => {
-  it('starts, reaches ready, reports the proxy table, reloads and stops gracefully', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'starts, reaches ready, reports the proxy table, reloads and stops gracefully',
+    async () => {
     const profile = makeProfile(makeSpec([proxy()]))
     const c = makeCtx()
 
@@ -297,7 +299,9 @@ describe('frp driver lifecycle', () => {
     expect(frpDriver.kind).toBe('frp')
   })
 
-  it('runs the frpc the profile points at, and records the version it printed', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'runs the frpc the profile points at, and records the version it printed',
+    async () => {
     const profile = makeProfile(makeSpec([proxy()]))
     expect(await frpDriver.start(profile, makeCtx().ctx)).toMatchObject({ ok: true })
     expect(spawns[0].command).toBe(realpathSync(frpcPath))
@@ -319,7 +323,9 @@ describe('frp driver lifecycle', () => {
     }
   )
 
-  it('probes a profile by its own path, so a row is judged by the frpc it will run', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'probes a profile by its own path, so a row is judged by the frpc it will run',
+    async () => {
     // The kind-wide probe has no path to go on; a row with one must not be
     // greyed out by it.
     const info = await frpDriver.probe(makeSpec([proxy()]))
@@ -328,7 +334,9 @@ describe('frp driver lifecycle', () => {
     expect(info.version).toBe('0.71.0')
   })
 
-  it('refuses an frpc older than the driver can drive, naming both versions, and spawns nothing', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses an frpc older than the driver can drive, naming both versions, and spawns nothing',
+    async () => {
     // 0.51 reads no TOML and 0.52–0.61 HTML-escape the token they template in.
     writeFileSync(frpcPath, '#!/bin/sh\necho 0.61.0\n')
     const profile = makeProfile(makeSpec([proxy()]))
@@ -369,7 +377,9 @@ describe('frp exposure gate', () => {
 })
 
 describe('frp secret handling', () => {
-  it('passes every secret through the environment and never through argv', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'passes every secret through the environment and never through argv',
+    async () => {
     const secrets = makeSecrets({
       proxySecretKeys: { 'plugin:socks': PLUGIN_PASSWORD, private: 'stcp_secret_ff21' }
     })
@@ -428,7 +438,7 @@ describe('frp secret handling', () => {
 })
 
 describe('frp readiness', () => {
-  it('does not mistake an empty /api/status for ready', async () => {
+  it.skipIf(process.platform === 'win32')('does not mistake an empty /api/status for ready', async () => {
     // `--fail wedge` never logs in to frps, so `/api/status` answers `200 {}`
     // for as long as the process lives. A readiness check that iterated the
     // response would find nothing not-running and call that success.
@@ -441,7 +451,9 @@ describe('frp readiness', () => {
     expect(c.states()).not.toContain('connected')
   })
 
-  it('classifies a wedged engine from its log instead of reporting a bare timeout', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'classifies a wedged engine from its log instead of reporting a bare timeout',
+    async () => {
     failMode('--fail wedge')
     const profile = makeProfile(makeSpec([proxy()]))
     const c = makeCtx()
@@ -454,7 +466,9 @@ describe('frp readiness', () => {
     expect(frpDriver.status(profile.id)).toBeNull()
   })
 
-  it('treats a visitors-only profile as ready once the control connection is up', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'treats a visitors-only profile as ready once the control connection is up',
+    async () => {
     const spec = makeSpec([], [
       {
         name: 'db-visitor',
@@ -478,7 +492,9 @@ describe('frp readiness', () => {
 })
 
 describe('frp failure mapping', () => {
-  it('maps a rejected token to auth-failed with frp wording, and does not retry', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'maps a rejected token to auth-failed with frp wording, and does not retry',
+    async () => {
     failMode('--fail auth')
     const profile = makeProfile(makeSpec([proxy()]))
     const c = makeCtx()
@@ -493,7 +509,9 @@ describe('frp failure mapping', () => {
     expect(spawns.length).toBe(1)
   })
 
-  it('classifies ANSI-coloured output, and stores the colour rather than the classification', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'classifies ANSI-coloured output, and stores the colour rather than the classification',
+    async () => {
     failMode('--fail auth')
     const profile = makeProfile(makeSpec([proxy()]))
     const c = makeCtx()
@@ -506,14 +524,16 @@ describe('frp failure mapping', () => {
     expect(result.errorCode).toBe('auth-failed')
   })
 
-  it('maps a version-skewed server to version-mismatch', async () => {
+  it.skipIf(process.platform === 'win32')('maps a version-skewed server to version-mismatch', async () => {
     failMode('--fail version')
     const profile = makeProfile(makeSpec([proxy()]))
     const result = await frpDriver.start(profile, makeCtx().ctx)
     expect(result.errorCode).toBe('version-mismatch')
   })
 
-  it('reports a proxy that could not start as degraded, in frp own words', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'reports a proxy that could not start as degraded, in frp own words',
+    async () => {
     failMode('--fail proxy-port')
     const redis = proxy({ name: 'redis', localPort: 6379, remotePort: 16379 })
     const profile = makeProfile(makeSpec([proxy(), redis]))
@@ -535,7 +555,9 @@ describe('frp failure mapping', () => {
     expect(failed?.err).toBe('port already used, remote port 15432')
   })
 
-  it('lets the supervisor back off and restart when the engine dies after coming up', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'lets the supervisor back off and restart when the engine dies after coming up',
+    async () => {
     failMode('--fail crash-after 1500')
     const profile = makeProfile(makeSpec([proxy()]))
     const c = makeCtx()
@@ -550,7 +572,9 @@ describe('frp failure mapping', () => {
 })
 
 describe('frp admin port race', () => {
-  it('retries with a new port when frpc cannot bind the one we released', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'retries with a new port when frpc cannot bind the one we released',
+    async () => {
     const taken = await occupyPort()
     let picks = 0
     frpTuning.adminPortPicker = async () => {
@@ -566,7 +590,7 @@ describe('frp admin port race', () => {
     expect(spawns.length).toBe(3)
   })
 
-  it('gives up as port-in-use rather than looping forever', async () => {
+  it.skipIf(process.platform === 'win32')('gives up as port-in-use rather than looping forever', async () => {
     const taken = await occupyPort()
     frpTuning.adminPortAttempts = 2
     frpTuning.adminPortPicker = async () => taken

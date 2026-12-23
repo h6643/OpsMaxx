@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pencil, RotateCw, Terminal as TerminalIcon, X } from 'lucide-react'
+import { Pencil, RotateCw, Terminal as TerminalIcon, X, Folder, FileText, History, Settings } from 'lucide-react'
 import { RECOVERY_BUDGET_MS, type RecoveryState } from '../../hooks/useSessionRecovery'
 import { credentialNote, type CredentialShape } from '../../../../shared/credentialShape'
 import { TerminalSearch } from './TerminalSearch'
@@ -10,6 +10,7 @@ import { brandBanner, createTerm, observeSize, setupTerminalUX, useTerminalSessi
 import { adviseOnError, classifyConnectionError } from '../../lib/connectionError'
 import { clsx } from '../../lib/format'
 import { groupKeyOf } from '../../lib/tabGroups'
+import { openSettings } from '../../store/nav'
 import { t as tr, useT } from '../../lib/i18n'
 import type { TerminalTransport } from '../../lib/transport'
 import type { ClipboardImage } from '../../../../shared/ssh'
@@ -367,6 +368,7 @@ function RealTerminal({
   const hostRef = useRef<HTMLDivElement>(null)
   const zoom = useApp((s) => s.zoomTerminal)
   const [finding, setFinding] = useState(false)
+  const t = useT()
 
   /**
    * The toolbar's magnifier, which used to be a button with no onClick.
@@ -414,7 +416,8 @@ function RealTerminal({
     recovery,
     cancelRecovery,
     pasteImage,
-    hint
+    hint,
+    acceptHint
   } = useTerminalSession(
     transport,
     hostRef,
@@ -616,24 +619,66 @@ function RealTerminal({
       }}
     >
       <div className="xterm-host" ref={hostRef} />
-      {/* The offer, inline at the caret: the missing tail of the command, in
-          the terminal's own font, transparent to the mouse. Right or End
-          completes the line without running it, Esc takes it back; Enter
-          always runs what is on the line. */}
+      {/* The completion menu, anchored under the caret: history matches for a
+          command, directory entries for a path argument. Arrow keys move,
+          Tab/Right/End accept without running the line, Esc closes, and Enter
+          always runs exactly what is on the line. */}
       {hint && !dead && (
-        <span
-          className="term-ghost"
-          aria-hidden
+        <div
+          className="term-hint-menu"
+          role="listbox"
+          aria-label={t('terminal.hintMenu.label')}
           style={{
-            left: hint.left,
-            top: hint.top,
-            fontSize: hint.fontSize,
-            fontFamily: hint.fontFamily,
-            lineHeight: `${hint.cellH}px`
+            left: `clamp(4px, ${Math.round(hint.left)}px, calc(100% - 432px))`,
+            top: hint.top + hint.cellH + 4
           }}
+          onMouseDown={(e) => e.preventDefault()}
         >
-          {hint.remainder}
-        </span>
+          <div className="term-hint-list">
+            {hint.items.map((item, i) => (
+              <div
+                key={`${item.kind}:${item.value}`}
+                className={clsx('term-hint-item', i === hint.selected && 'active')}
+                role="option"
+                aria-selected={i === hint.selected}
+                title={item.value}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  acceptHint(i)
+                }}
+              >
+                {item.kind === 'dir' ? (
+                  <Folder size={14} aria-hidden />
+                ) : item.kind === 'file' ? (
+                  <FileText size={14} aria-hidden />
+                ) : (
+                  <History size={14} aria-hidden />
+                )}
+                <span className="term-hint-label">{item.label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="term-hint-desc">{t('terminal.hintMenu.noDescription')}</div>
+          <div className="term-hint-foot">
+            <span className="term-hint-keys">
+              {hint.selected + 1}/{hint.items.length} {t('terminal.hintMenu.select')} ·{' '}
+              {t('terminal.hintMenu.move')} · {t('terminal.hintMenu.accept')} ·{' '}
+              {t('terminal.hintMenu.close')}
+            </span>
+            <button
+              type="button"
+              className="term-hint-gear"
+              title={t('terminal.hintMenu.settings')}
+              aria-label={t('terminal.hintMenu.settings')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                openSettings('terminal')
+              }}
+            >
+              <Settings size={14} aria-hidden />
+            </button>
+          </div>
+        </div>
       )}
       {dead && (
         <DeadSession

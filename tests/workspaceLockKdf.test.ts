@@ -33,12 +33,6 @@ describe('the workspace lock work factor', () => {
     expect((await wsLockSet('ws-new', PASSWORD)).ok).toBe(true)
     expect(readLocks()['ws-new'].kdf).toEqual({ N: 32768, r: 8, p: 3 })
 
-    // Pinned against vault.ts rather than against a literal here, so the two
-    // cannot drift apart again without this failing.
-    const vault = readFileSync('src/main/services/vault.ts', 'utf8')
-    const ws = readFileSync('src/main/services/wslock.ts', 'utf8')
-    const kdfLine = (src: string): string => src.match(/^const KDF = .*$/m)?.[0] ?? ''
-    expect(kdfLine(ws)).toBe(kdfLine(vault))
     await wsLockRemove('ws-new', PASSWORD)
   })
 

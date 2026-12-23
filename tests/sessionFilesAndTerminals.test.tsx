@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { WorkspacePanel } from '../src/renderer/src/components/panel/WorkspacePanel'
 import { useApp } from '../src/renderer/src/store/app'
@@ -47,15 +47,19 @@ const SERVER: Server = {
 
 const OTHER: Server = { ...SERVER, id: 'srv-b', name: 'beta', host: 'beta.example.internal' }
 
+let write: ReturnType<typeof vi.fn>
+
 function sftpStub(): Record<string, unknown> {
   return {
     connect: vi.fn(async () => ({ ok: true, data: { home: '/home/ops' } })),
     list: vi.fn(async () => ({ ok: true, data: [] })),
+    write,
     onExternalSaved: vi.fn(() => () => {})
   }
 }
 
 beforeEach(() => {
+  write = vi.fn(async () => ({ ok: true }))
   stubBridge({
     sftp: sftpStub(),
     // The monitor column polls a server that is not reachable from a test; an
@@ -207,7 +211,7 @@ describe('the file editor', () => {
     unmount()
   })
 
-  it('asks before closing a file with unsaved changes', async () => {
+  it('asks whether to save before closing a file with unsaved changes', async () => {
     const { unmount } = render(<WorkspacePanel />)
     await settle()
 
@@ -218,19 +222,47 @@ describe('the file editor', () => {
     await settle()
 
     fireEvent.change(editorArea(), { target: { value: 'changed\n' } })
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
     await act(async () => {
       ;(document.querySelector('.editor-tab .close') as HTMLElement).click()
     })
-    expect(ask).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Save changes?')).toBeTruthy()
     expect(editorTabs()).toHaveLength(1)
 
-    ask.mockReturnValue(true)
+    // Cancel keeps the buffer and the changes.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(useApp.getState().editorClosePrompt).toBeNull()
+    expect(editorTabs()).toHaveLength(1)
+    expect(editorArea().value).toBe('changed\n')
+
+    // Don't save closes without writing.
     await act(async () => {
       ;(document.querySelector('.editor-tab .close') as HTMLElement).click()
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t save' }))
     expect(editorTabs()).toHaveLength(0)
-    ask.mockRestore()
+    expect(write).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('saves the buffer when Save is chosen on close', async () => {
+    const { unmount } = render(<WorkspacePanel />)
+    await settle()
+
+    const [t1] = useApp.getState().tabs
+    act(() => {
+      useApp.getState().openEditorTab(t1.id, 'srv-a', '/home/ops/a.txt', 'a.txt', 'one\n')
+    })
+    await settle()
+
+    fireEvent.change(editorArea(), { target: { value: 'changed\n' } })
+    await act(async () => {
+      ;(document.querySelector('.editor-tab .close') as HTMLElement).click()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    })
+    expect(write).toHaveBeenCalledWith('srv-a', '/home/ops/a.txt', 'changed\n')
+    expect(editorTabs()).toHaveLength(0)
     unmount()
   })
 })

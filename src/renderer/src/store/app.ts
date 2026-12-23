@@ -4,7 +4,6 @@ import { FLEET_INTERVAL_DEFAULT_MS } from '../../../shared/fleet'
 import { defaultModuleState, type ModuleState } from '../../../shared/modules'
 import type { DriftWatchProposal } from '../../../shared/driftWatch'
 import type { LanguagePref } from '../../../shared/i18n'
-import { t } from '../lib/i18n'
 import { forgetServer } from './serverCleanup'
 import {
   moveTab as moveTabIn,
@@ -110,6 +109,15 @@ export interface EditorTab {
   content: string
   /** Last saved content, for the dirty marker. */
   saved: string
+}
+
+/**
+ * A close of dirty buffers, waiting on the save/don't-save/cancel dialog.
+ * `proceed` is the close that was requested, run after the user decides.
+ */
+export interface EditorClosePrompt {
+  editors: EditorTab[]
+  proceed: () => void
 }
 
 export interface TabPanes {
@@ -399,27 +407,6 @@ export interface AppSettings {
    * by default later is a one-character change that reaches existing installs.
    */
   terminalClickToMove?: boolean
-  /**
-   * Offer the command that history says is being typed, as a bar beside the
-   * prompt. Optional, absence reads as OFF, for terminalClickToMove's reason:
-   * an absent key can still be turned on by default later.
-   *
-   * Needs shellIntegration: the offer is built from the OSC 133 prompt marks,
-   * and without them there is no prompt to anchor it to.
-   */
-  commandHints?: boolean
-  /**
-   * Ask each SSH shell to report OSC 133 and its cwd, by typing one line into
-   * it once the channel is ready. Optional, absence reads as OFF.
-   *
-   * Separate from `shellIntegration`, which is chosen at spawn and therefore
-   * only ever reaches local shells: this one is text written into somebody
-   * else's session, and it can land in a program that took the prompt before
-   * the line arrived. The setting exists so that is a decision rather than a
-   * surprise, and it is harmless in sh/fish (the line is guarded and they never
-   * parse it).
-   */
-  remoteShellIntegration?: boolean
   // Whether a job may detach from its channel and run on under a marker
   // directory (roadmap B2). Absence reads as ENABLED, in both the store and
   // main, for localTerminalEnabled's reason a few lines above: a `false` that
@@ -624,6 +611,7 @@ interface AppState {
   // session, not something a backup should bring back.
   editorTabs: EditorTab[]
   activeEditorId: string | null
+  editorClosePrompt: EditorClosePrompt | null
 
   // Shells discovered on this machine, as main reported them. Never persisted:
   // it describes the machine the app is running on right now, so restoring it
@@ -772,6 +760,7 @@ interface AppState {
   setActiveEditor: (id: string | null) => void
   setEditorContent: (id: string, content: string) => void
   markEditorSaved: (id: string) => void
+  clearEditorClosePrompt: () => void
   /** A restored tab, connecting for the first time this run. */
   wakeTab: (tabId: string) => void
   // The pre-pane split contract, kept so the two viewbar buttons and Ctrl+\ need
@@ -1000,15 +989,17 @@ function closeOneEditor(s: TabSlice, id: string): Partial<AppState> {
 }
 
 /**
- * Closing a buffer that has unsaved text asks first. Returns false only when
- * the user declined, so a clean buffer (or a batch with nothing dirty) closes
- * without a dialog.
+ * Closing a buffer that has unsaved text asks first — and offers to save it.
+ * The request is parked in the store for the dialog to answer; a clean buffer
+ * (or a batch with nothing dirty) closes immediately.
  */
-function confirmDiscard(editors: EditorTab[]): boolean {
+function requestClose(editors: EditorTab[], proceed: () => void): void {
   const dirty = editors.filter((e) => e.content !== e.saved)
-  if (dirty.length === 0) return true
-  const names = dirty.map((e) => e.name).join(', ')
-  return window.confirm(t('panel.files.editor.discardConfirm', { name: names }))
+  if (dirty.length === 0) {
+    proceed()
+    return
+  }
+  useApp.setState({ editorClosePrompt: { editors: dirty, proceed } })
 }
 
 // The pane every tab starts with: one, on the tab's own target.
@@ -1392,6 +1383,7 @@ export const useApp = create<AppState>((set, get) => ({
   panes: {},
   editorTabs: [],
   activeEditorId: null,
+  editorClosePrompt: null,
   localShells: [],
 
   modal: null,
@@ -1802,25 +1794,30 @@ export const useApp = create<AppState>((set, get) => ({
    * "close the shell, not my file" true for `×`, Ctrl+W and the strip alike.
    */
   closeTab: (id) => {
+    const run = (): void =>
+      set((s) => {
+        const shellClosed = s.closedShells[id] === true
+        if (!shellClosed) {
+          if (!s.editorTabs.some((e) => e.tabId === id)) return dropTabs(s, new Set([id]))
+          return closeShellKeepDocs(s, new Set([id]))
+        }
+        const docs = s.editorTabs.filter((e) => e.tabId === id)
+        const target = docs.find((e) => e.id === s.activeEditorId) ?? docs[docs.length - 1]
+        if (!target) return dropTabs(s, new Set([id]))
+        const closed = closeOneEditor(s, target.id)
+        const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === id)
+        return left ? closed : { ...closed, ...dropTabs({ ...s, ...closed } as TabSlice, new Set([id])) }
+      })
     const before = get()
     if (before.closedShells[id] === true) {
       const docs = before.editorTabs.filter((e) => e.tabId === id)
       const target = docs.find((e) => e.id === before.activeEditorId) ?? docs[docs.length - 1]
-      if (target && !confirmDiscard([target])) return
-    }
-    set((s) => {
-      const shellClosed = s.closedShells[id] === true
-      if (!shellClosed) {
-        if (!s.editorTabs.some((e) => e.tabId === id)) return dropTabs(s, new Set([id]))
-        return closeShellKeepDocs(s, new Set([id]))
+      if (target) {
+        requestClose([target], run)
+        return
       }
-      const docs = s.editorTabs.filter((e) => e.tabId === id)
-      const target = docs.find((e) => e.id === s.activeEditorId) ?? docs[docs.length - 1]
-      if (!target) return dropTabs(s, new Set([id]))
-      const closed = closeOneEditor(s, target.id)
-      const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === id)
-      return left ? closed : { ...closed, ...dropTabs({ ...s, ...closed } as TabSlice, new Set([id])) }
-    })
+    }
+    run()
   },
 
   // The bulk closes only ever touch the workspace the tab belongs to — tabs in
@@ -1834,22 +1831,25 @@ export const useApp = create<AppState>((set, get) => ({
         .filter((t) => t.workspaceId === src.workspaceId && t.id !== id)
         .map((t) => t.id)
     )
-    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
-    set((s) => ({ ...dropTabs(s, doomed), activeTabId: id }))
+    requestClose(before.editorTabs.filter((e) => doomed.has(e.tabId)), () => {
+      set((s) => ({ ...dropTabs(s, doomed), activeTabId: id }))
+    })
   },
 
   closeTabsToLeft: (id) => {
     const before = get()
-    const doomed = sideTabs(before.tabs, id, 'left')
-    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
-    set((s) => dropTabs(s, sideTabs(s.tabs, id, 'left')))
+    requestClose(
+      before.editorTabs.filter((e) => sideTabs(before.tabs, id, 'left').has(e.tabId)),
+      () => set((s) => dropTabs(s, sideTabs(s.tabs, id, 'left')))
+    )
   },
 
   closeTabsToRight: (id) => {
     const before = get()
-    const doomed = sideTabs(before.tabs, id, 'right')
-    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
-    set((s) => dropTabs(s, sideTabs(s.tabs, id, 'right')))
+    requestClose(
+      before.editorTabs.filter((e) => sideTabs(before.tabs, id, 'right').has(e.tabId)),
+      () => set((s) => dropTabs(s, sideTabs(s.tabs, id, 'right')))
+    )
   },
 
   closeAllTabs: () => {
@@ -1857,13 +1857,14 @@ export const useApp = create<AppState>((set, get) => ({
     const doomed = new Set(
       before.tabs.filter((t) => t.workspaceId === before.activeWorkspaceId).map((t) => t.id)
     )
-    if (!confirmDiscard(before.editorTabs.filter((e) => doomed.has(e.tabId)))) return
-    set((s) =>
-      dropTabs(
-        s,
-        new Set(s.tabs.filter((t) => t.workspaceId === s.activeWorkspaceId).map((t) => t.id))
+    requestClose(before.editorTabs.filter((e) => doomed.has(e.tabId)), () => {
+      set((s) =>
+        dropTabs(
+          s,
+          new Set(s.tabs.filter((t) => t.workspaceId === s.activeWorkspaceId).map((t) => t.id))
+        )
       )
-    )
+    })
   },
 
   setActiveTab: (id) => set({ activeTabId: id }),
@@ -2136,19 +2137,21 @@ export const useApp = create<AppState>((set, get) => ({
 
   closeEditorTab: (id) => {
     const closing = get().editorTabs.find((e) => e.id === id)
-    if (closing && !confirmDiscard([closing])) return
-    set((s) => {
-      const closing = s.editorTabs.find((e) => e.id === id)
-      if (!closing) return {}
-      const closed = closeOneEditor(s, id)
-      const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === closing.tabId)
-      // A tab that has already lost its shell is only its documents; the last
-      // one leaving means there is nothing left to show, so the tab goes too.
-      if (left || s.closedShells[closing.tabId] !== true) return closed
-      return {
-        ...closed,
-        ...dropTabs({ ...s, ...closed } as TabSlice, new Set([closing.tabId]))
-      }
+    if (!closing) return
+    requestClose([closing], () => {
+      set((s) => {
+        const closing = s.editorTabs.find((e) => e.id === id)
+        if (!closing) return {}
+        const closed = closeOneEditor(s, id)
+        const left = (closed.editorTabs ?? s.editorTabs).some((e) => e.tabId === closing.tabId)
+        // A tab that has already lost its shell is only its documents; the last
+        // one leaving means there is nothing left to show, so the tab goes too.
+        if (left || s.closedShells[closing.tabId] !== true) return closed
+        return {
+          ...closed,
+          ...dropTabs({ ...s, ...closed } as TabSlice, new Set([closing.tabId]))
+        }
+      })
     })
   },
 
@@ -2163,6 +2166,8 @@ export const useApp = create<AppState>((set, get) => ({
     set((s) => ({
       editorTabs: s.editorTabs.map((e) => (e.id === id ? { ...e, saved: e.content } : e))
     })),
+
+  clearEditorClosePrompt: () => set({ editorClosePrompt: null }),
 
   // The shim the two viewbar buttons and Ctrl+\ / Ctrl+Shift+\ still call.
   //

@@ -13,7 +13,6 @@ import {
   User
 } from 'lucide-react'
 import { clsx } from '../../lib/format'
-import { openSettings } from '../../store/nav'
 import {
   CHANGELOG_KINDS,
   CHANGELOG_SWITCH_OFF_KEY,
@@ -463,10 +462,7 @@ export function ChangeLogPanel({ servers }: { servers: Server[] }): React.JSX.El
 
       {page !== null && !page.enabled && (
         <div className="panel-note is-unknown" data-testid="changelog-off">
-          {t(CHANGELOG_SWITCH_OFF_KEY)}{' '}
-          <button className="btn ghost sm" onClick={() => openSettings('modules')}>
-            {t('nav.settings.modules')}
-          </button>
+          {t(CHANGELOG_SWITCH_OFF_KEY)}
         </div>
       )}
 

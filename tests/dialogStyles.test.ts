@@ -134,9 +134,6 @@ describe('every destructive button says which kind it is', () => {
     'src/renderer/src/components/settings/BackupPanel.tsx',
     'src/renderer/src/components/settings/CredProxyPanel.tsx',
     'src/renderer/src/components/settings/BackupDestinations.tsx',
-    'src/renderer/src/components/ai/CliPairingBanner.tsx',
-    'src/renderer/src/components/ai/AiSecurity.tsx',
-    'src/renderer/src/components/ai/AiAgents.tsx',
     'src/renderer/src/components/vpn/useVpnProfiles.tsx',
     'src/renderer/src/components/processes/ProcessesPanel.tsx'
   ]

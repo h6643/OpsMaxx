@@ -50,17 +50,11 @@ describe('a scroll container is allowed to be smaller than its contents', () => 
 })
 
 describe('the layout is shared, so the fix has to be', () => {
-  // AiPanel renders `.settings` too. If it ever grew its own class the fix
-  // would silently stop covering half the surfaces it was written for.
-  it('is used by both Settings and AI & MCP', () => {
-    for (const f of [
-      '../src/renderer/src/components/ai/AiPanel.tsx',
-      '../src/renderer/src/components/settings/Settings.tsx'
-    ]) {
-      const src = readFileSync(join(__dirname, f), 'utf8')
-      expect(src, f).toContain('className="settings"')
-      expect(src, f).toContain('settings-content')
-    }
+  it('is used by Settings', () => {
+    const f = '../src/renderer/src/components/settings/Settings.tsx'
+    const src = readFileSync(join(__dirname, f), 'utf8')
+    expect(src, f).toContain('className="settings"')
+    expect(src, f).toContain('settings-content')
   })
 })
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { demoProfileDir } from '../src/main/demoGuard'
 
 /**
@@ -20,7 +20,7 @@ const REAL = '/Users/someone/Library/Application Support/OpsMaxx'
 
 describe('when the demo profile is used', () => {
   it('is used in a development run that asks for it', () => {
-    expect(demoProfileDir({ OPSMAXX_DEMO_PROFILE: '/tmp/opsmaxx-demo' }, false, REAL)).toBe('/tmp/opsmaxx-demo')
+    expect(demoProfileDir({ OPSMAXX_DEMO_PROFILE: '/tmp/opsmaxx-demo' }, false, REAL)).toBe(resolve('/tmp/opsmaxx-demo'))
   })
 
   it('is never used by a packaged app, even when asked', () => {
@@ -59,7 +59,7 @@ describe('how the demo is wired', () => {
 
   it('proves its paths are inside the demo profile before it touches anything', () => {
     const demo = readFileSync(join(__dirname, '../src/main/demo/index.ts'), 'utf8')
-    const check = demo.indexOf('DATA_FILE_PATH, AUDIT_LOG_PATH')
+    const check = demo.indexOf('for (const path of [DATA_FILE_PATH])')
     expect(check).toBeGreaterThan(-1)
     expect(check).toBeLessThan(demo.indexOf('setDemoConnector('))
   })

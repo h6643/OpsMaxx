@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
 import { StatusBar } from '../src/renderer/src/components/layout/StatusBar'
-import { ActivityBar } from '../src/renderer/src/components/layout/ActivityBar'
 import { useApp } from '../src/renderer/src/store/app'
 import { useNav } from '../src/renderer/src/store/nav'
 

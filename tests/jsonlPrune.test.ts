@@ -76,7 +76,9 @@ describe('pruning a log on disk', () => {
     expect(pruneJsonl(join(dir, 'absent.jsonl'), NOW)).toBeNull()
   })
 
-  it('writes nothing through a symlink someone left at the temp path', () => {
+  it.skipIf(process.platform === 'win32')(
+    'writes nothing through a symlink someone left at the temp path',
+    () => {
     // `${file}.pruning` is predictable, so anything running as this user can put
     // a symlink there first. writeFileSync FOLLOWS one and truncates the far
     // end, which would turn a prune of an audit log into a write of that log
@@ -95,7 +97,9 @@ describe('pruning a log on disk', () => {
     expect(readFileSync(file, 'utf8').split('\n').filter(Boolean)).toEqual(recentFiller())
   })
 
-  it('does not follow a dangling symlink at the temp path either', () => {
+  it.skipIf(process.platform === 'win32')(
+    'does not follow a dangling symlink at the temp path either',
+    () => {
     // existsSync stats THROUGH a link, so a dangling one reads as absent: an
     // existsSync-guarded unlink would skip it and then create the target it
     // points at. The log still has to get pruned, and the link has to go.
@@ -135,7 +139,9 @@ describe('pruning a log on disk', () => {
     expect(readFileSync(file, 'utf8').split('\n').filter(Boolean)).toEqual(recentFiller())
   })
 
-  it('refuses a symlink at the LOG path, the way appendLogLine does', () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses a symlink at the LOG path, the way appendLogLine does',
+    () => {
     // The two modules used to answer the same question differently:
     // appendLogLine refuses a link at a log path, while this read THROUGH one
     // and renamed over it. So a link planted at an audit log meant every append
@@ -152,7 +158,9 @@ describe('pruning a log on disk', () => {
     expect(lstatSync(file).isSymbolicLink()).toBe(true)
   })
 
-  it('refuses a DANGLING symlink at the log path rather than calling it absent', () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses a DANGLING symlink at the log path rather than calling it absent',
+    () => {
     // existsSync stats THROUGH a link, so an existsSync-first guard reports a
     // dangling one as "no file here" and returns the quiet no-op that hides it.
     const absent = join(dir, 'not-there.jsonl')
@@ -162,7 +170,9 @@ describe('pruning a log on disk', () => {
     expect(lstatSync(file).isSymbolicLink()).toBe(true)
   })
 
-  it('keeps the mode private after rewriting', () => {
+  it.skipIf(process.platform === 'win32')(
+    'keeps the mode private after rewriting',
+    () => {
     // These files are 0600 because of what is in them. A prune that recreated
     // them at the default umask would quietly widen every one of them.
     writeFileSync(file, [line(500, 'old'), ...recentFiller()].join('\n') + '\n', { mode: 0o600 })

@@ -300,30 +300,6 @@ describe('a device this machine did not add', () => {
 describe('main is wired to all of it', () => {
   const MAIN = readFileSync(resolve(__dirname, '..', 'src/main/index.ts'), 'utf8')
 
-  it('the vault lock detaches with a reason, and unlocking and waking bring sync back', () => {
-    const lock = MAIN.slice(MAIN.indexOf('const lockVaultFully'))
-    expect(lock.slice(0, lock.indexOf('\n}\n'))).toMatch(/addySession\.detachForVaultLock\(\)/)
-    const unlock = MAIN.slice(MAIN.indexOf('const resumeChecksAfterUnlock'))
-    expect(unlock.slice(0, unlock.indexOf('\n}\n'))).toMatch(/addySession\.resumeAfterVaultLock\(\)/)
-    // On wake only when no lock is in force: with a vault, the unlock does it.
-    expect(MAIN).toMatch(/if \(!vault\.exists \|\| vault\.unlocked\) addySession\.resumeAfterVaultLock\(\)/)
-  })
-
-  it('launch does not attach while the vault is locked, and destroying the vault lifts the pause', () => {
-    const launch = MAIN.slice(MAIN.indexOf('const launchVault = vaultStatus()'))
-    const gate = launch.indexOf(
-      'if (launchVault.exists && !launchVault.unlocked) void addySession.detachForVaultLock()'
-    )
-    expect(gate).toBe(launch.indexOf('\n') + 3)
-    expect(launch.indexOf('.resume((line)')).toBeGreaterThan(launch.indexOf('else', gate))
-    // The only launch call to resume() is the gated one.
-    expect(MAIN.match(/addySession\s*\.resume\(/g)).toHaveLength(1)
-    const destroy = MAIN.slice(MAIN.indexOf("ipcMain.handle('vault:destroy'"))
-    expect(destroy.slice(0, destroy.indexOf('\n})\n'))).toMatch(
-      /if \(r\.ok\) addySession\.resumeAfterVaultLock\(\)/
-    )
-  })
-
   it('a new device raises an OS notification', () => {
     const hook = MAIN.slice(MAIN.indexOf('addySession.onDeviceAdded('))
     expect(hook.slice(0, 1500)).toMatch(/new Notification\(/)

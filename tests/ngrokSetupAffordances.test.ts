@@ -13,6 +13,9 @@ import { join } from 'node:path'
  * leave, find the vault, work out which entry shape a token wants, come back
  * and reopen the dialog.
  *
+ * The vault has since gone, so the offer is the one that is left: an inline add
+ * in this dialog, which records the token and selects it.
+ *
  * It also drew two Cancel buttons: `Modal` renders its own, and `footer` is
  * for EXTRA controls beside it, so a hand-rolled Cancel/Save pair in there
  * duplicates one and puts the commit in the wrong place.
@@ -43,29 +46,33 @@ describe('the authtoken field', () => {
   it('offers to add one rather than describing the task', () => {
     expect(SRC).toContain("t('vpn.ngrok.addAuthtoken')")
     expect(EN['vpn.ngrok.addAuthtoken']).toBe('Add an authtoken')
-    expect(SRC).toMatch(/createEntry\('login'/)
+    // The offer is a form in this dialog, not a call into a store: the add is
+    // `addToken`, reached from a button that opens it.
+    expect(SRC).toMatch(/const addToken = \(\): void => \{/)
+    expect(SRC).toMatch(/onClick=\{\(\) => setAdding\(true\)\}/)
   })
 
   it('selects what it just wrote, so Save can enable', () => {
-    // Writing the entry and leaving the picker empty would swap one dead end
+    // Recording the token and leaving the field empty would swap one dead end
     // for another.
-    expect(SRC).toMatch(/setEntryId\(id\)/)
+    expect(SRC).toMatch(/setEntryId\(newToken\.trim\(\)\)/)
   })
 
-  it('reports a vault that refused the write', () => {
-    // `createEntry` answers null on failure. Silence there leaves a Save
-    // button disabled for no visible cause.
-    expect(SRC).toMatch(/if \(!id\)/)
+  it('refuses to record a token that is empty', () => {
+    // `addToken` answers nothing on a blank token. Silence there would leave a
+    // profile whose authtoken ref points at a value that was never written.
+    expect(SRC).toMatch(/if \(!newToken\.trim\(\)\) return/)
   })
 
   it('says where an ngrok token comes from', () => {
     expect(SRC).toContain('https://dashboard.ngrok.com/get-started/your-authtoken')
   })
 
-  it('offers to unlock rather than stating the vault is locked', () => {
-    // The same rule the rest of the app follows: never say "the vault is
-    // locked" without offering to unlock it.
-    expect(SRC).toContain('UnlockVaultButton')
+  it('says nothing about a locked vault, because there is no vault', () => {
+    // The rule the rest of the app follows used to be "never say the vault is
+    // locked without offering to unlock it". The vault is gone, so the whole
+    // branch is: the token is recorded here, not read out of a store.
+    expect(SRC).not.toMatch(/UnlockVaultButton|vaultLocked|vault-locked/)
   })
 
   it('still keeps the token out of the profile', () => {

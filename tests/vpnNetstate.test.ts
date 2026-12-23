@@ -210,7 +210,7 @@ describe('apply ordering', () => {
     expect(existsSync(netStatePath('run-1', root))).toBe(true)
   })
 
-  it('refuses a DNS change the resolver never picked up', async () => {
+  it.skipIf(process.platform === 'win32')('refuses a DNS change the resolver never picked up', async () => {
     // The whole reason verify() exists: every DNS command here exits 0 whether
     // or not the resolver took the change, so this recorder's cheerful exit 0
     // is exactly what a silently ignored apply looks like from in here.

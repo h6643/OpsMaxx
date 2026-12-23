@@ -1,5 +1,4 @@
 import type { Page, Shot } from './capture'
-import { raiseDemoApproval } from './seed'
 
 /**
  * The site's screenshots, in the order the capture walks them.
@@ -159,39 +158,4 @@ export const SHOTS: Shot[] = [
       await p.sleep(1_000)
     }
   },
-  {
-    name: 'access',
-    async run(p) {
-      await p.key('Escape')
-      await section(p, 'AI & MCP')
-      await tap(p, 'Access Groups')
-      await tap(p, 'Contractors')
-      await p.sleep(800)
-      // The per-capability grid is a collapsed section under the cards: open
-      // it and bring it to the top of the frame.
-      await p.js(`(() => {
-        const d = [...document.querySelectorAll('details')].find((e) =>
-          (e.querySelector('summary')?.textContent || '').trim().startsWith('Capabilities'))
-        if (!d) return
-        d.open = true
-        d.scrollIntoView({ block: 'start' })
-      })()`)
-      await p.sleep(800)
-    }
-  },
-  {
-    name: 'audit',
-    async run(p) {
-      await tap(p, 'Audit Log')
-      await p.sleep(2_000)
-    }
-  },
-  {
-    name: 'approval',
-    focus: '.modal',
-    async run(p) {
-      raiseDemoApproval()
-      await p.sleep(3_000)
-    }
-  }
 ]

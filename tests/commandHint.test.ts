@@ -6,6 +6,10 @@ import {
   hintAccept,
   hintPrompt,
   hintDismiss,
+  hintMatches,
+  pathCandidates,
+  pathContext,
+  resolveHintDir,
   suggest,
   HINT_HISTORY_CAP
 } from '../src/renderer/src/lib/commandHint'
@@ -153,5 +157,76 @@ describe('accepting and dismissing', () => {
     expect(s.suppressed).toEqual([])
     s = hintKey(hintKey(s, 'g'), 'i')
     expect(suggest(hintKey(s, 't'))).toBe('git status')
+  })
+})
+
+describe('the completion menu', () => {
+  it('lists every history match newest first', () => {
+    let s = hintCommand(createHintState(), 'git status')
+    s = hintCommand(s, 'git log')
+    s = hintCommand(s, 'git diff')
+    s = hintKey(hintKey(s, 'g'), 'i')
+    s = hintKey(s, 't')
+    expect(hintMatches(s)).toEqual(['git diff', 'git log', 'git status'])
+  })
+
+  it('recognizes a path argument after a path-taking command', () => {
+    expect(pathContext('cd ')).toEqual({
+      before: 'cd ',
+      dirPart: '',
+      prefix: '',
+      dirOnly: true
+    })
+    expect(pathContext('ls ap')).toEqual({
+      before: 'ls ',
+      dirPart: '',
+      prefix: 'ap',
+      dirOnly: false
+    })
+    expect(pathContext('cat src/ma')).toEqual({
+      before: 'cat ',
+      dirPart: 'src/',
+      prefix: 'ma',
+      dirOnly: false
+    })
+    expect(pathContext('git status')).toBeNull()
+    expect(pathContext('ls -la')).toBeNull()
+  })
+
+  it('expands ~, absolute and relative directories', () => {
+    expect(resolveHintDir(pathContext('cd ~/pr')!, '/srv', '/home/me')).toBe('/home/me')
+    expect(resolveHintDir(pathContext('cd /etc/')!, '/srv', '/home/me')).toBe('/etc')
+    expect(resolveHintDir(pathContext('ls src/')!, '/srv/app', '/home/me')).toBe('/srv/app/src')
+    expect(resolveHintDir(pathContext('ls ')!, null, '/home/me')).toBe('/home/me')
+  })
+
+  it('offers directories only for cd, and matching names with trailing slashes', () => {
+    const entries = [
+      { name: 'app', dir: true },
+      { name: 'cache', dir: true },
+      { name: 'app.log', dir: false }
+    ]
+    const ctx = pathContext('cd a')!
+    expect(pathCandidates(ctx, entries)).toEqual([
+      { value: 'cd app/', label: 'app/', kind: 'dir' }
+    ])
+    const ls = pathContext('ls a')!
+    expect(pathCandidates(ls, entries)).toEqual([
+      { value: 'ls app/', label: 'app/', kind: 'dir' },
+      { value: 'ls app.log', label: 'app.log', kind: 'file' }
+    ])
+  })
+
+  it('keeps the typed directory part in the completion value', () => {
+    const ctx = pathContext('cat src/ma')!
+    expect(pathCandidates(ctx, [{ name: 'main.ts', dir: false }])).toEqual([
+      { value: 'cat src/main.ts', label: 'src/main.ts', kind: 'file' }
+    ])
+  })
+
+  it('offers ./ and ../ for a bare directory argument', () => {
+    const ctx = pathContext('cd ')!
+    const labels = pathCandidates(ctx, [{ name: 'app', dir: true }]).map((i) => i.label)
+    expect(labels).toEqual(['./', '../', 'app/'])
   })
 })

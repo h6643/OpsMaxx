@@ -50,7 +50,9 @@ describe('protected data directory', () => {
     expect((await localFilesWrite(lower, 'x')).ok).toBe(false)
   })
 
-  it('symlink into the root is refused', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'symlink into the root is refused',
+    async () => {
     const link = join(out, 'link')
     symlinkSync(root, link)
     expect((await localFilesRead(join(link, 'vault.json'))).ok).toBe(false)
@@ -65,7 +67,9 @@ describe('protected data directory', () => {
     expect(r.ok).toBe(false)
   })
 
-  it('a new file under a symlinked parent is refused', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'a new file under a symlinked parent is refused',
+    async () => {
     const link = join(out, 'link2')
     symlinkSync(root, link)
     expect((await localFilesWrite(join(link, 'brand-new.txt'), 'x')).ok).toBe(false)
@@ -111,7 +115,9 @@ describe('download destination', () => {
     expect(refuseDownloadDir(inside, new Set([inside]))?.ok).toBe(false)
   })
 
-  it('refuses a picked folder that is a link into the app data directory', () => {
+  it.skipIf(process.platform === 'win32')(
+    'refuses a picked folder that is a link into the app data directory',
+    () => {
     const link = join(out, 'innocent')
     symlinkSync(root, link)
     expect(refuseDownloadDir(link, new Set([link]))?.ok).toBe(false)

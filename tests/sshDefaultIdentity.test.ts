@@ -48,14 +48,21 @@ describe('the identities tried when none is named', () => {
 describe('picking one off disk', () => {
   let home: string
   const realHome = process.env.HOME
+  const realUserProfile = process.env.USERPROFILE
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'opsmaxx-ssh-'))
     mkdirSync(join(home, '.ssh'), { recursive: true })
+    // os.homedir() reads $HOME on POSIX but %USERPROFILE% on Windows, so both
+    // have to point at the temp home or the developer's real ~/.ssh leaks in.
     process.env.HOME = home
+    process.env.USERPROFILE = home
   })
   afterEach(() => {
-    process.env.HOME = realHome
+    if (realHome === undefined) delete process.env.HOME
+    else process.env.HOME = realHome
+    if (realUserProfile === undefined) delete process.env.USERPROFILE
+    else process.env.USERPROFILE = realUserProfile
     rmSync(home, { recursive: true, force: true })
   })
 

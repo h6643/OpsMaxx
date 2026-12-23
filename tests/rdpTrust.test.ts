@@ -178,12 +178,21 @@ describe('the temp file the store is written through', () => {
     answerWith(0)
     await expect(verifyRdpCertificate('win-01', 3389, CERT_A)).resolves.toBe(true)
 
-    // The pin landed, and it landed at 0600 rather than inheriting 0666.
+    // The pin landed, and the temp path is gone again.
     expect(JSON.parse(readFileSync(STORE, 'utf8'))['win-01:3389'].fingerprint).toBe(
       certFingerprint(CERT_A)
     )
-    expect(statSync(STORE).mode & 0o077).toBe(0)
     expect(existsSync(`${STORE}.tmp`)).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('lands the pin with no group or other bits, not the temp file\'s', async () => {
+    writeFileSync(`${STORE}.tmp`, 'left behind by a crashed run')
+    chmodSync(`${STORE}.tmp`, 0o666)
+
+    answerWith(0)
+    await expect(verifyRdpCertificate('win-01', 3389, CERT_A)).resolves.toBe(true)
+
+    expect(statSync(STORE).mode & 0o077).toBe(0)
   })
 
   it('leaves a planted DIRECTORY at the temp path no way to stop the pin', async () => {
@@ -201,7 +210,7 @@ describe('the temp file the store is written through', () => {
     expect(existsSync(`${STORE}.tmp`)).toBe(false)
   })
 
-  it('writes nothing through a symlink left at the temp path', async () => {
+  it.skipIf(process.platform === 'win32')('writes nothing through a symlink left at the temp path', async () => {
     writeFileSync(VICTIM, 'do not touch')
     symlinkSync(VICTIM, `${STORE}.tmp`)
 

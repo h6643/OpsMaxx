@@ -106,7 +106,7 @@ async function runAndTerminate(command: string): Promise<Outcome> {
   return exited
 }
 
-describe('the fake OpenVPN drains on a real SIGTERM instead of being killed by it', () => {
+describe.skipIf(process.platform === 'win32')('the fake OpenVPN drains on a real SIGTERM instead of being killed by it', () => {
   it('leaves through its own exit path, not the default signal action', async () => {
     const { signal } = await runAndTerminate('signal SIGTERM')
     // `signal === null` is the whole claim: the process chose when to leave

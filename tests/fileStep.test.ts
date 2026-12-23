@@ -81,7 +81,7 @@ describe('what it will not write', () => {
   })
 })
 
-describe('writing a file, through a real shell', () => {
+describe.skipIf(process.platform === 'win32')('writing a file, through a real shell', () => {
   it('writes the bytes and keeps the previous copy', () => {
     const { file } = tree('old contents\n')
     const r = run(push(file, 'new contents\n', { expectedBefore: sha('old contents\n') }))
@@ -120,7 +120,7 @@ describe('writing a file, through a real shell', () => {
 
 describe('what it leaves behind when it refuses', () => {
   // THE tests. A command that is only read looks correct in all of these.
-  it('changes nothing when the file moved underneath', () => {
+  it.skipIf(process.platform === 'win32')('changes nothing when the file moved underneath', () => {
     const { file } = tree('what we read\n')
     writeFileSync(file, 'somebody else edited it\n')
     const r = run(push(file, 'ours\n', { expectedBefore: sha('what we read\n') }))
@@ -137,7 +137,7 @@ describe('what it leaves behind when it refuses', () => {
     expect(readFileSync(file, 'utf8')).toBe('already here\n')
   })
 
-  it('changes nothing when the bytes that arrived are not the bytes approved', () => {
+  it.skipIf(process.platform === 'win32')('changes nothing when the bytes that arrived are not the bytes approved', () => {
     // The command carries the approved sha256. Corrupting the content without
     // the hash is what a truncated transfer looks like.
     const { file } = tree('old\n')

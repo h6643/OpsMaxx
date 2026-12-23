@@ -97,27 +97,6 @@ describe('the latency', () => {
   })
 })
 
-describe('what the agent cannot reach', () => {
-  // The target is an arbitrary host and port. An agent able to call this
-  // repeatedly would have a port scanner pointed through the operator's VPN,
-  // which is a different tool from the one `list_vpns` describes.
-  it('registers no MCP tool that probes a tunnel', () => {
-    const mcp = src('../src/main/services/mcpServer.ts')
-    // Scoped to the two things that would make it reachable -- the channel and
-    // the function. A bare search for the word matches the prose in that file
-    // explaining why an agent is not the one who diagnoses a host, which is the
-    // opposite of a violation.
-    expect(mcp).not.toContain('vpn:diagnose')
-    expect(mcp).not.toMatch(/\bvpnDiagnose\b/)
-  })
-
-  it('is a renderer channel, and says why in the file that registers it', () => {
-    const main = src('../src/main/index.ts')
-    expect(main).toContain("ipcMain.handle('vpn:diagnose'")
-    expect(main).toContain('port scanner')
-  })
-})
-
 describe('a driver that cannot be probed', () => {
   // An empty checklist and "everything passed" render the same. The refusal is
   // a sentence for exactly that reason.

@@ -8,19 +8,10 @@ import { stubBridge } from './setup/renderer'
 import { Settings, searchSettings } from '../src/renderer/src/components/settings/Settings'
 import { SETTINGS_SECTIONS, useNav } from '../src/renderer/src/store/nav'
 
-// Reported from the running app: "there is no background checking settings and
-// no way to search it in the monitoring settings panel".
-//
-// Both halves are worth keeping honest, and they are different failures. There
-// was no search at all — fourteen sections, each of them long, and the only way
-// in was to already know which one owned the row you wanted. And the setting
-// the user was looking for DOES exist: it is called "Check servers in the
-// background", so a search box on its own would still have returned nothing for
-// the words they typed. The vocabulary the app uses in its own prose —
-// "background checking" — is not in the row's label.
-//
-// So these tests are about the words, not about the widget. The queries below
-// are the ones a person types; every one of them has to reach the same toggle.
+// Settings used to have no search, and rows were grouped across long sections
+// with no way to find one without already knowing which page owned it. These
+// tests cover the vocabulary people actually type and the jump from a result
+// back to the exact row it names.
 
 beforeEach(() => {
   stubBridge({
@@ -29,12 +20,11 @@ beforeEach(() => {
   })
 })
 
-const TOGGLE = 'Check servers in the background'
+const TOGGLE = 'Alert threshold'
 
 describe('the words people actually type reach the setting', () => {
-  // The reported phrase, its plural, and the one that quotes the label back.
-  it.each(['background checking', 'background checks', 'background check', 'check servers'])(
-    '“%s” finds the background-checking toggle',
+  it.each(['threshold', 'alert threshold', 'cpu threshold', 'cpu limit', 'percent limit'])(
+    '“%s” finds the alert threshold row',
     (query) => {
       const titles = searchSettings(query).map((e) => e.title)
       expect(titles).toContain(TOGGLE)
@@ -42,7 +32,7 @@ describe('the words people actually type reach the setting', () => {
   )
 
   it('sends it to the section that owns it', () => {
-    const hit = searchSettings('background checking').find((e) => e.title === TOGGLE)
+    const hit = searchSettings('cpu limit').find((e) => e.title === TOGGLE)
     expect(hit?.section).toBe('monitoring')
   })
 
@@ -50,7 +40,7 @@ describe('the words people actually type reach the setting', () => {
   // above and be useless in the product.
   it('does not return the whole list for any of them', () => {
     const all = searchSettings('e').length
-    expect(searchSettings('background checking').length).toBeLessThan(all)
+    expect(searchSettings('cpu limit').length).toBeLessThan(all)
     expect(searchSettings('zzzz')).toEqual([])
   })
 
@@ -68,7 +58,7 @@ describe('the words people actually type reach the setting', () => {
   // once where the row renders it.
   it('indexes the label the row actually renders', () => {
     const src = readSettingsSource()
-    for (const entry of searchSettings('background checking')) {
+    for (const entry of searchSettings('cpu limit')) {
       const uses = src.split(`'${entry.titleKey}'`).length - 1
       expect(uses, entry.titleKey).toBeGreaterThan(1)
     }
@@ -96,21 +86,22 @@ describe('the settings screen can be searched', () => {
     )
     expect(items).toHaveLength(SETTINGS_SECTIONS.length)
     expect(items[0]).toBe('Appearance')
+    expect(SETTINGS_SECTIONS).not.toContain('notifications')
   })
 
-  it('lists the background-checking toggle, with the page it is on', async () => {
+  it('lists the alert threshold row, with the page it is on', async () => {
     render(<Settings />)
-    await userEvent.type(screen.getByLabelText('Search settings'), 'background checking')
+    await userEvent.type(screen.getByLabelText('Search settings'), 'cpu limit')
 
-    const hit = screen.getByRole('option', { name: /Check servers in the background/ })
+    const hit = screen.getByRole('option', { name: /Alert threshold/ })
     // Which page it will take you to, before you press it.
     expect(hit.textContent).toContain('Monitoring')
   })
 
   it('takes you to the section and marks the row it sent you to', async () => {
     render(<Settings />)
-    await userEvent.type(screen.getByLabelText('Search settings'), 'background checks')
-    await userEvent.click(screen.getByRole('option', { name: /Check servers in the background/ }))
+    await userEvent.type(screen.getByLabelText('Search settings'), 'cpu limit')
+    await userEvent.click(screen.getByRole('option', { name: /Alert threshold/ }))
 
     expect(useNav.getState().settingsSection).toBe('monitoring')
     // The row, not just the page: Monitoring is long enough that arriving at

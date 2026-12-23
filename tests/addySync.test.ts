@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,7 +49,9 @@ const { syncOnce, forgetSyncState, forgetEpochState, SYNC_STATE_FILE } = await i
   '../src/main/services/addy/sync'
 )
 const { holdSyncedKeys, rendererReloaded } = await import('../src/main/services/addy/collections')
-const { saveData } = await import('../src/main/services/store')
+const store = await import('../src/main/services/store')
+const { saveData } = store
+const atomic = await import('../src/main/services/atomicWrite')
 const { AddyError } = await import('../src/main/services/addy/sidecar')
 
 // ---------------------------------------------------------------------------
@@ -528,10 +530,13 @@ describe('the local data file', () => {
     await syncOnce(deps(relay))
 
     seeded(relay, 'servers', [{ id: 'from-elsewhere' }], 2)
-    // Make the write fail in a way `saveData` swallows: a directory it cannot
-    // create its temp file in. The rename never happens and the old contents
-    // stay, which is exactly the shape of a full disk.
-    chmodSync(userData, 0o500)
+    // Make the write fail in a way `saveData` swallows. A directory the engine
+    // cannot write into is how it was done with `chmod 0o500`, but Windows
+    // ignores POSIX mode bits, so the rename still happened and the pass
+    // reported success. A save that writes nothing is the same shape — the
+    // bytes never reach the file — and `saveData`'s own swallow makes
+    // collections.ts's read-back the only thing that can see it.
+    const save = vi.spyOn(store, 'saveData').mockImplementation(() => {})
     try {
       const r = await syncOnce(deps(relay))
       expect(r.outcomes.servers).toBe('failed')
@@ -541,7 +546,7 @@ describe('the local data file', () => {
       // landed or not, and the assertion would pass for the wrong reason.
       expect(readBlob().servers).toEqual([{ id: 's1' }])
     } finally {
-      chmodSync(userData, 0o700)
+      save.mockRestore()
     }
   })
 })
@@ -725,15 +730,20 @@ describe('a sync-state write that fails', () => {
     // bookkeeping-file failure became account-wide data loss.
     // Nothing on either side, so no collection fails and the state write is
     // the only thing that can: that isolates the containment being tested.
+    // `chmod 0o500` was how the write was refused before, but Windows ignores
+    // POSIX mode bits and the temp file still opened — refusing the atomic
+    // write itself is the same failure on both platforms.
     const relay = fakeRelay()
-    chmodSync(userData, 0o500)
+    const write = vi.spyOn(atomic, 'atomicWriteFileSync').mockImplementation(() => {
+      throw new Error('no space left on device')
+    })
     try {
       const r = await syncOnce(deps(relay))
       // A result came back at all — before, the exception escaped the pass.
       expect(r.outcomes.servers).toBe('unchanged')
       expect(r.error?.collection).toBe('sync state')
     } finally {
-      chmodSync(userData, 0o700)
+      write.mockRestore()
     }
   })
 })

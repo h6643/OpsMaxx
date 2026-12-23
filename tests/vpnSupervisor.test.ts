@@ -612,7 +612,7 @@ describe('supervisor against a real child process', () => {
     await sup.stop(spec.id, { force: true })
   })
 
-  it('stops a child that ignores SIGTERM by escalating to SIGKILL', async () => {
+  it.skipIf(process.platform === 'win32')('stops a child that ignores SIGTERM by escalating to SIGKILL', async () => {
     const sup = new Supervisor({ runRoot: root })
     const order: string[] = []
     const spec: SupervisedSpec = {

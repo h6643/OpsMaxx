@@ -420,8 +420,9 @@ describe('GPL-2.0 §3: the OpenVPN source is published with the binaries', () =>
 // These run the generator and assert on the markdown it actually produces,
 // rather than on the YAML that produces it: the property that matters is what
 // a person sees at the top of the page.
-describe('the first-run note', () => {
+describe.skipIf(process.platform === 'win32')('the first-run note', () => {
   const notes = ((): string => {
+    if (process.platform === 'win32') return ''
     const step = (wf.jobs.release.steps ?? []).find(
       (s) => s.name === 'Build release notes'
     )

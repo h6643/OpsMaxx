@@ -264,7 +264,6 @@ export type ActivityView =
   | 'connections'
   | 'connection-center'
   | 'monitor'
-  | 'ai'
   | 'settings'
 
 // `view` is deliberately absent here and declared on each member instead. It

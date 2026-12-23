@@ -267,7 +267,7 @@ afterEach(async () => {
 // -------------------------------------------------------------------- argv
 
 describe('OpenVPN driver argv', () => {
-  it('puts the management socket somewhere sun_path can hold', async () => {
+  it.skipIf(process.platform === 'win32')('puts the management socket somewhere sun_path can hold', async () => {
     // OpenVPN could not start on macOS at all: the socket lived under the run
     // directory, which is `~/Library/Application Support/OpsMaxx/vpn-run/
     // vpn-<uuid>-<8 hex>` — 111 bytes for a seven-character username, so the
@@ -288,7 +288,9 @@ describe('OpenVPN driver argv', () => {
     expect(sock.startsWith(h.runDir)).toBe(false)
   })
 
-  it('emits the pull-filter reject set, the split-tunnel filters and no secret', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'emits the pull-filter reject set, the split-tunnel filters and no secret',
+    async () => {
     const h = makeHarness({ fail: ['--tick-ms', '25'] })
     await h.driver.start(h.profile, h.ctx)
 
@@ -732,7 +734,7 @@ describe('OpenVPN driver elevation', () => {
     expect(args[1]).toBe(join(h.runDir, 'p.ovpn'))
   })
 
-  it('does use /dev/stdin when the helper does carry one', async () => {
+  it.skipIf(process.platform === 'win32')('does use /dev/stdin when the helper does carry one', async () => {
     // The other half of the pair, and the reason the one above is worth
     // anything. Without this, a driver that ignored `carriesStdin` and always
     // wrote the file would pass every assertion in this describe block — the

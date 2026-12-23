@@ -56,6 +56,39 @@ export function stubBridge(stub: BridgeStub = {}): void {
 // defaults would let a component pass a test by talking to the harness.
 install({})
 
+// Node 26 exposes a native `localStorage` global (a getter that returns
+// `undefined` unless --localstorage-file is given), and this jsdom environment
+// does not provide `window.localStorage` either, so a bare `localStorage` read
+// is `undefined` and throws on `.clear()`. Install a small in-memory store on
+// both `globalThis` and `window` so the tests and the components under test
+// share one working store; the `afterEach` below clears it between tests.
+if (typeof window !== 'undefined' && !window.localStorage) {
+  const backing: Record<string, string> = {}
+  const storage: Storage = {
+    get length() {
+      return Object.keys(backing).length
+    },
+    clear: () => {
+      for (const k of Object.keys(backing)) delete backing[k]
+    },
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(backing, k) ? backing[k] : null),
+    key: (i) => Object.keys(backing)[i] ?? null,
+    removeItem: (k) => {
+      delete backing[k]
+    },
+    setItem: (k, v) => {
+      backing[k] = String(v)
+    }
+  }
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true })
+  try {
+    Object.defineProperty(window, 'localStorage', { value: storage, configurable: true, writable: true })
+  } catch {
+    /* a future jsdom may pin window.localStorage; globalThis already serves
+       the bare `localStorage` references the app and tests use. */
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Layout APIs jsdom does not implement
 // ---------------------------------------------------------------------------

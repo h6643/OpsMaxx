@@ -42,7 +42,7 @@ import {
   type ModuleDef,
   type ModuleId
 } from '../../../../shared/modules'
-import { openSettings, useNav } from '../../store/nav'
+import { useNav } from '../../store/nav'
 import { useArmedRules } from '../../hooks/useArmedRules'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { splitTabStrip } from './tabStrip'
@@ -709,16 +709,6 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
                       <span className="s-desc">{t(m.detailKey)}</span>
                     </div>
                   ))}
-                  <button
-                    className="btn sm primary"
-                    style={{ marginTop: 8 }}
-                    onClick={() => {
-                      setOffOpen(false)
-                      openSettings('modules')
-                    }}
-                  >
-                    {t('monitor.fleet.chooseModules')}
-                  </button>
                 </div>
               )}
             </div>

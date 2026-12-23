@@ -69,14 +69,16 @@ describe('the trap that was measured, pinned against the real collector', () => 
   // count taken with the streams merged is therefore ONE for a host with no
   // errors at all — a permanent low-grade false alert on every quiet machine
   // in the estate, which is exactly how people learn to ignore an alert.
-  it('counts a host with no errors as zero, not as the “no entries” line', () => {
+  it.skipIf(process.platform === 'win32')(
+    'counts a host with no errors as zero, not as the “no entries” line',
+    () => {
     const p = withJournal(journalWith(0))
     expect(postureSource(p, 'error-rate').status).toBe('ok')
     expect(p.errorRate?.count).toBe(0)
     expect(postureAlertReadings(p).errorPerMinute).toBe(0)
   })
 
-  it('counts real errors as themselves', () => {
+  it.skipIf(process.platform === 'win32')('counts real errors as themselves', () => {
     const p = withJournal(journalWith(180))
     expect(p.errorRate?.count).toBe(180)
     expect(postureAlertReadings(p).errorPerMinute).toBe(180 / ERROR_RATE_WINDOW_MINUTES)
@@ -112,14 +114,18 @@ describe('a journal nobody read is not a quiet journal', () => {
   // The whole reason this kind is the most dangerous of the numeric ones: an
   // unreadable journal produces no lines, and "no lines" and "no errors" are
   // the same empty output.
-  it('says denied, and reports no rate, when the journal refuses to be read', () => {
+  it.skipIf(process.platform === 'win32')(
+    'says denied, and reports no rate, when the journal refuses to be read',
+    () => {
     const p = withJournal('case " $* " in *" -n 0 "*) exit 1 ;; esac\nexit 1')
     expect(postureSource(p, 'error-rate').status).toBe('denied')
     expect(postureAlertReadings(p).errorPerMinute).toBeNull()
     expect(postureSource(p, 'error-rate').detail).toContain('NOT a report of no errors')
   })
 
-  it('separates a journal that is absent from one that is refused', () => {
+  it.skipIf(process.platform === 'win32')(
+    'separates a journal that is absent from one that is refused',
+    () => {
     // A host with no journalctl at all is `no-tool`, which is a different
     // sentence with a different fix from "there is one and you may not read it".
     const p = withJournal('exit 127')
@@ -127,7 +133,7 @@ describe('a journal nobody read is not a quiet journal', () => {
     expect(postureAlertReadings(p).errorPerMinute).toBeNull()
   })
 
-  it('gives a reason whenever it gives no number', () => {
+  it.skipIf(process.platform === 'win32')('gives a reason whenever it gives no number', () => {
     const p = withJournal('case " $* " in *" -n 0 "*) exit 1 ;; esac\nexit 1')
     expect(postureAlertReadings(p).errorDetail).not.toBe('')
     expect(postureAlertReadings(null).errorPerMinute).toBeNull()
@@ -178,7 +184,9 @@ describe('the window is tied to the sweep, not chosen for itself', () => {
     expect(ERROR_RATE_WINDOW_MINUTES * 60_000).toBeGreaterThanOrEqual(POSTURE_INTERVAL_MS)
   })
 
-  it('asks the host for exactly that window, and says so in the reading', () => {
+  it.skipIf(process.platform === 'win32')(
+    'asks the host for exactly that window, and says so in the reading',
+    () => {
     expect(buildPostureCommand({ sudo: false, firewallRules: false })).toContain(
       `--since -${ERROR_RATE_WINDOW_MINUTES}min`
     )

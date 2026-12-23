@@ -42,6 +42,7 @@ import { LOCAL_ID, LOCAL_NAME } from '../../../../shared/execTarget'
 import { rdpSecretId } from '../../../../shared/rdp'
 import { SftpView } from './SftpView'
 import { EditorView } from './EditorView'
+import { UnsavedEditorsDialog } from './UnsavedEditorsDialog'
 import { RdpView } from '../rdp/RdpView'
 import type { Server, Tab } from '../../types'
 import { useT } from '../../lib/i18n'
@@ -822,6 +823,7 @@ export function WorkspacePanel(): React.JSX.Element {
           onClose={() => setSessionMenu(null)}
         />
       )}
+      <UnsavedEditorsDialog />
     </div>
   )
 }

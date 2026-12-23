@@ -29,7 +29,7 @@ const runWithConfig = async (
   return { stdout: d.stdout.toString('utf8'), code: d.code }
 }
 
-describe('the config file mongodump is pointed at', () => {
+describe.skipIf(process.platform === 'win32')('the config file mongodump is pointed at', () => {
   it('is written, and carries exactly what was asked for', async () => {
     const r = await runWithConfig('cat "$2"')
     expect(r.code).toBe(0)
@@ -99,7 +99,7 @@ describe('the config file mongodump is pointed at', () => {
   })
 })
 
-describe('what the environment path still does', () => {
+describe.skipIf(process.platform === 'win32')('what the environment path still does', () => {
   // Postgres and MySQL keep their environment variables; the config file is
   // mongo's alternative to one, not a replacement for them.
   it('passes env through without a config file', async () => {

@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, beforeEach, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { stubBridge } from './setup/renderer'
-import { useToasts } from '../src/renderer/src/store/toast'
 import { AddyPanel } from '../src/renderer/src/components/addy/AddyPanel'
 import {
   addyJourney,
@@ -15,7 +12,6 @@ import {
 } from '../src/renderer/src/components/addy/addyStatus'
 import { duration } from '../src/renderer/src/lib/format'
 import { useApp } from '../src/renderer/src/store/app'
-import { PROMOTED_MODULE_IDS, MODULES } from '../src/shared/modules'
 
 /**
  * The panel behind the new rail button, and the one rule it is built on.
@@ -38,9 +34,7 @@ import { PROMOTED_MODULE_IDS, MODULES } from '../src/shared/modules'
  *     already exists;
  *  5. that every piece of this is reachable — the module is promoted, the rail
  *     has an icon and a tooltip for it, and FleetMonitor mounts the panel.
- */
-
-const ROOT = join(__dirname, '..')
+  */
 
 /** A sync that is up, for the contrast with everything this build cannot say. */
 function working(): AddySync {
@@ -362,9 +356,15 @@ describe('what it says once main can answer', () => {
     ]
     stubStatus(s)
     render(<AddyPanel />)
-    const added = await screen.findByText(/^Added .*2026$/)
+    // The date goes through the machine's own locale, so its field order is not
+    // ours to assert: en-US prints 10/27/2026, zh-CN 2026年10月27日. The point
+    // is the day and the year from the signed entry, wherever the locale puts
+    // them.
+    const added = await screen.findByText((text) => text.startsWith('Added '))
+    expect(added.textContent).toContain('27')
+    expect(added.textContent).toContain('2026')
     expect(added.closest('tr')?.textContent).toContain('work laptop')
-    expect(screen.getAllByText(/^Added /)).toHaveLength(1)
+    expect(screen.getAllByText((text) => text.startsWith('Added '))).toHaveLength(1)
   })
 
   it('does not offer to create a second account beside the one that exists', async () => {

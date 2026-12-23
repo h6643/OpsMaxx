@@ -144,7 +144,7 @@ describe('the shared translator', () => {
   it('is never pointed anywhere by main', () => {
     let hits = ''
     try {
-      hits = execFileSync('git', ['grep', '-l', 'setSharedTranslator', '--', 'src/main', 'src/cli', 'src/preload'], {
+      hits = execFileSync('git', ['grep', '-l', 'setSharedTranslator', '--', 'src/main', 'src/preload'], {
         encoding: 'utf8'
       })
     } catch (e) {

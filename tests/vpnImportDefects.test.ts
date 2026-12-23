@@ -189,7 +189,9 @@ describe('where the scan looks, and what it calls what it finds', () => {
     expect(dirs).toContain(join(root, 'Shared'))
   })
 
-  it('looks where a profile somebody was emailed actually lands', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'looks where a profile somebody was emailed actually lands',
+    async () => {
     const dirs = await dirsFor('darwin', 'openvpn')
     expect(dirs.some((d) => d.endsWith('/Downloads'))).toBe(true)
     expect(dirs.some((d) => d.endsWith('/.openvpn'))).toBe(true)

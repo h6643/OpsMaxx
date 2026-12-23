@@ -112,7 +112,9 @@ const plan = (targets: AccessChangeTarget[]): ReturnType<typeof planAccessChange
   planAccessChange({ kind: 'revoke', fingerprint: B_FP, targets, now: 1_800_000_000_000 })
 
 describe('quoting a script into one shell word', () => {
-  it('round-trips through a real shell, single quotes included', () => {
+  it.skipIf(process.platform === 'win32')(
+    'round-trips through a real shell, single quotes included',
+    () => {
     // The staged write contains `trap '...' EXIT`, so the quote inside a quote
     // is not hypothetical — it is on the line that releases the lock.
     for (const v of [`a'b`, `trap 'x' EXIT`, '$HOME', '"; rm -rf /"', 'back\\slash', "''"]) {
@@ -129,7 +131,7 @@ describe('quoting a script into one shell word', () => {
     }
   })
 
-  it('produces something sh will parse', () => {
+  it.skipIf(process.platform === 'win32')('produces something sh will parse', () => {
     const inner = ["SP_LOCK=\"$HOME/.ssh/.lock\"", "trap 'rmdir \"$SP_LOCK\"' EXIT", 'echo ok'].join('\n')
     expect(() =>
       execFileSync('sh', ['-n'], { input: escalatedFor('raymon', inner) })
@@ -164,7 +166,7 @@ describe('a change against another account', () => {
     expect(p.write!.command.startsWith("sudo -n -H -u raymon sh -c '")).toBe(true)
   })
 
-  it('wraps the SAME script, unchanged', () => {
+  it.skipIf(process.platform === 'win32')('wraps the SAME script, unchanged', () => {
     // The whole argument for `-u <user>` over root: not one line of the staged
     // write changes, so its reasoning and its tests carry over intact.
     const direct = plan([target(host({ self: 'root', user: 'raymon' }), 'raymon')])
@@ -184,7 +186,7 @@ describe('a change against another account', () => {
     expect(p.disarm.every((d) => d.command.startsWith('sudo -n -H -u raymon sh -c '))).toBe(true)
   })
 
-  it('still parses as a shell script', () => {
+  it.skipIf(process.platform === 'win32')('still parses as a shell script', () => {
     expect(() =>
       execFileSync('sh', ['-n'], { input: escalated().write!.command })
     ).not.toThrow()

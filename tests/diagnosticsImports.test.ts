@@ -150,7 +150,6 @@ const MUST_BE_IN_CLOSURE = [
   'src/main/services/diagnostics.ts',
   'src/main/portable.ts',
   'src/main/services/mcpDataCache.ts',
-  'src/main/services/mcpAuth.ts',
   'src/main/services/store.ts',
   'src/main/services/updatePrefs.ts',
   'src/main/services/localGate.ts',

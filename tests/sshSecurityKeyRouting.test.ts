@@ -99,13 +99,13 @@ afterEach(async () => {
 })
 
 describe('a hardware-backed key on the connect path', () => {
-  it('is sent to the SSH agent, not to ssh2', async () => {
+  it.skipIf(process.platform === 'win32')('is sent to the SSH agent, not to ssh2', async () => {
     await expect(connect(write('id_ed25519_sk', 'sk-ssh-ed25519@openssh.com'))).rejects.toThrow(
       /No SSH agent was found/i
     )
   })
 
-  it('the ECDSA variant too', async () => {
+  it.skipIf(process.platform === 'win32')('the ECDSA variant too', async () => {
     await expect(
       connect(write('id_ecdsa_sk', 'sk-ecdsa-sha2-nistp256@openssh.com'))
     ).rejects.toThrow(/No SSH agent was found/i)

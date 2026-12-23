@@ -119,18 +119,28 @@ describe('what crosses the bridge, and what does not', () => {
     }
   })
 
-  it('resolves the credential through credentialResolver, in main, at request time', () => {
-    expect(main).toContain('resolveVaultField')
+  // A rule carries a pointer to a stored credential. The value behind it is read
+  // from the OS keychain in main at request time and put on the wire; there is no
+  // channel that hands it back. Nothing routes that read through the resolver any
+  // more, because the vault it used to open is gone — `resolveVaultField` is a
+  // shim that returns null.
+  it('resolves the credential from the keychain, in main, at request time', () => {
+    expect(main).toContain('resolveCredential: (ref)')
+    expect(main).toContain('getSecret(ref.vaultEntryId)')
+    expect(main).not.toContain('resolveVaultField')
+    // Still the one module main asks about a server's credential shape and
+    // source; it just no longer resolves values through it.
     expect(main).toContain("from './services/credentialResolver'")
   })
 
-  // The two failures are different states with different fixes, and a proxy
-  // that collapsed them would tell someone to check a vault entry that is
-  // fine, or to unlock a vault that already is.
-  it('maps a locked vault and an empty entry onto different reasons', () => {
-    expect(main).toContain("reason: 'vault-locked'")
+  // Nothing can be locked any more — `isVaultLockedError` is a shim that always
+  // returns false — so the split between a state the user can fix and a rule
+  // pointing at nothing has collapsed to the dead reference alone. Both resolvers
+  // here report it the same way.
+  it('reports a rule that names no credential as missing', () => {
     expect(main).toContain("reason: 'credential-missing'")
-    expect(main).toContain('isVaultLockedError')
+    expect(main).not.toContain("reason: 'vault-locked'")
+    expect(main).not.toContain('isVaultLockedError')
   })
 })
 

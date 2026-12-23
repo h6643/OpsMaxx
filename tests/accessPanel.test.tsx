@@ -11,7 +11,6 @@ import {
   type HostAccess,
   type Sha256
 } from '../src/shared/access'
-import { parseSudoers } from '../src/shared/sudoers'
 import type { Server } from '../src/renderer/src/types'
 
 // Fleet keys and access — roadmap item 23, renderer half.

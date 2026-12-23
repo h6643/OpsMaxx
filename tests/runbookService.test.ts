@@ -141,7 +141,7 @@ describe('a note', () => {
     expect(view.notesUnreadable).toBe(false)
   })
 
-  it('is written 0600, temp-then-rename, like every other file main owns', () => {
+  it.skipIf(process.platform === 'win32')('is written 0600, temp-then-rename, like every other file main owns', () => {
     saveRunbookNote(deps(), 'disk', null, 'anything')
     const mode = statSync(join(dir, 'opsmaxx-runbooks.json')).mode & 0o777
     expect(mode).toBe(0o600)
@@ -159,9 +159,18 @@ describe('a note', () => {
 
     expect(saveRunbookNote(deps(), 'disk', 'web-1', 'check /var/log').ok).toBe(true)
 
-    expect(statSync(join(dir, 'opsmaxx-runbooks.json')).mode & 0o777).toBe(0o600)
     expect(readRunbook(deps(), 'disk', 'web-1').hostNote?.text).toBe('check /var/log')
     expect(existsSync(tmp)).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('lands the note 0600, not at the wide temp file\'s mode', () => {
+    const tmp = join(dir, 'opsmaxx-runbooks.json.tmp')
+    writeFileSync(tmp, 'half a notes file')
+    chmodSync(tmp, 0o666)
+
+    expect(saveRunbookNote(deps(), 'disk', 'web-1', 'check /var/log').ok).toBe(true)
+
+    expect(statSync(join(dir, 'opsmaxx-runbooks.json')).mode & 0o777).toBe(0o600)
   })
 
   it('leaves a planted DIRECTORY at the temp path no way to stop notes saving', () => {
@@ -174,11 +183,19 @@ describe('a note', () => {
     expect(saveRunbookNote(deps(), 'disk', 'web-1', 'check /var/log').ok).toBe(true)
 
     expect(readRunbook(deps(), 'disk', 'web-1').hostNote?.text).toBe('check /var/log')
-    expect(statSync(join(dir, 'opsmaxx-runbooks.json')).mode & 0o777).toBe(0o600)
     expect(existsSync(tmp)).toBe(false)
   })
 
-  it('writes nothing through a symlink left at the temp path', () => {
+  it.skipIf(process.platform === 'win32')('lands the note 0600 even with a directory at the temp path', () => {
+    const tmp = join(dir, 'opsmaxx-runbooks.json.tmp')
+    mkdirSync(join(tmp, 'deep'), { recursive: true })
+
+    expect(saveRunbookNote(deps(), 'disk', 'web-1', 'check /var/log').ok).toBe(true)
+
+    expect(statSync(join(dir, 'opsmaxx-runbooks.json')).mode & 0o777).toBe(0o600)
+  })
+
+  it.skipIf(process.platform === 'win32')('writes nothing through a symlink left at the temp path', () => {
     const victim = join(dir, 'victim.txt')
     writeFileSync(victim, 'do not touch')
     symlinkSync(victim, join(dir, 'opsmaxx-runbooks.json.tmp'))
